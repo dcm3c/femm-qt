@@ -129,13 +129,13 @@ void register_elec_postproc_py(ElecResultsDoc *doc) {
     });
 
     // ---- Mesh access ----
-    m.def("eo_numnodes", []() -> double {
+    m.def("eo_numnodes", []() -> int {
         check_doc(s_doc, EOERR);
-        return (double)s_doc->meshnode.size();
+        return (int)s_doc->meshnode.size();
     });
-    m.def("eo_numelements", []() -> double {
+    m.def("eo_numelements", []() -> int {
         check_doc(s_doc, EOERR);
-        return (double)s_doc->meshelem.size();
+        return (int)s_doc->meshelem.size();
     });
     m.def("eo_getnode", [](int k_1) -> optional<std::tuple<double, double>> {
         check_doc(s_doc, EOERR);
@@ -144,15 +144,15 @@ void register_elec_postproc_py(ElecResultsDoc *doc) {
         return std::make_tuple(s_doc->meshnode[k].x, s_doc->meshnode[k].y);
     });
     m.def("eo_getelement", [](int k_1)
-              -> optional<std::tuple<double, double, double, double, double, double, double>> {
+              -> optional<std::tuple<int, int, int, double, double, double, int>> {
         check_doc(s_doc, EOERR);
         int k = k_1 - 1;
         if (k < 0 || k >= (int)s_doc->meshelem.size()) return std::nullopt;
         auto &el = s_doc->meshelem[k];
         int grp = (el.lbl >= 0 && el.lbl < (int)s_doc->labellist.size())
                       ? s_doc->labellist[el.lbl].InGroup : 0;
-        return std::make_tuple((double)(el.p[0] + 1), (double)(el.p[1] + 1), (double)(el.p[2] + 1),
-                               el.ctr.re, el.ctr.im, s_doc->ElmArea(k), (double)grp);
+        return std::make_tuple(el.p[0] + 1, el.p[1] + 1, el.p[2] + 1,
+                               el.ctr.re, el.ctr.im, s_doc->ElmArea(k), grp);
     });
 
     // ---- Bulk retrieval ----
@@ -252,9 +252,9 @@ void register_elec_postproc_py(ElecResultsDoc *doc) {
     };
     m.def("eo_smooth", smooth_fn);
 
-    m.def("eo_getprobleminfo", []() -> std::tuple<double, double, double> {
+    m.def("eo_getprobleminfo", []() -> std::tuple<int, double, double> {
         check_doc(s_doc, EOERR);
-        return std::make_tuple((double)s_doc->ProblemType, s_doc->Depth, s_doc->LengthConv());
+        return std::make_tuple(s_doc->ProblemType, s_doc->Depth, s_doc->LengthConv());
     });
 
     // OF's 4th argument selected among three text layouts (multi-column with
@@ -264,7 +264,7 @@ void register_elec_postproc_py(ElecResultsDoc *doc) {
     // dropping it would turn every ported call into a TypeError.
     m.def("eo_makeplot", [](int plotType, optional<int> numPoints,
                             optional<std::string> filename,
-                            optional<int> /*fileFormat*/) -> double {
+                            optional<int> /*fileFormat*/) -> int {
         check_doc(s_doc, EOERR);
         return ppMakePlot(s_doc, plotType, numPoints.value_or(150),
                           filename ? fixpath(*filename) : std::string(),

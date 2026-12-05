@@ -166,10 +166,13 @@ array half is actually good for, and the design should not oversell it:
 
 * `ULAB_MAX_DIMS = 2`. Every shape above fits, but `np.take(nodes, conn, axis=0)`
   would be 3-D and fails; gathers run one column at a time.
-* **No integer fancy indexing.** `nodes[conn]` raises `NotImplementedError`.
-  `np.take` is the only gather.
-* Boolean masking is **1-D only**: `area[grp == 3]` works, `nodes[nodes > 0.5]`
-  does not.
+* **Integer fancy indexing is 1-D only** (since 2026-11-26, ulab item 12 in
+  `FEMM-MODIFICATIONS.md`; before that there was none). `x[conn[:, 0]]` gathers
+  one column's nodes; `nodes[conn]` with a 2-D `conn` would be 3-D and is
+  refused (`NotImplementedError`). `np.take` remains the other gather.
+* Boolean masks: 1-D on a 1-D array (`area[grp == 3]`), 1-D picking rows of a
+  2-D array, or the array's own shape picking elements (`nodes[nodes > 0.5]`,
+  since 2026-11-26).
 * No `.astype()`; `np.array(a, dtype=...)` is the recast.
 
 So the value here is **elementwise field maths** — `|B|` per element, loss

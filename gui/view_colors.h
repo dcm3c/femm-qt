@@ -2,12 +2,15 @@
 // Copyright (C) 2026 David Meeker and contributors
 
 // view_colors.h — Centralized color table for FEMM drawing
-// Stores all UI + density + greyscale colors, persists via QSettings.
+// Stores all UI + density + greyscale colors. One set for every view; it is
+// kept in the [general] section of the shared preferences file
+// (libfemm/femm_prefs.h), one <Color.Name> = #rrggbb line per colour.
 #ifndef VIEW_COLORS_H
 #define VIEW_COLORS_H
 
 #include <QColor>
-#include <QSettings>
+#include <QFont>
+#include <QString>
 #include <array>
 
 // All color indices matching the original FEMM clist[] array
@@ -58,15 +61,38 @@ inline const char *colorName(int idx) {
     return "?";
 }
 
+// The display font (29 Nov 2026, a user's request: block labels were hard to
+// read on a 2k monitor). It sets the text drawn IN the views: block labels and
+// names, the density-plot legend, the preprocessor's BC and assignment legend.
+// `size` is the block labels' size, 8 points by default as they always were;
+// every other piece keeps its size relative to them (the density legend's 7,
+// the BC legend's widget font), so the defaults draw exactly as before. An
+// empty `family` is the application's font. Kept beside the colours in the
+// [general] section (Display.Font*), set on the General preferences page and
+// applied when that dialog is closed with OK.
+struct ViewFont {
+    QString family;      // empty: the application's
+    double size = 8;     // points, of the block labels
+    bool bold = false;
+
+    double scale() const { return size / 8.0; }
+    // `base` drawn at `basePt` points by default, in this font
+    QFont make(const QFont &base, double basePt) const;
+    // the font as the dialog shows it: "Segoe UI, 8 pt"
+    QString describe() const;
+    void resetDefaults() { family.clear(); size = 8; bold = false; }
+};
+
 class ViewColors {
 public:
     std::array<QColor, CI_COUNT> c;
+    ViewFont font;       // not colours, but kept, saved and restored with them
 
     ViewColors() { resetDefaults(); }
 
     void resetDefaults();
-    void save() const;
-    void load();
+    void save() const;   // into the preferences store (the caller writes the file)
+    void load();         // from the preferences store
 
     // Convenience accessors
     QColor selected() const { return c[CI_Selected]; }
@@ -79,6 +105,7 @@ public:
     QColor name() const { return c[CI_Name]; }
     QColor realFluxLine() const { return c[CI_RealFluxLine]; }
     QColor imagFluxLine() const { return c[CI_ImagFluxLine]; }
+    QColor maskLine() const { return c[CI_MaskLine]; }
     QColor realVector() const { return c[CI_RealVector]; }
     QColor imagVector() const { return c[CI_ImagVector]; }
     QColor densityColor(int level) const {

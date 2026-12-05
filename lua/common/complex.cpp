@@ -5,6 +5,8 @@
 #include "math.h"
 #include "stdio.h"
 #include "complex.h"
+#include <cfloat>
+#include <cmath>
 
 CComplex::CComplex(double x)
 {
@@ -29,40 +31,7 @@ CComplex::CComplex(double x, double y)
 
 CComplex CComplex::Sqrt()
 {
-	double w,z;
-	CComplex y;
-
-	if((re==0) && (im==0)) w=0;
-	else if(fabs(re)>fabs(im)){
-		z=im/re;
-		w=sqrt(fabs(re))*sqrt( (1.+sqrt(1.+z*z))/2. );
-	}
-	else{
-		z=re/im;
-		w=sqrt(fabs(im))*sqrt( (fabs(z)+sqrt(1.+z*z))/2. );
-	}
-
-	if(w==0){
-		y.re=0;
-		y.im=0;
-		return y;
-	}
-
-	if(re>=0){
-		y.re=w;
-		y.im=im/(2.*w);
-		return y;
-	}
-
-	if(im>=0){
-		y.re=fabs(im)/(2.*w);
-		y.im=w;
-		return y;
-	}
-
-	y.re=fabs(im)/(2.*w);
-	y.im= (-w);
-	return y;
+	return sqrt(*this);		// complex_cmath.cpp
 }
 
 CComplex CComplex::Conj()
@@ -70,41 +39,24 @@ CComplex CComplex::Conj()
 	return CComplex(re,-im);
 }
 
+// |z| is hypot(re, im), correctly rounded to within an ulp and safe from
+// overflow and underflow, as CPython's abs() and C99's cabs; it also gives
+// inf for an infinite component whatever the other is (inf + nan j included)
 double CComplex::Abs()
 {
-	if ((re==0) && (im==0)) return 0.;
-
-	if (fabs(re)>fabs(im))
-		return fabs(re)*sqrt(1.+(im/re)*(im/re));
-	else
-		return fabs(im)*sqrt(1.+(re/im)*(re/im));
+	return std::hypot(re, im);
 }
 
+// atan2 honours the sign of a zero: arg(-1-0j) is -pi, arg(-0-0j) is -pi,
+// as in C99's carg and CPython's cmath.phase (this returned 0 for any zero)
 double CComplex::Arg()
 {
-	if ((re==0) && (im==0)) return 0.;
-
-	return atan2(im,re);
+	return std::atan2(im, re);
 }
 
 CComplex CComplex::Inv()
 {
-	double c;
-	CComplex z;
-
-	if(fabs(re)>fabs(im))
-	{
-		c=im/re;
-		z.re=1./(re*(1.+c*c));
-		z.im=(-c)*z.re;
-	}
-	else{
-		c=re/im;
-		z.im=(-1.)/(im*(1.+c*c));
-		z.re=(-c)*z.im;
-	}
-
-	return z;
+	return cquot(CComplex(1., 0.), *this);
 }
 
 double CComplex::Re()
@@ -316,24 +268,12 @@ CComplex operator*( const CComplex& x, const CComplex& y )
 
 //******* Division ***************************************************
 
+// Every complex division is cquot (complex_cmath.cpp), CPython's quotient:
+// one rounding per component, no overflow of |z|^2. This multiplied by a
+// reciprocal formed first, which rounded twice.
 CComplex CComplex::operator/( const CComplex& z)
 {
-	double c;
-	CComplex y;
-
-	if(fabs(z.re)>fabs(z.im))
-	{
-		c=z.im/z.re;
-		y.re=1./(z.re*(1.+c*c));
-		y.im=(-c)*y.re;
-	}
-	else{
-		c=z.re/z.im;
-		y.im=(-1.)/(z.im*(1.+c*c));
-		y.re=(-c)*y.im;
-	}
-
-	return *this * y;
+	return cquot(*this, z);
 };
 
 
@@ -364,70 +304,22 @@ void CComplex::operator/=( int z )
 	im/=(double) z;
 };
 
+// A real dividend is used as it is, not as x + 0i: CPython 3.14+'s rule
+// (rcquot). Finite non-zero results are unchanged by that; signs of zero and
+// infinities follow CPython.
 CComplex operator/( int x, const CComplex& z )
 {
-	double c;
-	CComplex y;
-
-	if(fabs(z.re)>fabs(z.im))
-	{
-		c=z.im/z.re;
-		y.re=1./(z.re*(1.+c*c));
-		y.im=(-c)*y.re;
-	}
-	else{
-		c=z.re/z.im;
-		y.im=(-1.)/(z.im*(1.+c*c));
-		y.re=(-c)*y.im;
-	}
-	
-	y.re*=(double) x;
-	y.im*=(double) x;
-
-	return y;
+	return rcquot((double) x, z);
 }
 
 CComplex operator/( double x, const CComplex& z )
 {
-	double c;
-	CComplex y;
-
-	if(fabs(z.re)>fabs(z.im))
-	{
-		c=z.im/z.re;
-		y.re=1./(z.re*(1.+c*c));
-		y.im=(-c)*y.re;
-	}
-	else{
-		c=z.re/z.im;
-		y.im=(-1.)/(z.im*(1.+c*c));
-		y.re=(-c)*y.im;
-	}
-	
-	y.re*= x;
-	y.im*= x;
-
-	return y;
+	return rcquot(x, z);
 }
 
 CComplex operator/( const CComplex& x, const CComplex& z )
 {
-	double c;
-	CComplex y;
-
-	if(fabs(z.re)>fabs(z.im))
-	{
-		c=z.im/z.re;
-		y.re=1./(z.re*(1.+c*c));
-		y.im=(-c)*y.re;
-	}
-	else{
-		c=z.re/z.im;
-		y.im=(-1.)/(z.im*(1.+c*c));
-		y.re=(-c)*y.im;
-	}
-
-	return x*y;
+	return cquot(x, z);
 }
 
 //****** Equals definitions ********************************
@@ -483,165 +375,42 @@ CComplex conj( const CComplex& x)
 	return CComplex(x.re,-x.im);
 }
 
-CComplex exp( const CComplex& x)
-{
-	CComplex y;
-	
-	y.re=cos(x.im)*exp(x.re);
-	y.im=sin(x.im)*exp(x.re);
-	
-	return y;
-}
+// exp() and sqrt() are in complex_cmath.cpp (derived from CPython; see there).
 
-CComplex sqrt( const CComplex& x)
-{
-	double w,z;
-	CComplex y;
-
-	if((x.re==0) && (x.im==0)) w=0;
-	else if(fabs(x.re)>fabs(x.im)){
-		z=x.im/x.re;
-		w=sqrt(fabs(x.re))*sqrt( (1.+sqrt(1.+z*z))/2. );
-	}
-	else{
-		z=x.re/x.im;
-		w=sqrt(fabs(x.im))*sqrt( (fabs(z)+sqrt(1.+z*z))/2. );
-	}
-
-	if(w==0){
-		y.re=0;
-		y.im=0;
-		return y;
-	}
-
-	if(x.re>=0){
-		y.re=w;
-		y.im=x.im/(2.*w);
-		return y;
-	}
-
-	if(x.im>=0){
-		y.re=fabs(x.im)/(2.*w);
-		y.im=w;
-		return y;
-	}
-
-	y.re=fabs(x.im)/(2.*w);
-	y.im= (-w);
-
-	return y;
-}
-
-CComplex tanh( const CComplex& x)
-{
-	CComplex y;
-
-	if (x.re>0){
-		y=(1-exp(-2*x))/(1+exp(-2*x));
-	}
-	else{
-		y=(exp(2*x)-1)/(exp(2*x)+1);
-	}
-
-	return y;
-}
-
-CComplex sinh( const CComplex& x)
-{
-	return (exp(x)-exp(-x))/2;
-}
-
-CComplex cosh( const CComplex& x)
-{
-	return (exp(x)+exp(-x))/2;
-}
-
-
-CComplex cos( const CComplex& x)
-{
-	return (exp(I*x)+exp(-I*x))/2;
-}
-
-CComplex acos( const CComplex& x)
-{
-	return PI/2. - arg(I*x + sqrt(1 - x*x)) + I*log(abs(I*x + sqrt(1 - x*x)));
-}
-
-CComplex sin( const CComplex& x)
-{
-	return (exp(I*x)-exp(-I*x))/(2*I);
-}
-
-CComplex asin( const CComplex& x)
-{
-	return arg(I*x + sqrt(1 - x*x)) - I*log(abs(I*x + sqrt(1 - x*x)));
-}
-
-CComplex tan( const CComplex& x)
-{
-	return sin(x)/cos(x);
-}
-
-CComplex atan( const CComplex& x)
-{
-	return (arg(1+I*x) - arg(1-I*x) - I*(log(abs(1+I*x)/abs(1-I*x))))/ 2;
-}
+// sin, cos, tan, sinh, cosh, tanh and their inverses are in complex_cmath.cpp,
+// which is derived from CPython's cmath module and carries its license.
 
 double abs( const CComplex& x)
 {
-	if ((x.re==0) && (x.im==0)) return 0.;
-
-	if (fabs(x.re)>fabs(x.im))
-		return fabs(x.re)*sqrt(1.+(x.im/x.re)*(x.im/x.re));
-	else
-		return fabs(x.im)*sqrt(1.+(x.re/x.im)*(x.re/x.im));
+	return std::hypot(x.re, x.im);		// see CComplex::Abs
 }
 
 double arg( const CComplex& x)
 {
-	if ((x.re==0) && (x.im==0)) return 0.;
-
-	return atan2(x.im,x.re);
+	return std::atan2(x.im, x.re);		// see CComplex::Arg
 }
 
-CComplex log( const CComplex& x)
-{
-	CComplex y;
+// log() is in complex_cmath.cpp (derived from CPython; see there).
 
-	y.im=arg(x);
-	y.re=log(abs(x));
-
-	return y;
-}
-
+// Powers are cpow (complex_cmath.cpp), CPython's complex_pow: an integral
+// exponent within +-100 by repeated squaring, so that a real quantity keeps
+// no phantom imaginary part (pow(-3, 2.) is exactly 9; the polar form leaves
+// sin(2 pi) behind, since pi is not representable), anything else in polar
+// form. The expression evaluators (a "B^2" in a material property) call the
+// double and complex overloads, never pow(x,int) directly.
 CComplex pow( const CComplex& x, double y)
 {
-	return exp(y*log(x));
+	return cpow(x, CComplex(y, 0.));
 }
 
 CComplex pow( const CComplex& x, int y)
 {
-	if (y==0) return CComplex(1,0);
-
-	int i;
-	CComplex z;
-
-	if (y>0){
-		z=x;
-		for(i=1;i<y;i++) z*=x;
-	}
-	else{
-		z=1/x;
-		CComplex w=z;
-		for(i=1;i<(-y);i++) z*=w;
-	}
-
-	return z;
+	return cpow(x, CComplex((double) y, 0.));
 }
 
 CComplex pow( const CComplex& x, const CComplex& y)
 {
-	return exp(y*log(x));
+	return cpow(x, y);
 }
 
 double Re( const CComplex& a)

@@ -33,7 +33,7 @@ divided into `maxseg' segments.
 
 \item {\tt ci\_deleteselectedsegments} Delete selected segments.
 
-\item {\tt ci\_deleteselectedarcsegments} Delete selects arcs.
+\item {\tt ci\_deleteselectedarcsegments} Delete selected arcs.
 \end{itemize}
 
 
@@ -48,17 +48,17 @@ segments.
 \item {\tt ci\_selectnode(x,y)} Select the node closest to (x,y).
 Returns the coordinates of the selected node.
 
-\item {\tt ci\_selectlabel(x,y)} Select the label closet to (x,y).
+\item {\tt ci\_selectlabel(x,y)} Select the label closest to (x,y).
 Returns the coordinates of the selected label.
 
 \item {\tt ci\_selectarcsegment(x,y)} Select the arc segment closest to (x,y)
 
-\item {\tt ci\_selectgroup(n)} Select the n$^{th}$ group of nodes, segments, arc
+\item {\tt ci\_selectgroup(n)} Select the $n^{th}$ group of nodes, segments, arc
 segments and block labels. This function will clear all previously selected
 elements and leave the edit mode in 4 (group)
 
 \item{\tt ci\_selectcircle(x,y,R,editmode)} selects objects within a circle of radius
-R centered at (x,y).  If only x, y, and R paramters are given, the current
+R centered at (x,y).  If only x, y, and R parameters are given, the current
 edit mode is used.  If the editmode parameter is used, 0 denotes nodes, 1 denotes segments,
 2 denotes block labels, 3 denotes arcs, and 4 specifies that all entity types are to be selected.
 
@@ -94,7 +94,7 @@ label.
 A member of group number \texttt{group}
 
 \item {\tt ci\_setsegmentprop("propname", elementsize, automesh, hide, group,
-"inconductor",)} Set the select segments to have:
+"inconductor")} Set the selected segments to have:
 
 Boundary property \texttt{"propname"}
 
@@ -105,8 +105,8 @@ Local element size along segment no greater than
 \texttt{elementsize}, 1 = mesher automatically chooses mesh size along the
 selected segments
 
-\texttt{hide}: 0 = not hidden in post-processor, 1 == hidden in post
-processor
+\texttt{hide}: 0 = not hidden in post-processor, 1 = hidden in
+post-processor
 
 A member of group number \texttt{group}
 
@@ -123,17 +123,17 @@ per element
 
 Boundary property \texttt{"propname"}
 
-\texttt{hide}: 0 = not hidden in post-processor, 1 == hidden in post
-processor
+\texttt{hide}: 0 = not hidden in post-processor, 1 = hidden in
+post-processor
 
 A member of group number \texttt{group}
 
 A member of the conductor specified by the string
-\texttt{"inconductor".} If the segment is not part of a conductor,
+\texttt{"inconductor".} If the arc segment is not part of a conductor,
 this parameter can be specified as
 \texttt{"<None>"}.
 
-\item{\tt ci\_setgroup(n)} Set the group associated of the selected items to n
+\item{\tt ci\_setgroup(n)} Set the group associated with the selected items to n
 \end{itemize}
 
 \subsection{Problem Commands}
@@ -144,21 +144,26 @@ definition. The \texttt{units} parameter specifies the units used
 for measuring length in the problem domain. Valid \texttt{"units"}
 entries are
 \texttt{"inches"}, \texttt{"millimeters"}, \texttt{"centimeters"},
-\texttt{"mils"}, \texttt{"meters}, and \texttt{"micrometers"}. Set
-\texttt{problemtype} to \texttt{"planar"} for a 2-D planar problem, or to
+\texttt{"mils"}, \texttt{"meters"}, and \texttt{"micrometers"}. Set
+the parameter \texttt{type} to \texttt{"planar"} for a 2-D planar problem, or to
 \texttt{"axi"} for an axisymmetric problem. The \texttt{frequency} parameter specifies the frequency
-in Hz at which the analysis ois to be performed. The \texttt{precision} parameter
+in Hz at which the analysis is to be performed. The \texttt{precision} parameter
 dictates the precision required by the solver. For example, entering
 \texttt{1.E-8} requires the RMS of the residual to be less than 10$^{ - 8}$.
-A fourth parameter, representing the depth of the problem in the
-into-the-page direction for 2-D planar problems, can also be specified
+A precision looser than \texttt{1.E-8} (or 0) is not an error, but it is
+quietly tightened to \texttt{1.E-8}, and one tighter than \texttt{1.E-16}
+is raised to \texttt{1.E-16}; a looser precision is not a good idea in
+any case.
+A fifth parameter, representing the depth of the problem in the
+into-the-page direction, can also be specified
 for planar problems. A sixth parameter represents the minimum angle constraint sent to the mesh generator.
 
-\item {\tt ci\_analyze(flag)} runs \texttt{belasolv} to solve the problem. The
-\texttt{flag} parameter controls whether the Belasolve window is visible or
-minimized. For a visible window, either specify no value for
-\texttt{flag} or specify 0. For a minimized window, \texttt{flag}
-should be set to 1.
+\item {\tt ci\_analyze(flag)} runs \texttt{csolv} to solve the problem. The
+\texttt{flag} parameter controls whether the {\tt Solver} progress window is
+shown. To show it, either specify no value for
+\texttt{flag} or specify 0. To run the solver with no window, \texttt{flag}
+should be set to 1. If the solver fails, an error is raised that gives its
+exit code; the codes are listed under {\em When an analysis fails} in Section~\ref{solverexitcodes}.
 
 \item {\tt ci\_loadsolution()} loads and displays the solution corresponding to the
 current geometry.
@@ -173,7 +178,7 @@ it appears on the window's title bar.
 
 \item {\tt ci\_saveas("filename")} saves the file with name
 \texttt{"filename"}. Note if you use a path you must use two backslashes
-{\em e.g.} \verb+c:\\temp\\myfemmfile.fec+
+{\em e.g.} \verb+"c:\\temp\\myfemmfile.fec"+
 
 \end{itemize}
 
@@ -220,7 +225,7 @@ arc segments, 4- group
 
 \item{\tt ci\_createradius(x, y, r)} turns a corner located at {\tt (x,y)} into a curve of radius {\tt r}.
 
-\item \texttt{ci\_moverotate(bx,by,shiftangle (editaction))}
+\item \texttt{ci\_moverotate(bx,by,shiftangle,(editaction))}
 
 \texttt{bx, by} -- base point for rotation
 
@@ -280,7 +285,7 @@ parameter.
 \item \texttt{ci\_zoomin()} zoom in by a factor of 200{\%}.
 
 \item \texttt{ci\_zoom(x1,y1,x2,y2)} Set the display area to be from the bottom left
-corner specified by \texttt{(x1,y1}) to the top right corner
+corner specified by \texttt{(x1,y1)} to the top right corner
 specified by \texttt{(x2,y2)}.
 \end{itemize}
 
@@ -290,8 +295,8 @@ specified by \texttt{(x2,y2)}.
 
 \item \texttt{ci\_hidegrid()} Hide the grid points.
 
-\item \texttt{ci\_gridsnap("flag")} Setting flag to ''on'' turns on snap to grid,
-setting flag to "off"turns off snap to grid.
+\item \texttt{ci\_gridsnap("flag")} Setting flag to \texttt{"on"} turns on snap to grid;
+setting flag to \texttt{"off"} turns off snap to grid.
 
 \item \texttt{ci\_setgrid(density,"type")} Change the grid spacing. The density
 parameter specifies the space between grid points, and the type
@@ -321,7 +326,7 @@ parameter is set to \texttt{"cart"} for Cartesian coordinates or
 \item \texttt{ci\_getmaterial("materialname")} fetches the material specified by \texttt{materialname} 
 from the materials library.
 
-\item \texttt{ci\_addmaterial("materialname", ox, oy, ex, ey, ltx, lty)} adds a new material with
+\item \texttt{ci\_addmaterial("materialname", ox, oy, ex, ey, ltx, lty)} adds a new material
 called \texttt{"materialname"} with the material properties:
 
 \texttt{ox} Electrical conductivity in the x- or r-direction in units of S/m.
@@ -338,7 +343,7 @@ called \texttt{"materialname"} with the material properties:
 
 \item \texttt{ci\_addpointprop("pointpropname",Vp,qp)} adds a new point property of
 name \texttt{"pointpropname"} with either a specified potential
-\texttt{Vp }a point current density \texttt{qp} in units of A/m.
+\texttt{Vp} in volts or a point current \texttt{qp} in units of A/m.
 
 \item \texttt{ci\_addboundprop("boundpropname", Vs, qs, c0, c1, BdryFormat)} adds a
 new boundary property with name \texttt{"boundpropname"}
@@ -347,19 +352,19 @@ For a ``Fixed Voltage'' type boundary condition, set the
 \texttt{Vs} parameter to the desired voltage and all other
 parameters to zero.
 
-To obtain a ``Mixed'' type boundary condition, set \texttt{C1} and
-\texttt{C0} as required and \texttt{BdryFormat} to 1. Set all other
+To obtain a ``Mixed'' type boundary condition, set \texttt{c0} and
+\texttt{c1} as required and \texttt{BdryFormat} to 1. Set all other
 parameters to zero.
 
-To obtain a prescribes surface current density, set \texttt{qs} to
+To obtain a prescribed surface current density, set \texttt{qs} to
 the desired current density in A/m$^{2}$ and set \texttt{BdryFormat}
 to 2.
 
 For a ``Periodic'' boundary condition, set \texttt{BdryFormat} to 3
 and set all other parameters to zero.
 
-For an ``Anti-Perodic'' boundary condition, set \texttt{BdryFormat}
-to 4 set all other parameters to zero.
+For an ``Anti-Periodic'' boundary condition, set \texttt{BdryFormat}
+to 4 and set all other parameters to zero.
 
 \item \texttt{ci\_addconductorprop("conductorname", Vc, qc, conductortype)} adds a new
 conductor property with name \texttt{"conductorname"} with either a
@@ -374,14 +379,14 @@ prescribed current and 1 for prescribed voltage.
 named \texttt{"boundpropname"}.
 
 \item \texttt{ci\_deleteconductor("conductorname")} deletes the conductor named
-\texttt{conductorname}.
+\texttt{"conductorname"}.
 
 \item \texttt{ci\_deletepointprop("pointpropname")} deletes the point property named
 \texttt{"pointpropname"}
 
 \item \texttt{ci\_modifymaterial("BlockName",propnum,value)} This function allows for
 modification of a material's properties without redefining the
-entire material (e.g. so that current can be modified from run to
+entire material (e.g. so that the conductivity can be changed from run to
 run). The material to be modified is specified by
 \texttt{"BlockName"}. The next parameter is the number of the
 property to be set. The last number is the value to be applied to
@@ -473,12 +478,10 @@ view to the file specified by \texttt{"filename"}.  As with
 compatibility but does nothing: femm-qt has no metafile output. Use
 \texttt{ci\_savebitmap} to save a picture of the current view.
 
-\item \texttt{ci\_refreshview()} Redraws the current view.
-
 \item \texttt{ci\_close()} closes the preprocessor window and
 destroys the current document.
 
-\item \texttt{ci\_shownames(flag)} This function allow the user to display or hide the
+\item \texttt{ci\_shownames(flag)} This function allows the user to display or hide the
 block label names on screen. To hide the block label names,
 \texttt{flag} should be 0. To display the names, the parameter
 should be set to 1.
@@ -488,14 +491,14 @@ should be set to 1.
 \item{\tt ci\_savedxf("filename")} This function saves geometry information in a dxf file specified by {\tt "filename"}.
 
 \item{\tt ci\_defineouterspace(Zo,Ro,Ri)} defines
-an axisymmetric external region to be used in conjuction with the
+an axisymmetric external region to be used in conjunction with the
 Kelvin Transformation method of modeling unbounded problems.  The
 {\tt Zo} parameter is the z-location of the origin of the outer region,
 the {\tt Ro} parameter is the radius of the outer region, and the {\tt
 Ri} parameter is the radius of the inner region ({\em i.e.} the region of
-interest). In the exterior region, the permeability varies as a function of
+interest). In the exterior region, the conductivity and permittivity vary as a function of
 distance from the origin of the external region.  These parameters
-are necessary to define the permeability variation in the external
+are necessary to define the conductivity and permittivity variation in the external
 region.
 
 \item{\tt ci\_attachouterspace()} marks all
@@ -548,23 +551,24 @@ carries exactly one underscore, the one after the two-letter prefix.
 % inttype==1 => J.n
 % inttype==2 => Contour Length
 % inttype==3 => Average Voltage
-% inttype==4 => Stress Tensor Force
-% inttype==5 => Stress Tensor Torque
 
-\begin{tabular}{ll}
-\texttt{type} & Integral \\ \hline
- 0 & $E \cdot t$ \\
- 1 & $J \cdot n$ \\
- 2 & Contour length \\
- 3 & Average voltage over contour \\
- 4 & Force from stress tensor \\
- 5 & Torque from stress tensor
+\begin{tabular}{lll}
+\texttt{type} & Integral & Values returned \\ \hline
+ 0 & Voltage drop ($E \cdot t$) & the drop, 0 \\
+ 1 & Current through the contour ($J \cdot n$) & the total, the average \\
+ 2 & Contour length & the length, the swept or extruded surface area \\
+ 3 & Average voltage over contour & the average, the surface area it is taken over
 \end{tabular}
 
-This integral returns either 1 or 2 values, depending on the
-integral type, $e.g.:$
+This integral always returns four values, as in FEMM 4.2; the result is in
+the first two and the last two are zero, {\em e.g.}:
 
-\texttt{Fx, Fy = co\_lineintegral(4)}
+\texttt{I, Javg, z2, z3 = co\_lineintegral(1)}
+
+\noindent
+Values are complex for a problem with a nonzero frequency.
+
+Integrals of the field are exact for the computed solution, integrated element by element, and are taken just to the left of the contour as it was drawn; on the outer boundary of a model, draw the contour with the model on its left or the result is zero (the {\em Line Integrals} section of the postprocessor).
 
 \item \texttt{co\_blockintegral(type)} Calculate a block integral for the selected
 blocks
@@ -603,8 +607,8 @@ The return values, in order, are:
 \texttt{ey} & y- or z- direction component of permittivity \\
 \texttt{Jdx} & x- or r- direction component of displacement current density \\
 \texttt{Jdy} & y- or z- direction component of displacement current density \\
-\texttt{ox} & x- or r- direction component of permittivity \\
-\texttt{oy} & y- or z- direction component of permittivity \\
+\texttt{ox} & x- or r- direction component of electrical conductivity \\
+\texttt{oy} & y- or z- direction component of electrical conductivity \\
 \texttt{Jcx} & x- or r- direction component of conduction current density \\
 \texttt{Jcy} & y- or z- direction component of conduction current density \\
 \end{tabular}
@@ -644,7 +648,7 @@ to make the graph, the command would be: \newline
 \texttt{co\_makeplot(0,200) } \newline
 To write the data to disk instead of plotting it, the command would be of
 the form:\texttt{ } \newline
-\texttt{co\_makeplot(0,200,"c:temp.txt")} \newline
+\verb+co_makeplot(0,200,"c:\\temp\\temp.txt")+ \newline
 
 
 \item \texttt{co\_getprobleminfo() } 
@@ -702,13 +706,13 @@ zero. If there are less than two points defined in the contour,
 this command is ignored.
 
 \item \texttt{co\_selectpoint(x,y)} Adds a contour point at the closest input point to
-\texttt{(x,y).} If the selected point and a previous selected points lie at
+\texttt{(x,y).} If the selected point and a previously selected point lie at
 the ends of an arcsegment, a contour is added that traces along the
-arcsegment. The \texttt{selectpoint} command has the same
+arcsegment. The \texttt{co\_selectpoint} command has the same
 functionality as the left-button-click contour point selection when
 the program is running in interactive mode.
 
-\item \texttt{co\_clearcontour()} Clear a prevously defined contour
+\item \texttt{co\_clearcontour()} Clear a previously defined contour
 
 \item \texttt{co\_clearblock()} Clear block selection
 \end{itemize}
@@ -742,8 +746,9 @@ the program is running in interactive mode.
 \item \texttt{co\_hidepoints()} Hide the node points from the input geometry.
 
 \item \texttt{co\_smooth("flag")} This function controls whether or not smoothing is
-applied to the $D$ and $E$ fields which are naturally piece-wise
-constant over each element. Setting flag equal to \texttt{"on"}
+applied to the $J$ field, which is naturally piece-wise
+constant over each element. $E$, and the conduction and displacement
+current densities derived from it, follow the setting. Setting flag equal to \texttt{"on"}
 turns on smoothing, and setting flag to \texttt{"off"} turns off
 smoothing.
 
@@ -751,18 +756,18 @@ smoothing.
 
 \item \texttt{co\_hidegrid()} Hide the grid points.
 
-\texttt{co\_gridsnap("flag")} Setting flag to ''on'' turns on snap to grid,
-setting flag to "off" turns off snap to grid.
+\item \texttt{co\_gridsnap("flag")} Setting flag to \texttt{"on"} turns on snap to grid;
+setting flag to \texttt{"off"} turns off snap to grid.
 
 \item \texttt{co\_setgrid(density,"type")} Change the grid spacing. The density
 parameter specifies the space between grid points, and the type
 parameter is set to \texttt{"cart"} for Cartesian coordinates or
 \texttt{"polar"} for polar coordinates.
 
-\item \texttt{co\_hidedensityplot()} hides the current density plot.
+\item \texttt{co\_hidedensityplot()} hides the density plot.
 
 \item \texttt{co\_showdensityplot(legend,gscale,type,upper,lower)} Shows the
-current density plot with options:
+density plot with options:
 
 \texttt{legend} Set to 0 to hide the plot legend or 1 to show the plot
 legend.
@@ -791,7 +796,7 @@ density plot.
 
 \item \texttt{co\_hidecontourplot()} Hides the contour plot.
 
-\item \texttt{co\_showcontourplot(numcontours,lower{\_}V,upper{\_}V),type} shows the
+\item \texttt{co\_showcontourplot(numcontours,lower{\_}V,upper{\_}V,type)} shows the
 $V$ contour plot with options:
 
 \texttt{numcontours} Number of equipotential lines to be plotted;
@@ -819,14 +824,16 @@ direction. The \texttt{type} parameter can take on the following values:
 2 & $\mbox{Re}(E)$ \\
 3 & $\mbox{Im}(J)$ \\
 4 & $\mbox{Im}(E)$ \\
-5 & $\mbox{Re}(J)$ and $Im(J)$ \\
-6 & $\mbox{Re}(E)$ and $Im(E)$
+5 & $\mbox{Re}(J)$ and $\mbox{Im}(J)$ \\
+6 & $\mbox{Re}(E)$ and $\mbox{Im}(E)$
 \end{tabular}
-The \texttt{scalefactor}
-determines the relative length of the vectors. If the scale is set
-to 1, the length of the vectors are chosen so that the highest field
-magnitude corresponds to a vector that is the same length as the
-current grid size setting.
+The \texttt{scalefactor} argument is accepted for compatibility but has no
+effect: arrows are drawn with a fixed length on a regular grid across the
+visible view, pointing in the field direction and coloured by field
+magnitude using the density-plot colour scale.  Types 1, 3 and 5 all
+select $J$, and types 2, 4 and 6 select $E$; for AC problems the vectors
+show the instantaneous field at the phase set by the phase slider in the
+results view.
 
 \item{\tt co\_minimize()} minimizes the active current flow output view.
 
@@ -864,7 +871,7 @@ nothing special.
 compatibility but does nothing: femm-qt has no metafile output. Use
 \texttt{co\_savebitmap} to save a picture of the current view.
 
-\item \texttt{co\_shownames(flag)} This function allow the user to display or hide the
+\item \texttt{co\_shownames(flag)} This function allows the user to display or hide the
 block label names on screen. To hide the block label names,
 \texttt{flag} should be 0. To display the names, the parameter
 should be set to 1.
@@ -880,7 +887,7 @@ should be set to 1.
         \item Index of third element node
         \item x (or r) coordinate of the element centroid
         \item y (or z) coordinate of the element centroid
-        \item element area using the length unit defined for the problem
+        \item element area, in the square of the length unit defined for the problem
         \item group number associated with the element
     \end{enumerate}
 \medskip\noindent
@@ -890,7 +897,13 @@ where the script runs.  Called from a language binding over the IPC connection,
 the values arrive as a single flat array and the binding wrapper reshapes them
 into the matrix described below.  Called from a script running inside FEMM
 itself, the function returns that matrix directly, as a numpy array --- there is
-nothing to reshape.  Either way the values, their order and their units are the
+nothing to reshape.  The one exception is {\tt *\_getallelements}: inside FEMM
+it returns a tuple of four arrays, {\tt conn, ctr, area, grp =
+co\_getallelements()}, where {\tt conn} is an $N \times 3$ integer array of
+1-based node indices, {\tt ctr} an $N \times 2$ array of centroid coordinates,
+{\tt area} a vector of $N$ element areas and {\tt grp} a vector of $N$ integer
+group numbers.  Over the IPC connection the same data arrive as the
+$N \times 7$ matrix described below.  Either way the values, their order and their units are the
 same.  Mesh node indices are {\bf 1-based}, matching {\tt *\_getnode} and
 {\tt *\_getelement}.  (Note that the element records inside a solution file are
 0-based; the scripting interface adds one on the way out.)  Quantities that can
@@ -902,10 +915,17 @@ complex; everything else comes back real.
 an $N \times 2$ matrix, one row per node: $x_k, y_k$.  Much faster than calling
 {\tt co\_getnode} in a loop.
 
-\item{\tt co\_getallelements()} Returns data for {\em all} mesh elements as an
-$N \times 7$ matrix.  Each row holds the same seven fields, in the same order,
-as {\tt co\_getelement}: the three node indices, the centroid coordinates, the
-element area and the group number.
+\item{\tt co\_getallelements()} Returns data for {\em all} mesh elements as
+four arrays, {\tt conn, ctr, area, grp = co\_getallelements()}:
+{\tt conn} is an $N \times 3$ integer array of node indices (1-based),
+{\tt ctr} an $N \times 2$ array of centroid coordinates, {\tt area} the $N$
+element areas, and {\tt grp} the $N$ group numbers (integers).  These are
+the same fields as {\tt co\_getelement}.  The indices stay integers so that
+{\tt numpy.take(x, conn[:,0]-1)} works directly.  (Through a language
+binding over the IPC connection the result arrives instead as an
+$N \times 7$ matrix, each row holding the same seven fields, in the same
+order, as {\tt co\_getelement}: the three node indices, the centroid
+coordinates, the element area and the group number.)
 
 \item{\tt co\_getallj()} Returns the current density $J$ for {\em all} mesh
 elements as an $N \times 2$ matrix, one row per element: $J_x, J_y$.  The value

@@ -6,6 +6,8 @@
 // Ported from femm42src/femm/hviewDoc.cpp.
 
 #include "heat_results_doc.h"
+#include "femm_prefs.h"
+#include "contour_quadrature.h"
 #include "utf8_io.h"
 #include "fastio.h"
 #include "fknDlg.h"   // CFknDlg (needed for MakeMask PCG solver progress)
@@ -90,6 +92,9 @@ HeatResultsDoc::~HeatResultsDoc() {}
 
 bool HeatResultsDoc::OpenDocument(const std::string &pathname)
 {
+    // the user's postprocessor settings, the same in the GUI and headless
+    femmprefs::applyToSolution(*this, 2);
+
     FILE *fp;
     int i, j, k, t;
     char s[1024], q[1024];
@@ -154,7 +159,7 @@ bool HeatResultsDoc::OpenDocument(const std::string &pathname)
         if (strnicmp(q, "[lengthunits]", 13) == 0) {
             v = StripKey(s);
             sscanf(v, "%s", q);
-            if (strnicmp(q, "inches", 6) == 0) LengthUnits = 0;
+            if (strnicmp(q, "inches", 2) == 0) LengthUnits = 0;
             else if (strnicmp(q, "millimeters", 11) == 0) LengthUnits = 1;
             else if (strnicmp(q, "centimeters", 1) == 0) LengthUnits = 2;
             else if (strnicmp(q, "mils", 4) == 0) LengthUnits = 4;
@@ -423,6 +428,12 @@ bool HeatResultsDoc::OpenDocument(const std::string &pathname)
         }
     }
 
+    // The header loop ends at the [Solution] marker or at end of file. With
+    // no marker there is nothing to read below: the counts that follow were
+    // taken from wherever the file ran out, and sizing the mesh arrays from
+    // them crashed. Refuse the file instead.
+    if (!flag) { fclose(fp); return false; }
+
     // Read mesh nodes (x, y, T, Q) -- cursor parse (fastio.h), the .ans
     // load hot loop
     fscanf(fp, "%i\n", &k);
@@ -454,6 +465,14 @@ bool HeatResultsDoc::OpenDocument(const std::string &pathname)
     }
 
     fclose(fp);
+
+    // A results file with no readable [Solution] section has no mesh. Refuse
+    // it here: the post-processing below indexes the node and element
+    // arrays, and on an empty mesh the electrostatics and current-flow
+    // readers crashed while the magnetics one opened an empty window.
+    // (One way to get such a file: a solver older than November 2026 run on
+    // a model whose last line had no newline.)
+    if (meshnode.empty() || meshelem.empty()) return false;
 
     PostProcessing();
     return true;
@@ -1128,65 +1147,35 @@ void HeatResultsDoc::LineIntegral(int inttype, double *z)
 
     // G.t — temperature drop
     if (inttype == 0) {
-        HPointVals u;
+        // One struct per end (see ElecResultsDoc::LineIntegral): an end off
+        // the mesh is T = 0, not the other end's T.
+        HPointVals u0, u1;
         int k2 = (int)contour.size();
-        GetPointValues(contour[0].re, contour[0].im, u);
-        z[0] = u.T;
-        GetPointValues(contour[k2 - 1].re, contour[k2 - 1].im, u);
-        z[0] -= u.T;
+        GetPointValues(contour[0].re, contour[0].im, u0);
+        GetPointValues(contour[k2 - 1].re, contour[k2 - 1].im, u1);
+        z[0] = u0.T - u1.T;
     }
 
     // F.n — total heat flow across contour
     if (inttype == 1) {
-        CComplex n, t, pt;
         HPointVals v;
-        double dz, u, d, Fn;
-        int i, j, k2, m, elm;
-        int NumPlotPoints = d_LineIntegralPoints;
-        bool flg;
+        double d, Fn;
 
         z[0] = 0;
         z[1] = 0;
-        for (k2 = 1; k2 < (int)contour.size(); k2++) {
-            dz = abs(contour[k2] - contour[k2 - 1]) / (double)NumPlotPoints;
-            for (i = 0, elm = -1; i < NumPlotPoints; i++) {
-                u = ((double)i + 0.5) / (double)NumPlotPoints;
-                pt = contour[k2 - 1] + u * (contour[k2] - contour[k2 - 1]);
-                t = contour[k2] - contour[k2 - 1];
-                t = t / abs(t);
-                n = CComplex(-t.im, t.re); // I*t
-                pt = pt + n * 1.e-06;
+        femmcq::forEachQuadraturePoint(meshnode, meshelem, NumList, ConList, contour, true,
+            [&](const CComplex &pt, const CComplex &t, const CComplex &n, double dz, int elm) {
+            if (!GetPointValues(pt.re, pt.im, elm, v)) return;
+            Fn = Re(v.F / n);
 
-                if (elm < 0) elm = InTriangle(pt.re, pt.im);
-                else if (!InTriangleTest(pt.re, pt.im, elm)) {
-                    flg = false;
-                    for (j = 0; j < 3; j++)
-                        for (m = 0; m < NumList[meshelem[elm].p[j]]; m++) {
-                            elm = ConList[meshelem[elm].p[j]][m];
-                            if (InTriangleTest(pt.re, pt.im, elm)) {
-                                flg = true;
-                                m = 100;
-                                j = 3;
-                            }
-                        }
-                    if (!flg) elm = InTriangle(pt.re, pt.im);
-                }
-                bool ok = false;
-                if (elm >= 0) ok = GetPointValues(pt.re, pt.im, elm, v);
+            if (ProblemType == 1)
+                d = 2.0 * PI * pt.re * sqr(lc);
+            else
+                d = Depth * lc;
 
-                if (ok) {
-                    Fn = Re(v.F / n);
-
-                    if (ProblemType == 1)
-                        d = 2.0 * PI * pt.re * sqr(lc);
-                    else
-                        d = Depth * lc;
-
-                    z[0] += Fn * dz * d;
-                    z[1] += dz * d;
-                }
-            }
-        }
+            z[0] += Fn * dz * d;
+            z[1] += dz * d;
+        });
         if (z[1] != 0) z[1] = z[0] / z[1]; // average F.n
     }
 
@@ -1211,52 +1200,25 @@ void HeatResultsDoc::LineIntegral(int inttype, double *z)
 
     // Average temperature along contour
     if (inttype == 3) {
-        CComplex pt;
         HPointVals v;
-        double dz, u, d, pnum = 0, plen = 0; // pnum/plen: plain (unweighted) T
-                                             // integral and arc length (r=0 fallback)
-        int i, j, k2, m, elm;
-        int NumPlotPoints = d_LineIntegralPoints;
-        bool flg;
+        double d, pnum = 0, plen = 0; // pnum/plen: plain (unweighted) T
+                                      // integral and arc length (r=0 fallback)
 
         z[0] = 0;
         z[1] = 0;
-        for (k2 = 1; k2 < (int)contour.size(); k2++) {
-            dz = abs(contour[k2] - contour[k2 - 1]) / (double)NumPlotPoints;
-            for (i = 0, elm = -1; i < NumPlotPoints; i++) {
-                u = ((double)i + 0.5) / (double)NumPlotPoints;
-                pt = contour[k2 - 1] + u * (contour[k2] - contour[k2 - 1]);
+        femmcq::forEachQuadraturePoint(meshnode, meshelem, NumList, ConList, contour, false,
+            [&](const CComplex &pt, const CComplex &t, const CComplex &n, double dz, int elm) {
+            if (!GetPointValues(pt.re, pt.im, elm, v)) return;
+            if (ProblemType == 1)
+                d = 2.0 * PI * pt.re * sqr(lc);
+            else
+                d = Depth * lc;
 
-                if (elm < 0) elm = InTriangle(pt.re, pt.im);
-                else if (!InTriangleTest(pt.re, pt.im, elm)) {
-                    flg = false;
-                    for (j = 0; j < 3; j++)
-                        for (m = 0; m < NumList[meshelem[elm].p[j]]; m++) {
-                            elm = ConList[meshelem[elm].p[j]][m];
-                            if (InTriangleTest(pt.re, pt.im, elm)) {
-                                flg = true;
-                                m = 100;
-                                j = 3;
-                            }
-                        }
-                    if (!flg) elm = InTriangle(pt.re, pt.im);
-                }
-                bool ok = false;
-                if (elm >= 0) ok = GetPointValues(pt.re, pt.im, elm, v);
-
-                if (ok) {
-                    if (ProblemType == 1)
-                        d = 2.0 * PI * pt.re * sqr(lc);
-                    else
-                        d = Depth * lc;
-
-                    z[0] += v.T * dz * d;
-                    z[1] += dz * d;
-                    pnum += v.T * dz;   // unweighted, for the r=0 axis fallback
-                    plen += dz;
-                }
-            }
-        }
+            z[0] += v.T * dz * d;
+            z[1] += dz * d;
+            pnum += v.T * dz;   // unweighted, for the r=0 axis fallback
+            plen += dz;
+        });
         if (z[1] != 0)      z[0] = z[0] / z[1];   // area/Depth-weighted average
         else if (plen != 0) z[0] = pnum / plen;   // r=0 axis: plain line average
     }

@@ -71,8 +71,12 @@ int main(int argc, char* argv[])
         bMeshed = Doc.LoadMesh();
         if (bMeshed != TRUE) {
             if (Doc.PrevType > 0) {
+                // 3, the previous solution could not be loaded, as hsolv
+                // reports the same failure (and as the manual's table of
+                // codes says). This was 2, "meshing or mesh loading failed",
+                // because the mesh is read from the previous solution here.
                 fprintf(stderr, "Problem loading mesh from previous solution\n");
-                return 2;
+                return 3;
             }
             // Transient fallback: discard anything a partial LoadPrev left
             // behind. Aprev is the dangerous one -- sized for the old node

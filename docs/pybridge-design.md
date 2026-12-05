@@ -869,9 +869,10 @@ fails at the import, naming the missing module.
 `testing/PyBridgeDiscoveryTest.py` pins both halves; losing the preference
 while fixing the fallback would be easy and silent. Order: the explicit preference, then `FEMMQT_PYTHON`, then the
 platform names (`python`/`python3`, plus `/opt/homebrew/bin/python3` on macOS
-and `/usr/local/bin/python3` on FreeBSD). The GUI persists the explicit
-preference in QSettings and pushes it into libfemm at startup, since libfemm
-holds no Qt and cannot read settings itself.
+and `/usr/local/bin/python3` on FreeBSD). The explicit preference lives in the
+shared preferences file (`libfemm/femm_prefs.h`, section `[scripting]`), and
+both femm_gui and femm_headless push it into the bridge at startup. (Until
+November 2026 it was in QSettings, which only the GUI could read.)
 
 Failure UX (this is the actual support surface — invest here): the MicroPython
 exception message must be actionable **and platform-aware**, e.g.:
@@ -918,7 +919,7 @@ femm-qt/
     tests/bench_arrays.py
   libfemm/py_pybridge.{h,cpp}             # _pybridge, runtime-built per the py_os.cpp pattern
   libfemm/pybridge_host.{h,cpp}           # spawn/socket/handshake host -- NO Qt, see §4.1
-  gui/script_prefs_dialog.{h,cpp}         # Edit > Scripting Preferences
+  gui/script_prefs_dialog.{h,cpp}         # the Scripting page of Edit > Preferences
   testing/PyBridgeHostTest.py             # transport, from femm-qt's own MicroPython
   testing/PyBridgeInterruptTest.py        # worker death and the Esc abort
   testing/PyBridgeClientTest.py           # proxy, codec, shims

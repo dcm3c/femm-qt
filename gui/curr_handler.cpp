@@ -7,7 +7,8 @@
 #include "complex_format.h"
 #include "scalar_results_widget.h"
 #include "curr_results_doc.h"
-#include "scalar_prefs_dialog.h"
+#include "preferences_dialog.h"
+#include "femm_prefs.h"
 #include "output_dialog.h"
 #include "plot_widget.h"
 #include "py_line_edit.h"
@@ -38,7 +39,7 @@ CurrentFlowHandler::CurrentFlowHandler(ScalarResultsWidget *widget, CurrResultsD
 
 void CurrentFlowHandler::showPrefsDialog(QWidget *parent)
 {
-    ScalarPrefsDialog dlg(parent, 3);
+    PreferencesDialog dlg(PreferencesDialog::postTab(3), parent);
     dlg.exec();
 }
 
@@ -60,9 +61,6 @@ void CurrentFlowHandler::showIntegrateDialog(QWidget *parent, OutputDialog *out)
         if (!ok) return;
         int intType = types.indexOf(choice);
         CComplex z[4] = {};
-        // Sampling density comes from the user's preference, read here rather
-        // than at load time so a change takes effect on the next integral.
-        m_doc->d_LineIntegralPoints = QSettings().value("co/liPoints", 400).toInt();
         m_doc->LineIntegral(intType, z);
         QString text;
         switch (intType) {
@@ -175,7 +173,7 @@ void CurrentFlowHandler::showXYPlotDialog(QWidget *parent)
     const QStringList types = xyplot::quantityList(xyexport::currPlotNames());
 
     int plotType = 0, npts = 0;
-    if (!xyplot::prompt(parent, types, 0, "co/plotPoints", plotType, npts)) return;
+    if (!xyplot::prompt(parent, types, 0, 3, plotType, npts)) return;
 
     std::vector<CurrResultsDoc::XYPlotPoint> pts;
     m_doc->GetLineValues(pts, plotType, npts);

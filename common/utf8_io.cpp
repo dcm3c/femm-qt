@@ -51,13 +51,23 @@ FILE *femm_fopen(const char *path, const char *mode) {
     // a genuine permission denial, ...) returns at once -- errno is only read
     // once !fp is established, so a stale EACCES can't trigger a spurious retry.
     FILE *fp = _wfopen(wp.c_str(), wmode);
+    // (femm_fs_retry, below, is the same policy for std::filesystem operations;
+    // femm_fs_backoff is the one definition of the wait.)
     for (int attempt = 0; !fp && errno == EACCES && attempt < 10; ++attempt) {
-        Sleep(20 * (attempt + 1));                       // ~20..200ms steps, ~1.1s worst case
+        femm_fs_backoff(attempt);                        // ~20..200ms steps, ~1.1s worst case
         fp = _wfopen(wp.c_str(), wmode);
     }
     return fp;
 #else
     return std::fopen(path, mode);
+#endif
+}
+
+void femm_fs_backoff(int attempt) {
+#ifdef _WIN32
+    Sleep(20 * (attempt + 1));                           // ~20..200ms steps, as femm_fopen
+#else
+    (void)attempt;
 #endif
 }
 

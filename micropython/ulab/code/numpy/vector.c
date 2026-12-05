@@ -24,6 +24,7 @@
 #include "../ulab_tools.h"
 #include "carray/carray_tools.h"
 #include "vector.h"
+#include "../femm_complex.h"     // femm-qt (item 16)
 
 //| """Element-by-element functions
 //|
@@ -448,7 +449,9 @@ MP_DEFINE_CONST_FUN_OBJ_1(vector_cosh_obj, vector_cosh);
 //|
 
 static mp_float_t vector_degrees_(mp_float_t value) {
-    return value * MICROPY_FLOAT_CONST(180.0) / MP_PI;
+    // femm-qt (FEMM-MODIFICATIONS.md item 57): one multiplication by 180/pi,
+    // as numpy's; value * 180 / pi rounded twice, an ulp off for 0.1
+    return value * (MICROPY_FLOAT_CONST(180.0) / MP_PI);
 }
 
 #if ULAB_MATH_FUNCTIONS_OUT_KEYWORD
@@ -520,8 +523,10 @@ static mp_obj_t vector_exp(mp_obj_t o_in) {
     if(mp_obj_is_type(o_in, &mp_type_complex)) {
         mp_float_t real, imag;
         mp_obj_get_complex(o_in, &real, &imag);
-        mp_float_t exp_real = MICROPY_FLOAT_C_FUN(exp)(real);
-        return mp_obj_new_complex(exp_real * MICROPY_FLOAT_C_FUN(cos)(imag), exp_real * MICROPY_FLOAT_C_FUN(sin)(imag));
+        // femm-qt (item 16): femm's exp (CPython's c_exp); see femm_complex.h
+        double er, ei;
+        femm_cexp(real, imag, &er, &ei);
+        return mp_obj_new_complex(er, ei);
     } else if(mp_obj_is_type(o_in, &ulab_ndarray_type)) {
         ndarray_obj_t *source = MP_OBJ_TO_PTR(o_in);
         
@@ -540,9 +545,12 @@ static mp_obj_t vector_exp(mp_obj_t o_in) {
             ITERATOR_HEAD();
                 mp_float_t real = *(mp_float_t *)sarray;
                 mp_float_t imag = *(mp_float_t *)(sarray + itemsize);
-                mp_float_t exp_real = MICROPY_FLOAT_C_FUN(exp)(real);
-                *array++ = exp_real * MICROPY_FLOAT_C_FUN(cos)(imag);
-                *array++ = exp_real * MICROPY_FLOAT_C_FUN(sin)(imag);
+                // femm-qt (item 16): femm's exp. e^x cos y lost exp(inf) to
+                // inf * sin(0) = nan, and overflowed early past x = 709.
+                double er, ei;
+                femm_cexp(real, imag, &er, &ei);
+                *array++ = er;
+                *array++ = ei;
             ITERATOR_TAIL(source, sarray);
             return MP_OBJ_FROM_PTR(ndarray);
         }
@@ -667,7 +675,8 @@ MP_DEFINE_CONST_FUN_OBJ_1(vector_log2_obj, vector_log2);
 //|
 
 static mp_float_t vector_radians_(mp_float_t value) {
-    return value * MP_PI / MICROPY_FLOAT_CONST(180.0);
+    // femm-qt (item 57): one multiplication by pi/180, as numpy's
+    return value * (MP_PI / MICROPY_FLOAT_CONST(180.0));
 }
 
 #if ULAB_MATH_FUNCTIONS_OUT_KEYWORD
@@ -746,6 +755,15 @@ MP_DEFINE_CONST_FUN_OBJ_1(vector_sinh_obj, vector_sinh);
 //|
 
 #if ULAB_SUPPORTS_COMPLEX | ULAB_MATH_FUNCTIONS_OUT_KEYWORD
+// femm-qt (FEMM-MODIFICATIONS.md item 57): sqrt through a function of our
+// own, which the compiler makes the sqrtsd instruction (correctly rounded, as
+// math.sqrt is). Passed as a pointer, sqrt itself was the MinGW library's,
+// which rounds twice: sqrt(0.9999999999999999) came out 1.0 (the ufunc sweep,
+// 29 Nov 2026).
+static mp_float_t femm_sqrt_(mp_float_t value) {
+    return MICROPY_FLOAT_C_FUN(sqrt)(value);
+}
+
 mp_obj_t vector_sqrt(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
     static const mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, { .u_rom_obj = MP_ROM_NONE } },
@@ -771,10 +789,10 @@ mp_obj_t vector_sqrt(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args)
     if(mp_obj_is_type(o_in, &mp_type_complex)) {
         mp_float_t real, imag;
         mp_obj_get_complex(o_in, &real, &imag);
-        mp_float_t sqrt_abs = MICROPY_FLOAT_C_FUN(sqrt)(real * real + imag * imag);
-        sqrt_abs = MICROPY_FLOAT_C_FUN(sqrt)(sqrt_abs);
-        mp_float_t theta = MICROPY_FLOAT_CONST(0.5) * MICROPY_FLOAT_C_FUN(atan2)(imag, real);
-        return mp_obj_new_complex(sqrt_abs * MICROPY_FLOAT_C_FUN(cos)(theta), sqrt_abs * MICROPY_FLOAT_C_FUN(sin)(theta));
+        // femm-qt (item 16): femm's sqrt (CPython's); see femm_complex.h
+        double sr, si;
+        femm_csqrt(real, imag, &sr, &si);
+        return mp_obj_new_complex(sr, si);
     } else if(mp_obj_is_type(o_in, &ulab_ndarray_type)) {
         ndarray_obj_t *source = MP_OBJ_TO_PTR(o_in);
         if((source->dtype == NDARRAY_COMPLEX) && (dtype == NDARRAY_FLOAT)) {
@@ -797,11 +815,13 @@ mp_obj_t vector_sqrt(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args)
                 ITERATOR_HEAD();
                     mp_float_t real = *(mp_float_t *)sarray;
                     mp_float_t imag = *(mp_float_t *)(sarray + itemsize);
-                    mp_float_t sqrt_abs = MICROPY_FLOAT_C_FUN(sqrt)(real * real + imag * imag);
-                    sqrt_abs = MICROPY_FLOAT_C_FUN(sqrt)(sqrt_abs);
-                    mp_float_t theta = MICROPY_FLOAT_CONST(0.5) * MICROPY_FLOAT_C_FUN(atan2)(imag, real);
-                    *array++ = sqrt_abs * MICROPY_FLOAT_C_FUN(cos)(theta);
-                    *array++ = sqrt_abs * MICROPY_FLOAT_C_FUN(sin)(theta);
+                    // femm-qt (item 16): femm's sqrt. The polar form
+                    // sqrt|z| cis(arg/2) gave sqrt(-4) as 1.2e-16+2j, and
+                    // re^2 + im^2 overflowed past 1.3e154.
+                    double sr, si;
+                    femm_csqrt(real, imag, &sr, &si);
+                    *array++ = sr;
+                    *array++ = si;
                 ITERATOR_TAIL(source, sarray);
 
                 return MP_OBJ_FROM_PTR(ndarray);
@@ -828,7 +848,7 @@ mp_obj_t vector_sqrt(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args)
         }
     }
     #endif /* ULAB_SUPPORTS_COMPLEX */
-    return vector_generic_vector(n_args, pos_args, kw_args, MICROPY_FLOAT_C_FUN(sqrt));
+    return vector_generic_vector(n_args, pos_args, kw_args, femm_sqrt_);
 }
 
 MP_DEFINE_CONST_FUN_OBJ_KW(vector_sqrt_obj, 1, vector_sqrt);

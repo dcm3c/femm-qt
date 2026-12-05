@@ -541,10 +541,10 @@ void ResultsWidget::drawContours(QPainter &p)
     if (m_showAr) drawPass(false, viewColors().realFluxLine());
     if (m_showAi) drawPass(true, viewColors().imagFluxLine());
 
-    // Stress tensor mask contours (0-1 range, orange)
+    // Stress tensor mask contours (0-1 range), in the MaskLine preference
     if (m_showMask && m_doc->bHasMask) {
         int ncMask = 10;  // 10 contour levels for the mask
-        p.setPen(QPen(QColor(255, 140, 0), 1));  // orange
+        p.setPen(QPen(viewColors().maskLine(), 1));
         for (auto &el : m_doc->meshelem) {
             double mv[3], x[3], y[3];
             for (int i = 0; i < 3; i++) {
@@ -596,9 +596,8 @@ void ResultsWidget::drawMesh(QPainter &p)
 
 void ResultsWidget::drawBlockNames(QPainter &p)
 {
-    QFont font = p.font();
-    font.setPointSize(8);
-    p.setFont(font);
+    // the display font (ViewFont): 8 points by default, as it always was
+    p.setFont(viewColors().font.make(font(), 8));
     QColor nameClr = viewColors().name();
     QColor blkClr = viewColors().blockLabel();
 
@@ -729,14 +728,21 @@ void ResultsWidget::drawLegend(QPainter &p)
         bh = m_doc->PlotBounds[flag - 1][1];
     }
 
-    int lx = width() - 80;
-    int ly = 20;
-    int boxH = 12;
-    int boxW = 20;
+    // In the display font (ViewFont), 7 points by default, the column and
+    // its boxes scaled with it: at the default exactly as they always were.
+    const double s = viewColors().font.scale();
+    int lx = width() - (int)std::lround(80 * s);
+    int ly = (int)std::lround(20 * s);
+    int boxH = (int)std::lround(12 * s);
+    int boxW = (int)std::lround(20 * s);
 
-    QFont font = p.font();
-    font.setPointSize(7);
-    p.setFont(font);
+    p.setFont(viewColors().font.make(font(), 7));
+    // The title sits above the bars with room for its descenders, which grow
+    // with the font (at large sizes "|B| [T]" reached into the top bar), and
+    // the column starts low enough for the whole title to show.
+    const QFontMetrics lfm(p.font());
+    const int titleGap = std::max(4, lfm.descent() + 2);
+    ly = std::max(ly, lfm.ascent() + titleGap + 4);
 
     // drawRect() fills with the current brush as well as stroking the
     // border, so force NoBrush — otherwise stale brush state (e.g. the
@@ -767,7 +773,7 @@ void ResultsWidget::drawLegend(QPainter &p)
     else if (m_doc->Frequency != 0 && flag >= 1 && flag <= 10) title = acLabels[flag];
 
     p.setPen(Qt::black);
-    p.drawText(lx, ly - 4, title);
+    p.drawText(lx, ly - titleGap, title);
 }
 
 void ResultsWidget::drawContourPath(QPainter &p)
@@ -1253,6 +1259,9 @@ void ResultsWidget::keyPressEvent(QKeyEvent *event)
         }
         break;
 
+    case Qt::Key_Backspace:
+        // Same as Delete: a Mac laptop keyboard has no forward-delete (the
+        // key labelled "delete" IS Backspace), as in the preprocessor.
     case Qt::Key_Delete:
         if (m_mode == 1 && m_doc && !m_doc->contour.empty()) {
             m_doc->contour.pop_back();

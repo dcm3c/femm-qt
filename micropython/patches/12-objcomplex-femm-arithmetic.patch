@@ -1,0 +1,97 @@
+diff --git a/femm-qt/micropython/micropython_embed/py/objcomplex.c b/femm-qt/micropython/micropython_embed/py/objcomplex.c
+index 25b18c4..b529b1c 100644
+--- a/femm-qt/micropython/micropython_embed/py/objcomplex.c
++++ b/femm-qt/micropython/micropython_embed/py/objcomplex.c
+@@ -36,6 +36,11 @@
+ #include <math.h>
+ #include "py/formatfloat.h"
+ 
++// FEMM patch 12: femm's complex arithmetic (common/complex_c.h, in femm_common),
++// so that a script's quotient and power agree with the solvers', bit for bit.
++void femm_cquot(double ar, double ai, double br, double bi, double *rr, double *ri);
++void femm_cpow(double ar, double ai, double br, double bi, double *rr, double *ri);
++
+ typedef struct _mp_obj_complex_t {
+     mp_obj_base_t base;
+     mp_float_t real;
+@@ -210,7 +215,7 @@ mp_obj_t mp_obj_complex_binary_op(mp_binary_op_t op, mp_float_t lhs_real, mp_flo
+         case MP_BINARY_OP_MULTIPLY:
+         case MP_BINARY_OP_INPLACE_MULTIPLY: {
+             mp_float_t real;
+-        multiply:
++            // (FEMM patch 12: the division no longer jumps here, so no label)
+             real = lhs_real * rhs_real - lhs_imag * rhs_imag;
+             lhs_imag = lhs_real * rhs_imag + lhs_imag * rhs_real;
+             lhs_real = real;
+@@ -222,47 +227,39 @@ mp_obj_t mp_obj_complex_binary_op(mp_binary_op_t op, mp_float_t lhs_real, mp_flo
+ 
+         case MP_BINARY_OP_TRUE_DIVIDE:
+         case MP_BINARY_OP_INPLACE_TRUE_DIVIDE:
+-            if (rhs_imag == 0) {
+-                if (rhs_real == 0) {
+-                    mp_raise_msg(&mp_type_ZeroDivisionError, MP_ERROR_TEXT("complex divide by zero"));
+-                }
++            if (rhs_real == 0 && rhs_imag == 0) {
++                mp_raise_msg(&mp_type_ZeroDivisionError, MP_ERROR_TEXT("complex divide by zero"));
++            }
++            if (!mp_obj_is_type(rhs_in, &mp_type_complex)) {
++                // a REAL divisor (an int, a float, a bool): component by
++                // component, as femm's CComplex / double and C99's mixed
++                // arithmetic divide. It keeps the sign of a zero that Smith's
++                // method, handed (x, 0), would lose: log10(1e-300-0j) is
++                // log(z) / ln 10 and must keep its -0j.
+                 lhs_real /= rhs_real;
+                 lhs_imag /= rhs_real;
+-            } else if (rhs_real == 0) {
+-                mp_float_t real = lhs_imag / rhs_imag;
+-                lhs_imag = -lhs_real / rhs_imag;
+-                lhs_real = real;
+             } else {
+-                mp_float_t rhs_len_sq = rhs_real * rhs_real + rhs_imag * rhs_imag;
+-                rhs_real /= rhs_len_sq;
+-                rhs_imag /= -rhs_len_sq;
+-                goto multiply;
++                // FEMM patch 12: femm's quotient (common/complex_c.h), which is
++                // CPython's -- Smith's method, one rounding per component. This
++                // divided by |z|^2, which overflows and underflows: (1e200+1e200j)
++                // over itself was nan+nanj, and 1e-200j over itself 0j.
++                femm_cquot(lhs_real, lhs_imag, rhs_real, rhs_imag, &lhs_real, &lhs_imag);
+             }
+             break;
+ 
+         case MP_BINARY_OP_POWER:
+         case MP_BINARY_OP_INPLACE_POWER: {
+-            // z1**z2 = exp(z2*ln(z1))
+-            //        = exp(z2*(ln(|z1|)+i*arg(z1)))
+-            //        = exp( (x2*ln1 - y2*arg1) + i*(y2*ln1 + x2*arg1) )
+-            //        = exp(x3 + i*y3)
+-            //        = exp(x3)*(cos(y3) + i*sin(y3))
+-            mp_float_t abs1 = MICROPY_FLOAT_C_FUN(sqrt)(lhs_real * lhs_real + lhs_imag * lhs_imag);
+-            if (abs1 == 0) {
+-                if (rhs_imag == 0 && rhs_real >= 0) {
+-                    lhs_real = (rhs_real == 0);
+-                } else {
+-                    mp_raise_msg(&mp_type_ZeroDivisionError, MP_ERROR_TEXT("0.0 to a complex power"));
+-                }
+-            } else {
+-                mp_float_t ln1 = MICROPY_FLOAT_C_FUN(log)(abs1);
+-                mp_float_t arg1 = MICROPY_FLOAT_C_FUN(atan2)(lhs_imag, lhs_real);
+-                mp_float_t x3 = rhs_real * ln1 - rhs_imag * arg1;
+-                mp_float_t y3 = rhs_imag * ln1 + rhs_real * arg1;
+-                mp_float_t exp_x3 = MICROPY_FLOAT_C_FUN(exp)(x3);
+-                lhs_real = exp_x3 * MICROPY_FLOAT_C_FUN(cos)(y3);
+-                lhs_imag = exp_x3 * MICROPY_FLOAT_C_FUN(sin)(y3);
++            // FEMM patch 12: femm's power (common/complex_c.h), CPython's
++            // complex_pow: an integral exponent within +-100 by repeated
++            // squaring ((1j)**2 is exactly -1, not -1+1.2e-16j), anything else
++            // in polar form. A zero base to a negative or complex power raises,
++            // as CPython does; any other zero base is computed like any other
++            // base, as CPython computes it (so (-0j)**2 is 0j). This tested
++            // sqrt(re^2+im^2) == 0, which underflows, so (1e-200)**0.5 was 0.
++            if (lhs_real == 0 && lhs_imag == 0 && !(rhs_imag == 0 && rhs_real >= 0)) {
++                mp_raise_msg(&mp_type_ZeroDivisionError, MP_ERROR_TEXT("0.0 to a complex power"));
+             }
++            femm_cpow(lhs_real, lhs_imag, rhs_real, rhs_imag, &lhs_real, &lhs_imag);
+             break;
+         }
+ 

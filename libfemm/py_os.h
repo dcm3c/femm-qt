@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 David Meeker and contributors
 //
-// py_os.h - the `os` and `os.path` modules for the embedded interpreter.
+// py_os.h - the native half of the `os` module for the embedded interpreter
+// (`_femm_os`; pylib/os.py is the module a script imports).
 //
 // Why femm-qt implements these rather than enabling MicroPython's own: every
 // call in extmod/vfs_posix.c reaches the filesystem through the narrow POSIX
@@ -16,7 +17,7 @@
 
 #include <string>
 
-// Build the `os` and `os.path` modules. Called once from init_py(), after the
+// Build the `_femm_os` module. Called once from init_py(), after the
 // VFS is mounted (open() and os.* then agree about the working directory).
 void register_os_py();
 

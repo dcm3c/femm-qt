@@ -246,7 +246,7 @@ void ppSelectPoint(double mx, double my, Doc *doc) {
 // plot produce the same file. `names` is the physics' plot-quantity table
 // (xyexport::magPlotNames() and friends); it supplies the column headings.
 template<class Doc>
-double ppMakePlot(Doc *doc, int plotType, int numPoints, const std::string &filename,
+int ppMakePlot(Doc *doc, int plotType, int numPoints, const std::string &filename,
                   const std::vector<std::string> &names) {
     if (doc->contour.size() < 2)
         throw std::runtime_error("No contour defined for makeplot");
@@ -302,7 +302,7 @@ double ppMakePlot(Doc *doc, int plotType, int numPoints, const std::string &file
             throw std::runtime_error("Could not open output file: " + filename);
     }
 
-    return (double)pts.size();
+    return (int)pts.size();
 }
 
 #endif  // PY_POSTPROC_COMMON_H

@@ -12,6 +12,8 @@
 #ifndef _CARRAY_
 #define _CARRAY_
 
+#include "../../femm_complex.h"     // femm-qt (item 16)
+
 MP_DECLARE_CONST_FUN_OBJ_1(carray_real_obj);
 MP_DECLARE_CONST_FUN_OBJ_1(carray_imag_obj);
 MP_DECLARE_CONST_FUN_OBJ_1(carray_conjugate_obj);
@@ -117,11 +119,13 @@ mp_obj_t carray_binary_equal_not_equal(ndarray_obj_t *, ndarray_obj_t *, uint8_t
 #define BINARY_LOOP_COMPLEX_RIGHT_DIVIDE1(results, resarray, type_left, larray, lstrides, rarray, rstrides)\
     size_t l = 0;\
     do {\
+        /* femm-qt (item 16): femm's quotient, not a / |c|^2, which overflows; */\
+        /* item 46: the real dividend used as it is (CPython 3.14+'s rule) */\
         mp_float_t *c = (mp_float_t *)(rarray);\
-        mp_float_t denom = c[0] * c[0] + c[1] * c[1];\
-        mp_float_t a = *((type_left *)(larray)) / denom;\
-        *(resarray)++ = a * c[0];\
-        *(resarray)++ = -a * c[1];\
+        double qr, qi;\
+        femm_rcquot((double)*((type_left *)(larray)), c[0], c[1], &qr, &qi);\
+        *(resarray)++ = qr;\
+        *(resarray)++ = qi;\
         (larray) += (lstrides)[ULAB_MAX_DIMS - 1];\
         (rarray) += (rstrides)[ULAB_MAX_DIMS - 1];\
         l++;\

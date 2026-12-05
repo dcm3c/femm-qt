@@ -1,0 +1,144 @@
+diff --git a/femm-qt/micropython/micropython_embed/py/formatfloat.c b/femm-qt/micropython/micropython_embed/py/formatfloat.c
+index 882907a..efd906d 100644
+--- a/femm-qt/micropython/micropython_embed/py/formatfloat.c
++++ b/femm-qt/micropython/micropython_embed/py/formatfloat.c
+@@ -70,6 +70,15 @@ extern double __mingw_strtod(const char *, char **);
+ #define FEMM_FF_SNPRINTF snprintf
+ #define FEMM_FF_STRTOD strtod
+ #endif
++// FEMM patch 19: repr's digits, and float()'s value, are CPython's own
++// conversions (third_party/dtoa, femm_dtoa.h); %e %f %g with a precision stay
++// the C library's.
++#ifndef FEMM_FF_DTOA
++#define FEMM_FF_DTOA 1
++#endif
++#if FEMM_FF_DTOA
++#include "femm_dtoa.h"
++#endif
+ 
+ static int femm_format_double(double f, char *buf, size_t size, char fmt, int prec) {
+     char lofmt = (char)(fmt | 0x20);
+@@ -78,26 +87,51 @@ static int femm_format_double(double f, char *buf, size_t size, char fmt, int pr
+ 
+     if (prec == MP_FLOAT_REPR_PREC) {
+         // the shortest run of digits that reads back as f
+-        char tmp[40];
+-        int p;
+-        for (p = 1; p <= 17; p++) {
+-            FEMM_FF_SNPRINTF(tmp, sizeof(tmp), "%.*e", p - 1, f);
+-            if (p == 17 || FEMM_FF_STRTOD(tmp, NULL) == f) {
+-                break;
+-            }
+-        }
+-        // tmp is d[.ddd]e+XX (the decimal mark is the locale's): take the
+-        // digits and the exponent apart
+         char dig[20];
+         int nd = 0, x = 0;
+-        const char *q = tmp;
+-        for (; *q && *q != 'e' && *q != 'E'; q++) {
+-            if (*q >= '0' && *q <= '9' && nd < 18) {
++        #if FEMM_FF_DTOA
++        // FEMM patch 19: CPython's own (dtoa.c mode 0, femm_dtoa.h). Patch
++        // 10's search -- each count of digits correctly rounded, kept if the
++        // C library's strtod read it back -- missed a shortest text that is
++        // not the correctly rounded one (2.0**-24, exactly halfway between
++        // two 16-digit texts: 17 digits, where CPython prints 16), and took a
++        // text that MinGW's strtod misreads (2.0**879: 16 digits that read
++        // back elsewhere as the float below).
++        int decpt, sign;
++        char *end;
++        char *d = femm_dtoa_dtoa(f, 0, 0, &decpt, &sign, &end);
++        if (d != NULL) {
++            for (const char *q = d; q < end && nd < 17; q++) {
+                 dig[nd++] = *q;
+             }
+-        }
+-        if (*q) {
+-            x = (int)strtol(q + 1, NULL, 10);
++            femm_dtoa_free(d);
++            if (nd == 0) {
++                dig[nd++] = '0';        // f is zero: "0", the point after it
++                decpt = 1;
++            }
++            x = decpt - 1;
++        } else
++        #endif
++        {
++            char tmp[40];
++            int p;
++            for (p = 1; p <= 17; p++) {
++                FEMM_FF_SNPRINTF(tmp, sizeof(tmp), "%.*e", p - 1, f);
++                if (p == 17 || FEMM_FF_STRTOD(tmp, NULL) == f) {
++                    break;
++                }
++            }
++            // tmp is d[.ddd]e+XX (the decimal mark is the locale's): take the
++            // digits and the exponent apart
++            const char *q = tmp;
++            for (; *q && *q != 'e' && *q != 'E'; q++) {
++                if (*q >= '0' && *q <= '9' && nd < 18) {
++                    dig[nd++] = *q;
++                }
++            }
++            if (*q) {
++                x = (int)strtol(q + 1, NULL, 10);
++            }
+         }
+         while (nd > 1 && dig[nd - 1] == '0') {
+             nd--;
+diff --git a/femm-qt/micropython/micropython_embed/py/parsenum.c b/femm-qt/micropython/micropython_embed/py/parsenum.c
+index 7b63a22..e395ede 100644
+--- a/femm-qt/micropython/micropython_embed/py/parsenum.c
++++ b/femm-qt/micropython/micropython_embed/py/parsenum.c
+@@ -314,6 +314,15 @@ extern double __mingw_strtod(const char *, char **);
+ #define FEMM_PN_SNPRINTF snprintf
+ #define FEMM_PN_STRTOD strtod
+ #endif
++// FEMM patch 19: the value is CPython's own conversion (third_party/dtoa,
++// femm_dtoa.h): MinGW's strtod misreads some texts just below a power of two
++// (4.030567406735727e+264 as 2.0**879, not the float below it).
++#ifndef FEMM_PN_DTOA
++#define FEMM_PN_DTOA 1
++#endif
++#if FEMM_PN_DTOA
++#include "femm_dtoa.h"
++#endif
+ #endif
+ 
+ // Helper to parse an unsigned decimal number into a mp_float_t
+@@ -407,6 +416,27 @@ const char *mp_parse_float_internal(const char *str, size_t len, mp_float_t *res
+     // as they stand in the text (up to 40 of them; the 19 kept above are not
+     // always enough to round the right way), with no decimal mark, so the
+     // locale does not come into it.
++    #if FEMM_PN_DTOA
++    // FEMM patch 19: the text as written, underscores taken out, to CPython's
++    // _Py_dg_strtod, which rounds correctly from all of its digits (the 40
++    // above can round the wrong way at an exact halfway case).
++    {
++        size_t femm_n = (size_t)(str - femm_begin);
++        char femm_small[96];
++        char *femm_buf = femm_n < sizeof(femm_small) ? femm_small : m_new(char, femm_n + 1);
++        size_t femm_k = 0;
++        for (const char *q = femm_begin; q < str; q++) {
++            if (*q != '_') {
++                femm_buf[femm_k++] = *q;
++            }
++        }
++        femm_buf[femm_k] = '\0';
++        *res = (mp_float_t)femm_dtoa_strtod(femm_buf, NULL);
++        if (femm_buf != femm_small) {
++            m_del(char, femm_buf, femm_n + 1);
++        }
++    }
++    #else
+     {
+         char femm_tmp[64];
+         int femm_nd = 0, femm_frac = 0, femm_dropped = 0;
+@@ -437,6 +467,7 @@ const char *mp_parse_float_internal(const char *str, size_t len, mp_float_t *res
+         FEMM_PN_SNPRINTF(femm_tmp + femm_nd, sizeof(femm_tmp) - femm_nd, "e%d", femm_exp - femm_frac + femm_dropped);
+         *res = (mp_float_t)FEMM_PN_STRTOD(femm_tmp, NULL);
+     }
++    #endif // FEMM_PN_DTOA
+     #else
+     *res = (mp_float_t)mp_decimal_exp(mantissa, exp_val);
+     #endif

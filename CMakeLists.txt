@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.20)
 # the macOS Info.plist. A release is cut by changing it here, publishing, and
 # tagging the published commit with packaging/tag_release.sh, which refuses a
 # tag that does not match this line.
-project(femm-qt VERSION 5.0.20261112 LANGUAGES CXX C)
+project(femm-qt VERSION 5.0.20261204 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -161,8 +161,24 @@ if(FEMM_GC_BDWGC)
 else()
     set(MPY_GC_SOURCE "")
 endif()
+# CPython's float <-> text conversions (David Gay's dtoa.c, unmodified, with
+# femm's glue; third_party/dtoa/FEMM-VENDORED.md): the engine's float repr and
+# float() (MicroPython patch 19). shim/ stands in for the CPython headers
+# dtoa.c includes and is seen by these two files only. No fused multiply-adds:
+# dtoa.c's fast paths depend on each operation rounding once, and clang would
+# fuse them on arm64.
+set(FEMM_DTOA_DIR "${CMAKE_SOURCE_DIR}/third_party/dtoa")
+set(FEMM_DTOA_SOURCES "${FEMM_DTOA_DIR}/dtoa.c" "${FEMM_DTOA_DIR}/femm_dtoa.c")
+set_source_files_properties(${FEMM_DTOA_SOURCES} PROPERTIES
+    INCLUDE_DIRECTORIES "${FEMM_DTOA_DIR}/shim;${FEMM_DTOA_DIR}"
+    COMPILE_DEFINITIONS "Py_BUILD_CORE"
+    COMPILE_OPTIONS "-ffp-contract=off")
 add_library(micropython_embed STATIC ${MPY_SOURCES} ${ULAB_SOURCES}
-    "${MPY_DIR}/femm_port_hooks.c" ${MPY_GC_SOURCE})
+    "${MPY_DIR}/femm_port_hooks.c" ${MPY_GC_SOURCE} ${FEMM_DTOA_SOURCES})
+# MicroPython's complex type (patch 12) and ulab's complex arrays
+# (FEMM-MODIFICATIONS.md item 16) do their arithmetic with femm's own
+# (common/complex_c.h), so that a script agrees with the solvers bit for bit.
+target_link_libraries(micropython_embed PUBLIC femm_common)
 if(FEMM_GC_BDWGC)
     target_link_libraries(micropython_embed PUBLIC bdwgc)
 else()
@@ -180,6 +196,8 @@ target_include_directories(micropython_embed PUBLIC
 )
 # ulab sources need their own dir on the include path and the enable flag.
 target_include_directories(micropython_embed PRIVATE "${MPY_DIR}/ulab/code")
+# femm_dtoa.h, for py/formatfloat.c and py/parsenum.c (patch 19)
+target_include_directories(micropython_embed PRIVATE "${FEMM_DTOA_DIR}")
 set_source_files_properties(${ULAB_SOURCES} PROPERTIES
     COMPILE_DEFINITIONS "MODULE_ULAB_ENABLED=1")
 # shared/runtime/gchelper_generic.c deliberately reads callee-saved CPU
@@ -259,6 +277,8 @@ set_source_files_properties("${BUILD_INFO_CPP}" PROPERTIES GENERATED TRUE)
 # to tangle/.)
 add_library(femm_common STATIC
     "${COMMON_DIR}/complex.cpp"
+    "${COMMON_DIR}/complex_cmath.cpp" # derived from CPython's cmath (PSF-2.0; LICENSE.python)
+    "${COMMON_DIR}/complex_c.cpp"     # the same arithmetic for C callers (MicroPython, ulab)
     "${COMMON_DIR}/spars.cpp"
     "${COMMON_DIR}/StdAfx.cpp"
     "${COMMON_DIR}/fullmatrix.cpp"   # CFullMatrix + complex eig/qr kernels (MIT)
@@ -507,7 +527,16 @@ foreach(_lic
         # NOT QT-THIRD-PARTY-NOTICES.txt: it credits the code inside Qt
         # binaries a package redistributes, and is generated per package
         # (pack.bat, macos_build.sh). An installed build links the system Qt.
-        "LICENSE-melihaltun.txt"
+        "third_party/lapack_lite/LICENSE.txt"
+        "third_party/lapack_lite/LICENSE-numpy.txt"
+        "common/LICENSE.python"
+        "pyfemmlib/scipy/LICENSE.txt"
+        "pyfemmlib/scipy/LICENSE.minpack"
+        "third_party/xsf/LICENSE"
+        "third_party/xsf/LICENSES_bundled.txt"
+        "third_party/openlibm/LICENSE.md"
+        "third_party/musl/COPYRIGHT"
+        "third_party/dtoa/LICENSE.txt"
         # NOT THIRD-PARTY-NOTICES.txt: macos_build.sh generates it, only for
         # a macOS .app built against Homebrew's Qt, from the Homebrew dylibs
         # macdeployqt copies into Contents/Frameworks. A packaged build links
@@ -518,7 +547,7 @@ foreach(_lic
         "micropython/ulab/LICENSE"
         "third_party/bdwgc/LICENSE"
         "pylib/vendor/LICENSE.micropython-lib")
-    # Flatten to a distinct name: four of these are called COPYRIGHT or
+    # Flatten to a distinct name: several of these are called COPYRIGHT or
     # LICENSE, so copying them without renaming would silently leave one.
     string(REPLACE "/" "-" _name "${_lic}")
     install(FILES "${CMAKE_SOURCE_DIR}/${_lic}"
@@ -545,4 +574,76 @@ if(UNIX AND NOT APPLE)
                    "${CMAKE_CURRENT_BINARY_DIR}/femm-qt.desktop" @ONLY)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/femm-qt.desktop"
             DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+endif()
+
+# --- openlibm's trigonometry and acosh, musl's pow, in every executable ---
+# sin, cos, tan, sincos and acosh are openlibm's (FreeBSD msun, third_party/
+# openlibm/FEMM-VENDORED.md), and pow is musl's (Arm's optimized-routines,
+# third_party/musl/FEMM-VENDORED.md), on every platform. mingw-w64's (runtime
+# v11, msvcrt target) sin and cos are x87 fsin/fcos with a 66-bit pi --
+# math.cos(1e22) was -0.887, true 0.523 -- its pow is off by up to 152 ulp for
+# an integer exponent (0.1**100) and its acosh by 4e-9 relative just above 1
+# (the ufunc sweep, 29 Nov 2026); and on every platform the same code gives
+# the same bits for the same input, where glibc, Apple's libm and the CRT each
+# round their own way. pow is musl's, not openlibm's: openlibm's (FDLIBM's)
+# misrounds about one result in twelve, up to 1.48 ulp, where musl's is
+# correctly rounded in all but about one in a thousand, never past 0.503 ulp
+# -- glibc's algorithm, so Linux CPython's bits -- and the root finders stopped
+# short on openlibm's (RootProblems, aps.12).
+# Compiled with -ffp-contract=off (these files only): no multiply-add is fused,
+# so ARM (FMA in its base instruction set) rounds as x86 does; musl's pow has
+# its own fma path turned off for the same reason (third_party/musl/femm/
+# libm.h). Objects rather than an archive: an archive is scanned once, in link
+# order, and a sin left unresolved after it would still come from the
+# system's libm.
+option(FEMM_OPENLIBM "Use openlibm's sin/cos/tan/acosh and musl's pow in every executable" ON)
+if(FEMM_OPENLIBM)
+    set(_olm "${CMAKE_SOURCE_DIR}/third_party/openlibm")
+    add_library(femm_openlibm OBJECT
+        "${_olm}/src/s_sin.c" "${_olm}/src/s_cos.c" "${_olm}/src/s_tan.c"
+        "${_olm}/src/s_sincos.c" "${_olm}/src/k_sin.c" "${_olm}/src/k_cos.c"
+        "${_olm}/src/k_tan.c" "${_olm}/src/e_rem_pio2.c" "${_olm}/src/k_rem_pio2.c"
+        "${_olm}/src/e_acosh.c")
+    target_include_directories(femm_openlibm PRIVATE "${_olm}/include" "${_olm}/src")
+    # Apple clang merges a sin and a cos of the same argument into one call
+    # to __sincos_stret, which openlibm lacks; FEMM's forwarder keeps those
+    # call sites on openlibm too.
+    if(APPLE)
+        target_sources(femm_openlibm PRIVATE "${_olm}/femm_sincos_stret.c")
+    endif()
+    target_compile_options(femm_openlibm PRIVATE -w -fno-builtin -ffp-contract=off)
+    # musl's pow: its own object library, because its include directory
+    # (third_party/musl/femm: FEMM's libm.h and features.h stand-ins) must
+    # not be searched by openlibm's files
+    set(_musl "${CMAKE_SOURCE_DIR}/third_party/musl")
+    add_library(femm_musl_pow OBJECT
+        "${_musl}/src/math/pow.c" "${_musl}/src/math/pow_data.c"
+        "${_musl}/src/math/exp_data.c" "${_musl}/src/math/__math_oflow.c"
+        "${_musl}/src/math/__math_uflow.c" "${_musl}/src/math/__math_xflow.c"
+        "${_musl}/src/math/__math_invalid.c")
+    target_include_directories(femm_musl_pow PRIVATE "${_musl}/femm")
+    set_target_properties(femm_musl_pow PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
+    target_compile_options(femm_musl_pow PRIVATE -w -fno-builtin -ffp-contract=off)
+    function(_femm_collect_executables dir out)
+        get_property(_t DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+        set(_exes "")
+        foreach(t ${_t})
+            get_target_property(_type ${t} TYPE)
+            if(_type STREQUAL "EXECUTABLE")
+                list(APPEND _exes ${t})
+            endif()
+        endforeach()
+        get_property(_subs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+        foreach(s ${_subs})
+            _femm_collect_executables("${s}" _more)
+            list(APPEND _exes ${_more})
+        endforeach()
+        set(${out} ${_exes} PARENT_SCOPE)
+    endfunction()
+    _femm_collect_executables("${CMAKE_SOURCE_DIR}" _femm_exes)
+    foreach(e ${_femm_exes})
+        target_sources(${e} PRIVATE $<TARGET_OBJECTS:femm_openlibm> $<TARGET_OBJECTS:femm_musl_pow>)
+    endforeach()
+    message(STATUS "openlibm trig linked into: ${_femm_exes}")
+    message(STATUS "musl pow linked into: ${_femm_exes}")
 endif()

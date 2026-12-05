@@ -136,6 +136,11 @@ MP_DEFINE_CONST_FUN_OBJ_1(mp_builtin_callable_obj, mp_builtin_callable);
 
 static mp_obj_t mp_builtin_chr(mp_obj_t o_in) {
     #if MICROPY_PY_BUILTINS_STR_UNICODE
+    // FEMM patch 22: an int past a machine word is out of range too, a
+    // ValueError as CPython's (converting it raised OverflowError)
+    if (mp_obj_is_int(o_in) && !mp_obj_is_small_int(o_in)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("chr() arg not in range(0x110000)"));
+    }
     mp_uint_t c = mp_obj_get_int(o_in);
     if (c >= 0x110000) {
         mp_raise_ValueError(MP_ERROR_TEXT("chr() arg not in range(0x110000)"));
@@ -248,7 +253,14 @@ MP_DEFINE_CONST_FUN_OBJ_1(mp_builtin_iter_obj, mp_builtin_iter);
 static mp_obj_t mp_builtin_min_max(size_t n_args, const mp_obj_t *args, mp_map_t *kwargs, mp_uint_t op) {
     mp_map_elem_t *key_elem = mp_map_lookup(kwargs, MP_OBJ_NEW_QSTR(MP_QSTR_key), MP_MAP_LOOKUP);
     mp_map_elem_t *default_elem;
-    mp_obj_t key_fn = key_elem == NULL ? MP_OBJ_NULL : key_elem->value;
+    // FEMM patch 22: key=None is no key, and default= with several positional
+    // arguments is refused, as CPython's
+    mp_obj_t key_fn = (key_elem == NULL || key_elem->value == mp_const_none) ? MP_OBJ_NULL : key_elem->value;
+    if (n_args > 1 && mp_map_lookup(kwargs, MP_OBJ_NEW_QSTR(MP_QSTR_default), MP_MAP_LOOKUP) != NULL) {
+        mp_raise_msg_varg(&mp_type_TypeError,
+            MP_ERROR_TEXT("Cannot specify a default for %s() with multiple positional arguments"),
+            op == MP_BINARY_OP_MORE ? "max" : "min");
+    }
     if (n_args == 1) {
         // given an iterable
         mp_obj_iter_buf_t iter_buf;
@@ -363,21 +375,87 @@ static mp_obj_t mp_builtin_ord(mp_obj_t o_in) {
 }
 MP_DEFINE_CONST_FUN_OBJ_1(mp_builtin_ord_obj, mp_builtin_ord);
 
-static mp_obj_t mp_builtin_pow(size_t n_args, const mp_obj_t *args) {
-    switch (n_args) {
-        case 2:
-            return mp_binary_op(MP_BINARY_OP_POWER, args[0], args[1]);
-        default:
-            #if !MICROPY_PY_BUILTINS_POW3
-            mp_raise_NotImplementedError(MP_ERROR_TEXT("3-arg pow() not supported"));
-            #elif MICROPY_LONGINT_IMPL != MICROPY_LONGINT_IMPL_MPZ
-            return mp_binary_op(MP_BINARY_OP_MODULO, mp_binary_op(MP_BINARY_OP_POWER, args[0], args[1]), args[2]);
-            #else
-            return mp_obj_int_pow3(args[0], args[1], args[2]);
-            #endif
-    }
+// FEMM patch 22: pow(base, exp, mod=None) as CPython's, keywords included.
+// Three arguments: all integers (a TypeError otherwise), mod not 0, a
+// negative exponent through the modular inverse of the base (a ValueError
+// when there is none), the result with mod's sign -- by square-and-multiply
+// in MicroPython's ints. MicroPython had no 3-argument pow at this ROM level.
+static bool femm_is_intlike(mp_obj_t o) {
+    return mp_obj_is_int(o) || mp_obj_is_bool(o);
 }
-MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_pow_obj, 2, 3, mp_builtin_pow);
+
+static mp_obj_t femm_int_of(mp_obj_t o) {
+    return mp_obj_is_bool(o) ? MP_OBJ_NEW_SMALL_INT(o == mp_const_true) : o;
+}
+
+static bool femm_is_zero(mp_obj_t o) {
+    return mp_obj_is_true(mp_binary_op(MP_BINARY_OP_EQUAL, o, MP_OBJ_NEW_SMALL_INT(0)));
+}
+
+static bool femm_is_neg(mp_obj_t o) {
+    return mp_obj_is_true(mp_binary_op(MP_BINARY_OP_LESS, o, MP_OBJ_NEW_SMALL_INT(0)));
+}
+
+static mp_obj_t femm_pow3(mp_obj_t b, mp_obj_t e, mp_obj_t m) {
+    if (!femm_is_intlike(b) || !femm_is_intlike(e) || !femm_is_intlike(m)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("pow() 3rd argument not allowed unless all arguments are integers"));
+    }
+    b = femm_int_of(b);
+    e = femm_int_of(e);
+    m = femm_int_of(m);
+    if (femm_is_zero(m)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("pow() 3rd argument cannot be 0"));
+    }
+    bool mneg = femm_is_neg(m);
+    mp_obj_t am = mneg ? mp_unary_op(MP_UNARY_OP_NEGATIVE, m) : m;
+    b = mp_binary_op(MP_BINARY_OP_MODULO, b, am);
+    if (femm_is_neg(e)) {
+        // the inverse of b modulo am, by the extended Euclidean algorithm
+        mp_obj_t r0 = am, r1 = b, t0 = MP_OBJ_NEW_SMALL_INT(0), t1 = MP_OBJ_NEW_SMALL_INT(1);
+        while (!femm_is_zero(r1)) {
+            mp_obj_t q = mp_binary_op(MP_BINARY_OP_FLOOR_DIVIDE, r0, r1);
+            mp_obj_t r2 = mp_binary_op(MP_BINARY_OP_SUBTRACT, r0, mp_binary_op(MP_BINARY_OP_MULTIPLY, q, r1));
+            mp_obj_t t2 = mp_binary_op(MP_BINARY_OP_SUBTRACT, t0, mp_binary_op(MP_BINARY_OP_MULTIPLY, q, t1));
+            r0 = r1;
+            r1 = r2;
+            t0 = t1;
+            t1 = t2;
+        }
+        if (!mp_obj_is_true(mp_binary_op(MP_BINARY_OP_EQUAL, r0, MP_OBJ_NEW_SMALL_INT(1)))) {
+            mp_raise_ValueError(MP_ERROR_TEXT("base is not invertible for the given modulus"));
+        }
+        b = mp_binary_op(MP_BINARY_OP_MODULO, t0, am);
+        e = mp_unary_op(MP_UNARY_OP_NEGATIVE, e);
+    }
+    mp_obj_t r = mp_binary_op(MP_BINARY_OP_MODULO, MP_OBJ_NEW_SMALL_INT(1), am);
+    while (!femm_is_zero(e)) {
+        if (mp_obj_is_true(mp_binary_op(MP_BINARY_OP_AND, e, MP_OBJ_NEW_SMALL_INT(1)))) {
+            r = mp_binary_op(MP_BINARY_OP_MODULO, mp_binary_op(MP_BINARY_OP_MULTIPLY, r, b), am);
+        }
+        b = mp_binary_op(MP_BINARY_OP_MODULO, mp_binary_op(MP_BINARY_OP_MULTIPLY, b, b), am);
+        e = mp_binary_op(MP_BINARY_OP_RSHIFT, e, MP_OBJ_NEW_SMALL_INT(1));
+    }
+    if (mneg && !femm_is_zero(r)) {
+        r = mp_binary_op(MP_BINARY_OP_ADD, r, m);
+    }
+    return r;
+}
+
+static mp_obj_t mp_builtin_pow(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
+    enum { ARG_base, ARG_exp, ARG_mod };
+    static const mp_arg_t allowed_args[] = {
+        { MP_QSTR_base, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_rom_obj = MP_ROM_NONE} },
+        { MP_QSTR_exp, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_rom_obj = MP_ROM_NONE} },
+        { MP_QSTR_mod, MP_ARG_OBJ, {.u_rom_obj = MP_ROM_NONE} },
+    };
+    mp_arg_val_t args[MP_ARRAY_SIZE(allowed_args)];
+    mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed_args), allowed_args, args);
+    if (args[ARG_mod].u_obj == mp_const_none) {
+        return mp_binary_op(MP_BINARY_OP_POWER, args[ARG_base].u_obj, args[ARG_exp].u_obj);
+    }
+    return femm_pow3(args[ARG_base].u_obj, args[ARG_exp].u_obj, args[ARG_mod].u_obj);
+}
+MP_DEFINE_CONST_FUN_OBJ_KW(mp_builtin_pow_obj, 0, mp_builtin_pow);
 
 static mp_obj_t mp_builtin_print(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
     enum { ARG_sep, ARG_end, ARG_file };
@@ -453,19 +531,89 @@ static mp_obj_t mp_builtin_repr(mp_obj_t o_in) {
 }
 MP_DEFINE_CONST_FUN_OBJ_1(mp_builtin_repr_obj, mp_builtin_repr);
 
-static mp_obj_t mp_builtin_round(size_t n_args, const mp_obj_t *args) {
-    mp_obj_t o_in = args[0];
+// FEMM patch 22: round(number, ndigits=None) as CPython's (keywords too;
+// ndigits None is no ndigits). A float with ndigits is CPython's
+// double_round: the value rounded to ndigits decimals through dtoa's mode 3
+// (the exact binary value, so round(2.675, 2) is 2.67 and round(0.005, 2) is
+// 0.01) and read back with dtoa's strtod; past 323 decimals x itself, before
+// -308 a signed zero, an overflow an OverflowError. MicroPython multiplied by
+// 10**ndigits and rounded (round(0.005, 2) was 0.0, round(x, 324) nan).
+// Without ndigits a float is rounded half to even to an int, with CPython's
+// errors for an infinity and a nan. A huge ndigits is clamped, as CPython's.
+#include "femm_dtoa.h"
+#include <float.h>
+static mp_obj_t femm_float_to_int(mp_float_t r) {
+    if (isinf(r)) {
+        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("cannot convert float infinity to integer"));
+    }
+    if (isnan(r)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("cannot convert float NaN to integer"));
+    }
+    return mp_obj_new_int_from_float(r);
+}
+
+static mp_float_t femm_double_round(mp_float_t x, int ndigits) {
+    int decpt, sign;
+    char *end;
+    char *digits = femm_dtoa_dtoa(x, 3, ndigits, &decpt, &sign, &end);
+    if (digits == NULL) {
+        m_malloc_fail(0);
+    }
+    size_t n = (size_t)(end - digits);
+    vstr_t vstr;
+    vstr_init(&vstr, n + 24);
+    vstr_printf(&vstr, "%s0%se%d", sign ? "-" : "", digits, decpt - (int)n);
+    femm_dtoa_free(digits);
+    mp_float_t rounded = (mp_float_t)femm_dtoa_strtod(vstr_null_terminated_str(&vstr), NULL);
+    vstr_clear(&vstr);
+    if (isinf(rounded)) {
+        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("rounded value too large to represent"));
+    }
+    return rounded;
+}
+
+static mp_obj_t mp_builtin_round(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
+    enum { ARG_number, ARG_ndigits };
+    static const mp_arg_t allowed_args[] = {
+        { MP_QSTR_number, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_rom_obj = MP_ROM_NONE} },
+        { MP_QSTR_ndigits, MP_ARG_OBJ, {.u_rom_obj = MP_ROM_NONE} },
+    };
+    mp_arg_val_t parsed[MP_ARRAY_SIZE(allowed_args)];
+    mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed_args), allowed_args, parsed);
+    mp_obj_t o_in = parsed[ARG_number].u_obj;
+    mp_obj_t nd_in = parsed[ARG_ndigits].u_obj;
+    bool have_nd = nd_in != mp_const_none;
+    mp_int_t num_dig = 0;
+    if (have_nd) {
+        if (mp_obj_is_bool(nd_in)) {
+            num_dig = nd_in == mp_const_true;
+        } else if (mp_obj_is_small_int(nd_in)) {
+            num_dig = MP_OBJ_SMALL_INT_VALUE(nd_in);
+        } else if (mp_obj_is_int(nd_in)) {
+            num_dig = mp_obj_int_sign(nd_in) < 0 ? -(1 << 30) : (1 << 30);
+        } else {
+            mp_raise_msg_varg(&mp_type_TypeError, MP_ERROR_TEXT("'%s' object cannot be interpreted as an integer"),
+                mp_obj_get_type_str(nd_in));
+        }
+    }
+    if (mp_obj_is_bool(o_in)) {
+        o_in = MP_OBJ_NEW_SMALL_INT(o_in == mp_const_true);
+    }
+    mp_obj_t args[2] = { o_in, MP_OBJ_NEW_SMALL_INT(num_dig) };
     if (mp_obj_is_int(o_in)) {
-        if (n_args <= 1) {
+        if (!have_nd) {
             return o_in;
         }
 
         #if !MICROPY_PY_BUILTINS_ROUND_INT
         mp_raise_NotImplementedError(NULL);
         #else
-        mp_int_t num_dig = mp_obj_get_int(args[1]);
         if (num_dig >= 0) {
             return o_in;
+        }
+        // past its own number of digits an int rounds to 0
+        if ((mp_int_t)femm_int_bit_length(o_in) * 30103 / 100000 + 2 < -num_dig) {
+            return MP_OBJ_NEW_SMALL_INT(0);
         }
 
         mp_obj_t mult = mp_binary_op(MP_BINARY_OP_POWER, MP_OBJ_NEW_SMALL_INT(10), MP_OBJ_NEW_SMALL_INT(-num_dig));
@@ -488,42 +636,219 @@ static mp_obj_t mp_builtin_round(size_t n_args, const mp_obj_t *args) {
         #endif
     }
     #if MICROPY_PY_BUILTINS_FLOAT
+    (void)args;
     mp_float_t val = mp_obj_get_float(o_in);
-    if (n_args > 1) {
-        mp_int_t num_dig = mp_obj_get_int(args[1]);
-        mp_float_t mult = MICROPY_FLOAT_C_FUN(pow)(10, (mp_float_t)num_dig);
-        // TODO may lead to overflow
-        mp_float_t rounded = MICROPY_FLOAT_C_FUN(nearbyint)(val * mult) / mult;
-        return mp_obj_new_float(rounded);
+    if (have_nd) {
+        // CPython's NDIGITS_MAX and NDIGITS_MIN for IEEE doubles
+        if (num_dig > 323) {
+            return mp_obj_new_float(val);
+        }
+        if (num_dig < -308) {
+            return mp_obj_new_float(MICROPY_FLOAT_CONST(0.0) * val);
+        }
+        if (val == 0 || !isfinite(val)) {
+            return mp_obj_new_float(val);
+        }
+        return mp_obj_new_float(femm_double_round(val, (int)num_dig));
     }
-    mp_float_t rounded = MICROPY_FLOAT_C_FUN(nearbyint)(val);
-    return mp_obj_new_int_from_float(rounded);
+    mp_float_t rounded = MICROPY_FLOAT_C_FUN(round)(val);
+    if (MICROPY_FLOAT_C_FUN(fabs)(val - rounded) == MICROPY_FLOAT_CONST(0.5)) {
+        rounded = MICROPY_FLOAT_CONST(2.0) * MICROPY_FLOAT_C_FUN(round)(val / MICROPY_FLOAT_CONST(2.0));
+    }
+    return femm_float_to_int(rounded);
     #else
     mp_int_t r = mp_obj_get_int(o_in);
     return mp_obj_new_int(r);
     #endif
 }
-MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_round_obj, 1, 2, mp_builtin_round);
+MP_DEFINE_CONST_FUN_OBJ_KW(mp_builtin_round_obj, 0, mp_builtin_round);   // number= may be a keyword too
 
-static mp_obj_t mp_builtin_sum(size_t n_args, const mp_obj_t *args) {
-    mp_obj_t value;
-    switch (n_args) {
-        case 1:
-            value = MP_OBJ_NEW_SMALL_INT(0);
-            break;
-        default:
-            value = args[1];
-            break;
+// FEMM patch 22: sum(iterable, /, start=0) as CPython's (Python/
+// bltinmodule.c, builtin_sum_impl): a str, bytes or bytearray start is
+// refused; once the total is a float, floats and ints are added with
+// Neumaier's compensated summation, and once it is a complex, complexes,
+// floats and ints the same way in each part, until an item of another kind
+// comes (then plain + from there). sum([0.1] * 10) is 1.0, as in CPython
+// 3.12+ (it was 0.9999999999999999), and sum([1e100, 1.0, -1e100]) is 1.0.
+typedef struct {
+    mp_float_t hi, lo;
+} femm_csum_t;
+
+static void femm_cs_add(femm_csum_t *t, mp_float_t x) {
+    mp_float_t s = t->hi + x;
+    if (MICROPY_FLOAT_C_FUN(fabs)(t->hi) >= MICROPY_FLOAT_C_FUN(fabs)(x)) {
+        t->lo += (t->hi - s) + x;
+    } else {
+        t->lo += (x - s) + t->hi;
     }
+    t->hi = s;
+}
+
+static mp_float_t femm_cs_value(const femm_csum_t *t) {
+    if (t->lo != 0 && isfinite(t->lo)) {
+        return t->hi + t->lo;
+    }
+    return t->hi;
+}
+
+// an int item's value as a float, CPython's OverflowError past the float range
+static mp_float_t femm_sum_int_float(mp_obj_t item) {
+    if (mp_obj_is_bool(item)) {
+        return item == mp_const_true;
+    }
+    mp_float_t v = mp_obj_get_float(item);
+    if (isinf(v)) {
+        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("int too large to convert to float"));
+    }
+    return v;
+}
+
+static mp_obj_t mp_builtin_sum(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
+    enum { ARG_iterable, ARG_start };
+    static const mp_arg_t allowed_args[] = {
+        { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_rom_obj = MP_ROM_NONE} },
+        { MP_QSTR_start, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+    };
+    mp_arg_val_t args[MP_ARRAY_SIZE(allowed_args)];
+    mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed_args), allowed_args, args);
+    mp_obj_t value = args[ARG_start].u_obj == MP_OBJ_NULL ? MP_OBJ_NEW_SMALL_INT(0) : args[ARG_start].u_obj;
+    if (mp_obj_is_str(value)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("sum() can't sum strings [use ''.join(seq) instead]"));
+    }
+    if (mp_obj_is_type(value, &mp_type_bytes)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("sum() can't sum bytes [use b''.join(seq) instead]"));
+    }
+    #if MICROPY_PY_BUILTINS_BYTEARRAY
+    if (mp_obj_is_type(value, &mp_type_bytearray)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("sum() can't sum bytearray [use b''.join(seq) instead]"));
+    }
+    #endif
     mp_obj_iter_buf_t iter_buf;
-    mp_obj_t iterable = mp_getiter(args[0], &iter_buf);
+    mp_obj_t iterable = mp_getiter(args[ARG_iterable].u_obj, &iter_buf);
     mp_obj_t item;
+    // ints (and anything else) by plain + until the total is a float
+    while (!mp_obj_is_float(value)
+           #if MICROPY_PY_BUILTINS_COMPLEX
+           && !mp_obj_is_type(value, &mp_type_complex)
+           #endif
+           ) {
+        if ((item = mp_iternext(iterable)) == MP_OBJ_STOP_ITERATION) {
+            return value;
+        }
+        value = mp_binary_op(MP_BINARY_OP_ADD, value, item);
+        if (!(mp_obj_is_int(value) || mp_obj_is_bool(value))) {
+            break;      // CPython leaves its int path for good on the first non-int
+        }
+    }
+    if (mp_obj_is_float(value)) {
+        femm_csum_t re = { mp_obj_float_get(value), 0 };
+        value = MP_OBJ_NULL;
+        while (value == MP_OBJ_NULL) {
+            if ((item = mp_iternext(iterable)) == MP_OBJ_STOP_ITERATION) {
+                return mp_obj_new_float(femm_cs_value(&re));
+            }
+            if (mp_obj_is_float(item)) {
+                femm_cs_add(&re, mp_obj_float_get(item));
+                continue;
+            }
+            if (mp_obj_is_int(item) || mp_obj_is_bool(item)) {
+                femm_cs_add(&re, femm_sum_int_float(item));
+                continue;
+            }
+            value = mp_binary_op(MP_BINARY_OP_ADD, mp_obj_new_float(femm_cs_value(&re)), item);
+        }
+    }
+    #if MICROPY_PY_BUILTINS_COMPLEX
+    if (mp_obj_is_type(value, &mp_type_complex)) {
+        mp_float_t zr, zi;
+        mp_obj_get_complex(value, &zr, &zi);
+        femm_csum_t re = { zr, 0 }, im = { zi, 0 };
+        value = MP_OBJ_NULL;
+        while (value == MP_OBJ_NULL) {
+            if ((item = mp_iternext(iterable)) == MP_OBJ_STOP_ITERATION) {
+                return mp_obj_new_complex(femm_cs_value(&re), femm_cs_value(&im));
+            }
+            if (mp_obj_is_type(item, &mp_type_complex)) {
+                mp_obj_get_complex(item, &zr, &zi);
+                femm_cs_add(&re, zr);
+                femm_cs_add(&im, zi);
+                continue;
+            }
+            if (mp_obj_is_int(item) || mp_obj_is_bool(item)) {
+                femm_cs_add(&re, femm_sum_int_float(item));
+                continue;
+            }
+            if (mp_obj_is_float(item)) {
+                femm_cs_add(&re, mp_obj_float_get(item));
+                continue;
+            }
+            value = mp_binary_op(MP_BINARY_OP_ADD, mp_obj_new_complex(femm_cs_value(&re), femm_cs_value(&im)), item);
+        }
+    }
+    #endif
     while ((item = mp_iternext(iterable)) != MP_OBJ_STOP_ITERATION) {
         value = mp_binary_op(MP_BINARY_OP_ADD, value, item);
     }
     return value;
 }
-MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_sum_obj, 1, 2, mp_builtin_sum);
+MP_DEFINE_CONST_FUN_OBJ_KW(mp_builtin_sum_obj, 1, mp_builtin_sum);
+
+// FEMM patch 22: format(value, format_spec=''), which MicroPython lacks: the
+// value through str.format's own machinery, as '{:spec}'.format(value) (so
+// the two can never disagree). A '{' or '}' in the spec is refused, since
+// str.format would read it as a nested field (CPython takes one as a fill).
+static mp_obj_t mp_builtin_format(size_t n_args, const mp_obj_t *args) {
+    mp_obj_t spec = n_args > 1 ? args[1] : MP_OBJ_NEW_QSTR(MP_QSTR_);
+    if (!mp_obj_is_str(spec)) {
+        mp_raise_msg_varg(&mp_type_TypeError, MP_ERROR_TEXT("format() argument 2 must be str, not %s"),
+            mp_obj_get_type_str(spec));
+    }
+    size_t len;
+    const char *s = mp_obj_str_get_data(spec, &len);
+    for (size_t k = 0; k < len; k++) {
+        if (s[k] == '{' || s[k] == '}') {
+            mp_raise_ValueError(MP_ERROR_TEXT("format(): '{' or '}' in the format spec is not supported"));
+        }
+    }
+    vstr_t t;
+    vstr_init(&t, len + 4);
+    vstr_add_str(&t, "{:");
+    vstr_add_strn(&t, s, len);
+    vstr_add_byte(&t, '}');
+    mp_obj_t a[2] = { mp_obj_new_str_from_vstr(&t), args[0] };
+    mp_map_t empty;
+    mp_map_init(&empty, 0);
+    return mp_obj_str_format(2, a, &empty);
+}
+MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_format_obj, 1, 2, mp_builtin_format);
+
+// FEMM patch 22: ascii(obj), CPython's: repr(obj) with every character past
+// ASCII escaped as \xhh, \uhhhh or \Uhhhhhhhh. MicroPython has no ascii().
+static mp_obj_t mp_builtin_ascii(mp_obj_t o_in) {
+    vstr_t r;
+    mp_print_t print;
+    vstr_init_print(&r, 16, &print);
+    mp_obj_print_helper(&print, o_in, PRINT_REPR);
+    vstr_t out;
+    vstr_init(&out, r.len);
+    const byte *s = (const byte *)r.buf, *top = s + r.len;
+    while (s < top) {
+        unichar c = utf8_get_char(s);
+        s = utf8_next_char(s);
+        if (c < 0x80) {
+            vstr_add_byte(&out, (byte)c);
+        } else if (c < 0x100) {
+            vstr_printf(&out, "\\x%02x", (unsigned)c);
+        } else if (c < 0x10000) {
+            vstr_printf(&out, "\\u%04x", (unsigned)c);
+        } else {
+            vstr_printf(&out, "\\U%08x", (unsigned)c);
+        }
+    }
+    vstr_clear(&r);
+    return mp_obj_new_str_from_vstr(&out);
+}
+MP_DEFINE_CONST_FUN_OBJ_1(mp_builtin_ascii_obj, mp_builtin_ascii);
 
 static mp_obj_t mp_builtin_sorted(size_t n_args, const mp_obj_t *args, mp_map_t *kwargs) {
     if (n_args > 1) {
@@ -724,6 +1049,8 @@ static const mp_rom_map_elem_t mp_module_builtins_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_pow), MP_ROM_PTR(&mp_builtin_pow_obj) },
     { MP_ROM_QSTR(MP_QSTR_print), MP_ROM_PTR(&mp_builtin_print_obj) },
     { MP_ROM_QSTR(MP_QSTR_repr), MP_ROM_PTR(&mp_builtin_repr_obj) },
+    { MP_ROM_QSTR(MP_QSTR_ascii), MP_ROM_PTR(&mp_builtin_ascii_obj) },   // FEMM patch 22
+    { MP_ROM_QSTR(MP_QSTR_format), MP_ROM_PTR(&mp_builtin_format_obj) },   // FEMM patch 22
     { MP_ROM_QSTR(MP_QSTR_round), MP_ROM_PTR(&mp_builtin_round_obj) },
     { MP_ROM_QSTR(MP_QSTR_sorted), MP_ROM_PTR(&mp_builtin_sorted_obj) },
     { MP_ROM_QSTR(MP_QSTR_sum), MP_ROM_PTR(&mp_builtin_sum_obj) },
@@ -757,12 +1084,32 @@ static const mp_rom_map_elem_t mp_module_builtins_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_TypeError), MP_ROM_PTR(&mp_type_TypeError) },
     #if MICROPY_PY_BUILTINS_STR_UNICODE
     { MP_ROM_QSTR(MP_QSTR_UnicodeError), MP_ROM_PTR(&mp_type_UnicodeError) },
+    // FEMM patch 25
+    { MP_ROM_QSTR(MP_QSTR_UnicodeDecodeError), MP_ROM_PTR(&mp_type_UnicodeDecodeError) },
+    { MP_ROM_QSTR(MP_QSTR_UnicodeEncodeError), MP_ROM_PTR(&mp_type_UnicodeEncodeError) },
     #endif
     { MP_ROM_QSTR(MP_QSTR_ValueError), MP_ROM_PTR(&mp_type_ValueError) },
     #if MICROPY_EMIT_NATIVE
     { MP_ROM_QSTR(MP_QSTR_ViperTypeError), MP_ROM_PTR(&mp_type_ViperTypeError) },
     #endif
     { MP_ROM_QSTR(MP_QSTR_ZeroDivisionError), MP_ROM_PTR(&mp_type_ZeroDivisionError) },
+    // FEMM patch 23: the OSError subclasses
+    { MP_ROM_QSTR(MP_QSTR_BlockingIOError), MP_ROM_PTR(&mp_type_BlockingIOError) },
+    { MP_ROM_QSTR(MP_QSTR_ChildProcessError), MP_ROM_PTR(&mp_type_ChildProcessError) },
+    { MP_ROM_QSTR(MP_QSTR_ConnectionError), MP_ROM_PTR(&mp_type_ConnectionError) },
+    { MP_ROM_QSTR(MP_QSTR_BrokenPipeError), MP_ROM_PTR(&mp_type_BrokenPipeError) },
+    { MP_ROM_QSTR(MP_QSTR_ConnectionAbortedError), MP_ROM_PTR(&mp_type_ConnectionAbortedError) },
+    { MP_ROM_QSTR(MP_QSTR_ConnectionRefusedError), MP_ROM_PTR(&mp_type_ConnectionRefusedError) },
+    { MP_ROM_QSTR(MP_QSTR_ConnectionResetError), MP_ROM_PTR(&mp_type_ConnectionResetError) },
+    { MP_ROM_QSTR(MP_QSTR_InterruptedError), MP_ROM_PTR(&mp_type_InterruptedError) },
+    { MP_ROM_QSTR(MP_QSTR_IsADirectoryError), MP_ROM_PTR(&mp_type_IsADirectoryError) },
+    { MP_ROM_QSTR(MP_QSTR_NotADirectoryError), MP_ROM_PTR(&mp_type_NotADirectoryError) },
+    { MP_ROM_QSTR(MP_QSTR_PermissionError), MP_ROM_PTR(&mp_type_PermissionError) },
+    { MP_ROM_QSTR(MP_QSTR_ProcessLookupError), MP_ROM_PTR(&mp_type_ProcessLookupError) },
+    { MP_ROM_QSTR(MP_QSTR_TimeoutError), MP_ROM_PTR(&mp_type_TimeoutError) },
+    { MP_ROM_QSTR(MP_QSTR_FileExistsError), MP_ROM_PTR(&mp_type_FileExistsError) },
+    { MP_ROM_QSTR(MP_QSTR_FileNotFoundError), MP_ROM_PTR(&mp_type_FileNotFoundError) },
+    { MP_ROM_QSTR(MP_QSTR_ModuleNotFoundError), MP_ROM_PTR(&mp_type_ModuleNotFoundError) },
 
     // Extra builtins as defined by a port
     MICROPY_PORT_BUILTINS

@@ -1,0 +1,755 @@
+diff --git a/femm-qt/micropython/micropython_embed/py/modmath.c b/femm-qt/micropython/micropython_embed/py/modmath.c
+index 045c842..e0c04d0 100644
+--- a/femm-qt/micropython/micropython_embed/py/modmath.c
++++ b/femm-qt/micropython/micropython_embed/py/modmath.c
+@@ -386,6 +386,717 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mp_math_factorial_obj, mp_math_factorial);
+ 
+ #endif
+ 
++#if MICROPY_PY_MATH_FEMM_CPYTHON
++// FEMM patch 18: the rest of CPython's math module (3.15), which MicroPython
++// does not have: hypot, dist, fsum, prod, sumprod, cbrt, exp2, log1p, fma,
++// remainder, nextafter, ulp, fmax, fmin, signbit, isnormal, issubnormal,
++// gcd, lcm, isqrt, comb, perm, and the math.integer submodule. fsum, hypot,
++// dist and nextafter's steps follow CPython's own algorithms
++// (Modules/mathmodule.c); the integer functions work on MicroPython's
++// arbitrary-precision ints through its own int operations.
++
++#include <float.h>
++#include <stdint.h>
++#include <string.h>
++#include "py/objint.h"
++
++static MP_NORETURN void femm_math_range_error(void) {
++    mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("math range error"));
++}
++
++// x * y + z, rounded once. MinGW's fma is not fused (it rounds the product,
++// then the sum: often wrong in the last bit), so there it is done in GCC's
++// software 128-bit float: the product of two doubles is exact in 113 bits;
++// the sum is rounded to odd at 113 bits and then to nearest at 53, which is
++// the correctly rounded result (Boldo and Melquiond, 2008), subnormal
++// results included. Elsewhere the C library's fma is right.
++#if defined(__MINGW32__) && defined(__SIZEOF_FLOAT128__)
++static double femm_fma(double x, double y, double z) {
++    if (!isfinite(x) || !isfinite(y) || !isfinite(z)) {
++        return x * y + z;                   // the infinities and nans of the plain expression
++    }
++    __float128 p = (__float128)x * (__float128)y;
++    __float128 s = p + (__float128)z;
++    __float128 bb = s - p;
++    __float128 err = (p - (s - bb)) + ((__float128)z - bb);
++    if (err != 0) {
++        union { __float128 f; uint64_t w[2]; } u;
++        u.f = s;
++        if ((u.w[0] & 1) == 0) {
++            // inexact and even: step to the odd neighbour on err's side
++            bool away = (s > 0) == (err > 0);
++            if (away) {
++                if (++u.w[0] == 0) {
++                    u.w[1]++;
++                }
++            } else {
++                if (u.w[0]-- == 0) {
++                    u.w[1]--;
++                }
++            }
++            s = u.f;
++        }
++    } else if (s == 0) {
++        return x * y + z;                   // an exact zero: the plain expression's sign
++    }
++    return (double)s;
++}
++#else
++#define femm_fma(x, y, z) MICROPY_FLOAT_C_FUN(fma)(x, y, z)
++#endif
++
++// the float usteps steps from x toward y, on the bit patterns (CPython's
++// nextafter with steps; one step is C's nextafter, whose MinGW version gets
++// nextafter(0.0, -0.0) wrong)
++static double femm_nextafter_n(double x, double y, uint64_t usteps) {
++    if (usteps == 0 || isnan(x)) {
++        return x;
++    }
++    if (isnan(y)) {
++        return y;
++    }
++    union { double f; uint64_t i; } ux, uy, res;
++    ux.f = x;
++    uy.f = y;
++    if (ux.i == uy.i) {
++        return x;
++    }
++    const uint64_t sign_bit = (uint64_t)1 << 63;
++    uint64_t ax = ux.i & ~sign_bit, ay = uy.i & ~sign_bit;
++    if ((ux.i ^ uy.i) & sign_bit) {
++        // opposite signs
++        if (ax + ay <= usteps) {
++            return uy.f;
++        } else if (ax < usteps) {
++            res.i = (uy.i & sign_bit) | (usteps - ax);
++            return res.f;
++        } else {
++            ux.i -= usteps;
++            return ux.f;
++        }
++    } else if (ax > ay) {
++        if (ax - ay >= usteps) {
++            ux.i -= usteps;
++            return ux.f;
++        }
++        return uy.f;
++    } else {
++        if (ay - ax >= usteps) {
++            ux.i += usteps;
++            return ux.f;
++        }
++        return uy.f;
++    }
++}
++
++// ---- exact sums: Shewchuk's partials, as CPython's fsum ----
++
++typedef struct {
++    mp_float_t *p;
++    size_t n, alloc;
++    mp_float_t special_sum, inf_sum;
++} femm_msum_t;
++
++static void femm_msum_init(femm_msum_t *s) {
++    s->alloc = 32;
++    s->p = m_new(mp_float_t, s->alloc);
++    s->n = 0;
++    s->special_sum = 0;
++    s->inf_sum = 0;
++}
++
++static void femm_msum_add(femm_msum_t *s, mp_float_t x) {
++    mp_float_t xsave = x;
++    size_t i = 0;
++    for (size_t j = 0; j < s->n; j++) {
++        mp_float_t y = s->p[j];
++        if (MICROPY_FLOAT_C_FUN(fabs)(x) < MICROPY_FLOAT_C_FUN(fabs)(y)) {
++            mp_float_t t = x;
++            x = y;
++            y = t;
++        }
++        mp_float_t hi = x + y;
++        mp_float_t yr = hi - x;
++        mp_float_t lo = y - yr;
++        if (lo != 0) {
++            s->p[i++] = lo;
++        }
++        x = hi;
++    }
++    s->n = i;
++    if (x != 0) {
++        if (!isfinite(x)) {
++            // a nonfinite x could arise either from an infinity or nan among
++            // the inputs, or from an overflow in the partials
++            if (isfinite(xsave)) {
++                mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("intermediate overflow in fsum"));
++            }
++            if (isinf(xsave)) {
++                s->inf_sum += xsave;
++            }
++            s->special_sum += xsave;
++            s->n = 0;
++        } else {
++            if (s->n >= s->alloc) {
++                s->p = m_renew(mp_float_t, s->p, s->alloc, s->alloc * 2);
++                s->alloc *= 2;
++            }
++            s->p[s->n++] = x;
++        }
++    }
++}
++
++static mp_float_t femm_msum_result(femm_msum_t *s) {
++    if (s->special_sum != 0) {
++        if (isnan(s->inf_sum)) {
++            mp_raise_ValueError(MP_ERROR_TEXT("-inf + inf in fsum"));
++        }
++        return s->special_sum;
++    }
++    mp_float_t hi = 0;
++    size_t n = s->n;
++    if (n > 0) {
++        mp_float_t lo = 0;
++        hi = s->p[--n];
++        // sum the partials from the top, stopping when the sum becomes inexact
++        while (n > 0) {
++            mp_float_t x = hi;
++            mp_float_t y = s->p[--n];
++            hi = x + y;
++            mp_float_t yr = hi - x;
++            lo = y - yr;
++            if (lo != 0) {
++                break;
++            }
++        }
++        // make half-way cases round correctly: the next partial has the
++        // same sign as lo, so the true sum lies past the half-way point
++        if (n > 0 && ((lo < 0 && s->p[n - 1] < 0) || (lo > 0 && s->p[n - 1] > 0))) {
++            mp_float_t y = lo * 2;
++            mp_float_t x = hi + y;
++            mp_float_t yr = x - hi;
++            if (y == yr) {
++                hi = x;
++            }
++        }
++    }
++    return hi;
++}
++
++// fsum(iterable): the correctly rounded sum
++static mp_obj_t mp_math_fsum(mp_obj_t iterable) {
++    femm_msum_t s;
++    femm_msum_init(&s);
++    mp_obj_t iter = mp_getiter(iterable, NULL);
++    mp_obj_t item;
++    while ((item = mp_iternext(iter)) != MP_OBJ_STOP_ITERATION) {
++        femm_msum_add(&s, mp_obj_get_float(item));
++    }
++    return mp_obj_new_float(femm_msum_result(&s));
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(mp_math_fsum_obj, mp_math_fsum);
++
++// ---- hypot and dist: CPython's vector_norm ----
++
++// x * y exactly, as hi + lo
++static void femm_dl_mul(mp_float_t x, mp_float_t y, mp_float_t *hi, mp_float_t *lo) {
++    *hi = x * y;
++    *lo = femm_fma(x, y, -*hi);
++}
++
++// a + b exactly, as hi + lo, when |a| >= |b|
++static void femm_dl_fast_sum(mp_float_t a, mp_float_t b, mp_float_t *hi, mp_float_t *lo) {
++    *hi = a + b;
++    *lo = (a - *hi) + b;
++}
++
++static mp_float_t femm_vector_norm(size_t n, mp_float_t *vec, mp_float_t max, bool found_nan) {
++    if (isinf(max)) {
++        return max;
++    }
++    if (found_nan) {
++        return MICROPY_FLOAT_CONST(NAN);
++    }
++    if (max == 0 || n <= 1) {
++        return max;
++    }
++    int max_e;
++    MICROPY_FLOAT_C_FUN(frexp)(max, &max_e);
++    if (max_e < -1023) {
++        // ldexp(1.0, -max_e) would overflow: scale the subnormals up first
++        for (size_t i = 0; i < n; i++) {
++            vec[i] /= DBL_MIN;
++        }
++        return DBL_MIN * femm_vector_norm(n, vec, max / DBL_MIN, found_nan);
++    }
++    mp_float_t scale = MICROPY_FLOAT_C_FUN(ldexp)(1.0, -max_e);
++    mp_float_t csum = 1.0, frac1 = 0.0, frac2 = 0.0, hi, lo, shi, slo;
++    for (size_t i = 0; i < n; i++) {
++        mp_float_t x = vec[i] * scale;        // lossless scaling
++        femm_dl_mul(x, x, &hi, &lo);          // lossless squaring
++        femm_dl_fast_sum(csum, hi, &shi, &slo); // lossless addition
++        csum = shi;
++        frac1 += lo;                          // lossy addition
++        frac2 += slo;                         // lossy addition
++    }
++    mp_float_t h = MICROPY_FLOAT_C_FUN(sqrt)(csum - 1.0 + (frac1 + frac2));
++    femm_dl_mul(-h, h, &hi, &lo);
++    femm_dl_fast_sum(csum, hi, &shi, &slo);
++    csum = shi;
++    frac1 += lo;
++    frac2 += slo;
++    mp_float_t x = csum - 1.0 + (frac1 + frac2);
++    h += x / (2.0 * h);                       // differential correction
++    return h / scale;
++}
++
++// hypot(*coordinates): the Euclidean norm
++static mp_obj_t mp_math_hypot(size_t n_args, const mp_obj_t *args) {
++    mp_float_t *v = m_new(mp_float_t, n_args ? n_args : 1);
++    mp_float_t max = 0;
++    bool found_nan = false;
++    for (size_t i = 0; i < n_args; i++) {
++        mp_float_t x = MICROPY_FLOAT_C_FUN(fabs)(mp_obj_get_float(args[i]));
++        v[i] = x;
++        found_nan |= isnan(x);
++        if (x > max) {
++            max = x;
++        }
++    }
++    mp_float_t r = femm_vector_norm(n_args, v, max, found_nan);
++    m_del(mp_float_t, v, n_args ? n_args : 1);
++    return mp_obj_new_float(r);
++}
++static MP_DEFINE_CONST_FUN_OBJ_VAR(mp_math_hypot_obj, 0, mp_math_hypot);
++
++// the items of an iterable, as a fresh tuple
++static mp_obj_t femm_as_tuple(mp_obj_t o) {
++    if (mp_obj_is_type(o, &mp_type_tuple)) {
++        return o;
++    }
++    return MP_OBJ_TYPE_GET_SLOT(&mp_type_tuple, make_new)(&mp_type_tuple, 1, 0, &o);
++}
++
++// dist(p, q): the Euclidean distance between two points
++static mp_obj_t mp_math_dist(mp_obj_t p_in, mp_obj_t q_in) {
++    size_t np, nq;
++    mp_obj_t *p, *q;
++    mp_obj_tuple_get(femm_as_tuple(p_in), &np, &p);
++    mp_obj_tuple_get(femm_as_tuple(q_in), &nq, &q);
++    if (np != nq) {
++        mp_raise_ValueError(MP_ERROR_TEXT("both points must have the same number of dimensions"));
++    }
++    mp_float_t *v = m_new(mp_float_t, np ? np : 1);
++    mp_float_t max = 0;
++    bool found_nan = false;
++    for (size_t i = 0; i < np; i++) {
++        mp_float_t x = MICROPY_FLOAT_C_FUN(fabs)(mp_obj_get_float(p[i]) - mp_obj_get_float(q[i]));
++        v[i] = x;
++        found_nan |= isnan(x);
++        if (x > max) {
++            max = x;
++        }
++    }
++    mp_float_t r = femm_vector_norm(np, v, max, found_nan);
++    m_del(mp_float_t, v, np ? np : 1);
++    return mp_obj_new_float(r);
++}
++static MP_DEFINE_CONST_FUN_OBJ_2(mp_math_dist_obj, mp_math_dist);
++
++// ---- prod and sumprod ----
++
++// prod(iterable, *, start=1)
++static mp_obj_t mp_math_prod(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
++    mp_obj_t result = MP_OBJ_NEW_SMALL_INT(1);
++    mp_map_elem_t *start = mp_map_lookup(kw_args, MP_OBJ_NEW_QSTR(MP_QSTR_start), MP_MAP_LOOKUP);
++    if (start) {
++        result = start->value;
++    }
++    if (kw_args->used > (start ? 1u : 0u)) {
++        mp_raise_TypeError(MP_ERROR_TEXT("prod() takes one keyword argument, start"));
++    }
++    mp_obj_t iter = mp_getiter(pos_args[0], NULL);
++    mp_obj_t item;
++    while ((item = mp_iternext(iter)) != MP_OBJ_STOP_ITERATION) {
++        result = mp_binary_op(MP_BINARY_OP_MULTIPLY, result, item);
++    }
++    return result;
++}
++static MP_DEFINE_CONST_FUN_OBJ_KW(mp_math_prod_obj, 1, mp_math_prod);
++
++static bool femm_is_int(mp_obj_t o) {
++    return mp_obj_is_int(o) || mp_obj_is_bool(o);
++}
++
++// sumprod(p, q): the sum of the products, the floats' accurately (each
++// product split exactly by fma, the parts summed exactly), the ints' exactly
++static mp_obj_t mp_math_sumprod(mp_obj_t p_in, mp_obj_t q_in) {
++    mp_obj_t pi = mp_getiter(p_in, NULL), qi = mp_getiter(q_in, NULL);
++    mp_obj_t int_total = MP_OBJ_NEW_SMALL_INT(0), other = MP_OBJ_NULL;
++    femm_msum_t s;
++    femm_msum_init(&s);
++    bool floats = false;
++    for (;;) {
++        mp_obj_t a = mp_iternext(pi), b = mp_iternext(qi);
++        if (a == MP_OBJ_STOP_ITERATION || b == MP_OBJ_STOP_ITERATION) {
++            if (a != b) {
++                mp_raise_ValueError(MP_ERROR_TEXT("Inputs are not the same length"));
++            }
++            break;
++        }
++        if (femm_is_int(a) && femm_is_int(b)) {
++            int_total = mp_binary_op(MP_BINARY_OP_ADD, int_total, mp_binary_op(MP_BINARY_OP_MULTIPLY, a, b));
++        } else if ((mp_obj_is_float(a) || femm_is_int(a)) && (mp_obj_is_float(b) || femm_is_int(b))) {
++            mp_float_t x = mp_obj_get_float(a), y = mp_obj_get_float(b), hi, lo;
++            femm_dl_mul(x, y, &hi, &lo);
++            femm_msum_add(&s, hi);
++            if (isfinite(hi)) {
++                femm_msum_add(&s, lo);
++            }
++            floats = true;
++        } else {
++            mp_obj_t t = mp_binary_op(MP_BINARY_OP_MULTIPLY, a, b);
++            other = (other == MP_OBJ_NULL) ? t : mp_binary_op(MP_BINARY_OP_ADD, other, t);
++        }
++    }
++    mp_obj_t total = int_total;
++    if (floats) {
++        femm_msum_add(&s, mp_obj_get_float(int_total));
++        total = mp_obj_new_float(femm_msum_result(&s));
++    }
++    if (other != MP_OBJ_NULL) {
++        total = mp_binary_op(MP_BINARY_OP_ADD, total, other);
++    }
++    return total;
++}
++static MP_DEFINE_CONST_FUN_OBJ_2(mp_math_sumprod_obj, mp_math_sumprod);
++
++// ---- single floats ----
++
++// cbrt(x): the cube root
++static mp_obj_t mp_math_cbrt(mp_obj_t x_obj) {
++    return mp_obj_new_float(MICROPY_FLOAT_C_FUN(cbrt)(mp_obj_get_float(x_obj)));
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(mp_math_cbrt_obj, mp_math_cbrt);
++
++// exp2(x): 2 to the power x
++static mp_obj_t mp_math_exp2(mp_obj_t x_obj) {
++    mp_float_t x = mp_obj_get_float(x_obj);
++    mp_float_t r = MICROPY_FLOAT_C_FUN(exp2)(x);
++    if (isinf(r) && isfinite(x)) {
++        femm_math_range_error();
++    }
++    return mp_obj_new_float(r);
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(mp_math_exp2_obj, mp_math_exp2);
++
++// log1p(x): the natural logarithm of 1 + x, accurate for x near zero
++static mp_obj_t mp_math_log1p(mp_obj_t x_obj) {
++    mp_float_t x = mp_obj_get_float(x_obj);
++    if (x <= -1) {
++        vstr_t vstr;
++        mp_print_t print;
++        vstr_init_print(&vstr, 16, &print);
++        mp_obj_print_helper(&print, mp_obj_new_float(x), PRINT_REPR);
++        mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("expected argument value > -1, got %s"), vstr_null_terminated_str(&vstr));
++    }
++    return mp_obj_new_float(MICROPY_FLOAT_C_FUN(log1p)(x));
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(mp_math_log1p_obj, mp_math_log1p);
++
++// fma(x, y, z): x * y + z, rounded once
++static mp_obj_t mp_math_fma(mp_obj_t x_obj, mp_obj_t y_obj, mp_obj_t z_obj) {
++    mp_float_t x = mp_obj_get_float(x_obj), y = mp_obj_get_float(y_obj), z = mp_obj_get_float(z_obj);
++    mp_float_t r = femm_fma(x, y, z);
++    if (!isfinite(r)) {
++        if (isnan(r)) {
++            if (!isnan(x) && !isnan(y) && !isnan(z)) {
++                mp_raise_ValueError(MP_ERROR_TEXT("invalid operation in fma"));
++            }
++        } else if (isfinite(x) && isfinite(y) && isfinite(z)) {
++            mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("overflow in fma"));
++        }
++    }
++    return mp_obj_new_float(r);
++}
++static MP_DEFINE_CONST_FUN_OBJ_3(mp_math_fma_obj, mp_math_fma);
++
++// remainder(x, y): IEEE 754 remainder, x - n y with n the integer nearest x / y
++static mp_obj_t mp_math_remainder(mp_obj_t x_obj, mp_obj_t y_obj) {
++    mp_float_t x = mp_obj_get_float(x_obj), y = mp_obj_get_float(y_obj);
++    if (isnan(x)) {
++        return mp_obj_new_float(x);
++    }
++    if (isnan(y)) {
++        return mp_obj_new_float(y);
++    }
++    if (isinf(x) || y == 0) {
++        math_error();
++    }
++    if (isinf(y)) {
++        return mp_obj_new_float(x);
++    }
++    return mp_obj_new_float(MICROPY_FLOAT_C_FUN(remainder)(x, y));
++}
++static MP_DEFINE_CONST_FUN_OBJ_2(mp_math_remainder_obj, mp_math_remainder);
++
++// nextafter(x, y, *, steps=None): the float steps away from x toward y
++static mp_obj_t mp_math_nextafter(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
++    mp_float_t x = mp_obj_get_float(pos_args[0]), y = mp_obj_get_float(pos_args[1]);
++    mp_map_elem_t *se = mp_map_lookup(kw_args, MP_OBJ_NEW_QSTR(MP_QSTR_steps), MP_MAP_LOOKUP);
++    if (kw_args->used > (se ? 1u : 0u)) {
++        mp_raise_TypeError(MP_ERROR_TEXT("nextafter() takes one keyword argument, steps"));
++    }
++    if (!se || se->value == mp_const_none) {
++        // one step is C's nextafter (toward a zero of the other sign it stops at
++        // the zero of its own); only x == y is done here, which MinGW gets wrong
++        return mp_obj_new_float(x == y ? y : MICROPY_FLOAT_C_FUN(nextafter)(x, y));
++    }
++    if (!femm_is_int(se->value)) {
++        mp_raise_msg_varg(&mp_type_TypeError, MP_ERROR_TEXT("'%s' object cannot be interpreted as an integer"), mp_obj_get_type_str(se->value));
++    }
++    if (mp_obj_int_sign(se->value) < 0) {
++        mp_raise_ValueError(MP_ERROR_TEXT("steps must be a non-negative integer"));
++    }
++    // a step count past 2**64 - 1 goes no further than that many
++    uint64_t usteps = UINT64_MAX;
++    mp_obj_t big = mp_obj_new_int_from_ull(UINT64_MAX);
++    if (!mp_obj_is_true(mp_binary_op(MP_BINARY_OP_MORE, se->value, big))) {
++        usteps = (uint64_t)mp_obj_int_get_uint_checked(se->value);
++    }
++    return mp_obj_new_float(femm_nextafter_n(x, y, usteps));
++}
++static MP_DEFINE_CONST_FUN_OBJ_KW(mp_math_nextafter_obj, 2, mp_math_nextafter);
++
++// ulp(x): the value of the least significant bit of x
++static mp_obj_t mp_math_ulp(mp_obj_t x_obj) {
++    mp_float_t x = mp_obj_get_float(x_obj);
++    if (isnan(x)) {
++        return mp_obj_new_float(x);
++    }
++    x = MICROPY_FLOAT_C_FUN(fabs)(x);
++    if (isinf(x)) {
++        return mp_obj_new_float(x);
++    }
++    mp_float_t x2 = femm_nextafter_n(x, INFINITY, 1);
++    if (isinf(x2)) {
++        // x is the largest finite float
++        x2 = femm_nextafter_n(x, -INFINITY, 1);
++        return mp_obj_new_float(x - x2);
++    }
++    return mp_obj_new_float(x2 - x);
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(mp_math_ulp_obj, mp_math_ulp);
++
++// fmax(x, y), fmin(x, y): a nan loses to a number; +0.0 is above -0.0
++static mp_obj_t mp_math_fmax(mp_obj_t x_obj, mp_obj_t y_obj) {
++    mp_float_t x = mp_obj_get_float(x_obj), y = mp_obj_get_float(y_obj);
++    if (isnan(x)) {
++        return mp_obj_new_float(y);
++    }
++    if (isnan(y)) {
++        return mp_obj_new_float(x);
++    }
++    if (x == 0 && y == 0) {
++        return mp_obj_new_float((signbit(x) && signbit(y)) ? -0.0 : 0.0);
++    }
++    return mp_obj_new_float(x > y ? x : y);
++}
++static MP_DEFINE_CONST_FUN_OBJ_2(mp_math_fmax_obj, mp_math_fmax);
++
++static mp_obj_t mp_math_fmin(mp_obj_t x_obj, mp_obj_t y_obj) {
++    mp_float_t x = mp_obj_get_float(x_obj), y = mp_obj_get_float(y_obj);
++    if (isnan(x)) {
++        return mp_obj_new_float(y);
++    }
++    if (isnan(y)) {
++        return mp_obj_new_float(x);
++    }
++    if (x == 0 && y == 0) {
++        return mp_obj_new_float((signbit(x) || signbit(y)) ? -0.0 : 0.0);
++    }
++    return mp_obj_new_float(x < y ? x : y);
++}
++static MP_DEFINE_CONST_FUN_OBJ_2(mp_math_fmin_obj, mp_math_fmin);
++
++static mp_obj_t mp_math_signbit(mp_obj_t x_obj) {
++    return mp_obj_new_bool(signbit(mp_obj_get_float(x_obj)) != 0);
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(mp_math_signbit_obj, mp_math_signbit);
++
++static mp_obj_t mp_math_isnormal(mp_obj_t x_obj) {
++    return mp_obj_new_bool(isnormal(mp_obj_get_float(x_obj)));
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(mp_math_isnormal_obj, mp_math_isnormal);
++
++static mp_obj_t mp_math_issubnormal(mp_obj_t x_obj) {
++    return mp_obj_new_bool(fpclassify(mp_obj_get_float(x_obj)) == FP_SUBNORMAL);
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(mp_math_issubnormal_obj, mp_math_issubnormal);
++
++// ---- integers ----
++
++static mp_obj_t femm_int_arg(mp_obj_t o) {
++    if (mp_obj_is_bool(o)) {
++        return MP_OBJ_NEW_SMALL_INT(o == mp_const_true ? 1 : 0);
++    }
++    if (!mp_obj_is_int(o)) {
++        mp_raise_msg_varg(&mp_type_TypeError, MP_ERROR_TEXT("'%s' object cannot be interpreted as an integer"), mp_obj_get_type_str(o));
++    }
++    return o;
++}
++
++static bool femm_int_is_zero(mp_obj_t o) {
++    return mp_obj_int_sign(o) == 0;
++}
++
++static mp_obj_t femm_gcd2(mp_obj_t a, mp_obj_t b) {
++    a = mp_unary_op(MP_UNARY_OP_ABS, a);
++    b = mp_unary_op(MP_UNARY_OP_ABS, b);
++    while (!femm_int_is_zero(b)) {
++        mp_obj_t t = mp_binary_op(MP_BINARY_OP_MODULO, a, b);
++        a = b;
++        b = t;
++    }
++    return a;
++}
++
++// gcd(*integers)
++static mp_obj_t mp_math_gcd(size_t n_args, const mp_obj_t *args) {
++    mp_obj_t g = MP_OBJ_NEW_SMALL_INT(0);
++    for (size_t i = 0; i < n_args; i++) {
++        g = femm_gcd2(g, femm_int_arg(args[i]));
++    }
++    return g;
++}
++static MP_DEFINE_CONST_FUN_OBJ_VAR(mp_math_gcd_obj, 0, mp_math_gcd);
++
++// lcm(*integers)
++static mp_obj_t mp_math_lcm(size_t n_args, const mp_obj_t *args) {
++    mp_obj_t l = MP_OBJ_NEW_SMALL_INT(1);
++    for (size_t i = 0; i < n_args; i++) {
++        mp_obj_t a = femm_int_arg(args[i]);
++        if (femm_int_is_zero(a) || femm_int_is_zero(l)) {
++            l = MP_OBJ_NEW_SMALL_INT(0);
++            continue;
++        }
++        mp_obj_t g = femm_gcd2(l, a);
++        l = mp_unary_op(MP_UNARY_OP_ABS,
++            mp_binary_op(MP_BINARY_OP_MULTIPLY, mp_binary_op(MP_BINARY_OP_FLOOR_DIVIDE, l, g), a));
++    }
++    return l;
++}
++static MP_DEFINE_CONST_FUN_OBJ_VAR(mp_math_lcm_obj, 0, mp_math_lcm);
++
++// isqrt(n): the integer square root, Newton's iteration from above
++static mp_obj_t mp_math_isqrt(mp_obj_t n_in) {
++    mp_obj_t n = femm_int_arg(n_in);
++    int sign = mp_obj_int_sign(n);
++    if (sign < 0) {
++        mp_raise_ValueError(MP_ERROR_TEXT("isqrt() argument must be nonnegative"));
++    }
++    if (sign == 0) {
++        return MP_OBJ_NEW_SMALL_INT(0);
++    }
++    // n's bit length, to start from 2**ceil(bits/2), which is above the root
++    mp_int_t bits = 0;
++    mp_obj_t t = n;
++    mp_obj_t big = MP_OBJ_NEW_SMALL_INT(1 << 30);
++    while (mp_obj_is_true(mp_binary_op(MP_BINARY_OP_MORE_EQUAL, t, big))) {
++        t = mp_binary_op(MP_BINARY_OP_RSHIFT, t, MP_OBJ_NEW_SMALL_INT(30));
++        bits += 30;
++    }
++    for (mp_int_t s = mp_obj_get_int(t); s > 0; s >>= 1) {
++        bits++;
++    }
++    mp_obj_t x = mp_binary_op(MP_BINARY_OP_LSHIFT, MP_OBJ_NEW_SMALL_INT(1), MP_OBJ_NEW_SMALL_INT((bits + 1) / 2));
++    for (;;) {
++        mp_obj_t y = mp_binary_op(MP_BINARY_OP_RSHIFT,
++            mp_binary_op(MP_BINARY_OP_ADD, x, mp_binary_op(MP_BINARY_OP_FLOOR_DIVIDE, n, x)), MP_OBJ_NEW_SMALL_INT(1));
++        if (mp_obj_is_true(mp_binary_op(MP_BINARY_OP_MORE_EQUAL, y, x))) {
++            return x;
++        }
++        x = y;
++    }
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(mp_math_isqrt_obj, mp_math_isqrt);
++
++static void femm_nk_args(mp_obj_t *n, mp_obj_t *k) {
++    *n = femm_int_arg(*n);
++    *k = femm_int_arg(*k);
++    if (mp_obj_int_sign(*n) < 0) {
++        mp_raise_ValueError(MP_ERROR_TEXT("n must be a non-negative integer"));
++    }
++    if (mp_obj_int_sign(*k) < 0) {
++        mp_raise_ValueError(MP_ERROR_TEXT("k must be a non-negative integer"));
++    }
++}
++
++// comb(n, k): the number of ways to choose k items of n, unordered
++static mp_obj_t mp_math_comb(mp_obj_t n, mp_obj_t k) {
++    femm_nk_args(&n, &k);
++    if (mp_obj_is_true(mp_binary_op(MP_BINARY_OP_MORE, k, n))) {
++        return MP_OBJ_NEW_SMALL_INT(0);
++    }
++    mp_obj_t nk = mp_binary_op(MP_BINARY_OP_SUBTRACT, n, k);
++    if (mp_obj_is_true(mp_binary_op(MP_BINARY_OP_LESS, nk, k))) {
++        k = nk;
++        nk = mp_binary_op(MP_BINARY_OP_SUBTRACT, n, k);
++    }
++    mp_int_t kk = mp_obj_get_int(k);
++    mp_obj_t r = MP_OBJ_NEW_SMALL_INT(1);
++    for (mp_int_t i = 1; i <= kk; i++) {
++        r = mp_binary_op(MP_BINARY_OP_MULTIPLY, r, mp_binary_op(MP_BINARY_OP_ADD, nk, MP_OBJ_NEW_SMALL_INT(i)));
++        r = mp_binary_op(MP_BINARY_OP_FLOOR_DIVIDE, r, MP_OBJ_NEW_SMALL_INT(i));
++    }
++    return r;
++}
++static MP_DEFINE_CONST_FUN_OBJ_2(mp_math_comb_obj, mp_math_comb);
++
++// perm(n, k=None): the number of ways to choose k items of n, in order
++static mp_obj_t mp_math_perm(size_t n_args, const mp_obj_t *args) {
++    mp_obj_t n = args[0];
++    if (n_args < 2 || args[1] == mp_const_none) {
++        n = femm_int_arg(n);
++        if (mp_obj_int_sign(n) < 0) {
++            mp_raise_ValueError(MP_ERROR_TEXT("factorial() not defined for negative values"));
++        }
++        return mp_math_factorial(n);
++    }
++    mp_obj_t k = args[1];
++    femm_nk_args(&n, &k);
++    if (mp_obj_is_true(mp_binary_op(MP_BINARY_OP_MORE, k, n))) {
++        return MP_OBJ_NEW_SMALL_INT(0);
++    }
++    mp_int_t kk = mp_obj_get_int(k);
++    mp_obj_t r = MP_OBJ_NEW_SMALL_INT(1);
++    for (mp_int_t i = 0; i < kk; i++) {
++        r = mp_binary_op(MP_BINARY_OP_MULTIPLY, r, mp_binary_op(MP_BINARY_OP_SUBTRACT, n, MP_OBJ_NEW_SMALL_INT(i)));
++    }
++    return r;
++}
++static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mp_math_perm_obj, 1, 2, mp_math_perm);
++
++// math.integer: the integer functions, gathered as in CPython 3.15 (the same
++// objects as math's own)
++static const mp_rom_map_elem_t mp_module_math_integer_globals_table[] = {
++    { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_math_dot_integer) },
++    { MP_ROM_QSTR(MP_QSTR_comb), MP_ROM_PTR(&mp_math_comb_obj) },
++    { MP_ROM_QSTR(MP_QSTR_factorial), MP_ROM_PTR(&mp_math_factorial_obj) },
++    { MP_ROM_QSTR(MP_QSTR_gcd), MP_ROM_PTR(&mp_math_gcd_obj) },
++    { MP_ROM_QSTR(MP_QSTR_isqrt), MP_ROM_PTR(&mp_math_isqrt_obj) },
++    { MP_ROM_QSTR(MP_QSTR_lcm), MP_ROM_PTR(&mp_math_lcm_obj) },
++    { MP_ROM_QSTR(MP_QSTR_perm), MP_ROM_PTR(&mp_math_perm_obj) },
++};
++static MP_DEFINE_CONST_DICT(mp_module_math_integer_globals, mp_module_math_integer_globals_table);
++
++static const mp_obj_module_t mp_module_math_integer = {
++    .base = { &mp_type_module },
++    .globals = (mp_obj_dict_t *)&mp_module_math_integer_globals,
++};
++
++#endif // MICROPY_PY_MATH_FEMM_CPYTHON
++
+ static const mp_rom_map_elem_t mp_module_math_globals_table[] = {
+     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_math) },
+     { MP_ROM_QSTR(MP_QSTR_e), mp_const_float_e },
+@@ -445,6 +1156,32 @@ static const mp_rom_map_elem_t mp_module_math_globals_table[] = {
+     { MP_ROM_QSTR(MP_QSTR_gamma), MP_ROM_PTR(&mp_math_gamma_obj) },
+     { MP_ROM_QSTR(MP_QSTR_lgamma), MP_ROM_PTR(&mp_math_lgamma_obj) },
+     #endif
++    #if MICROPY_PY_MATH_FEMM_CPYTHON
++    // FEMM patch 18
++    { MP_ROM_QSTR(MP_QSTR_cbrt), MP_ROM_PTR(&mp_math_cbrt_obj) },
++    { MP_ROM_QSTR(MP_QSTR_comb), MP_ROM_PTR(&mp_math_comb_obj) },
++    { MP_ROM_QSTR(MP_QSTR_dist), MP_ROM_PTR(&mp_math_dist_obj) },
++    { MP_ROM_QSTR(MP_QSTR_exp2), MP_ROM_PTR(&mp_math_exp2_obj) },
++    { MP_ROM_QSTR(MP_QSTR_fma), MP_ROM_PTR(&mp_math_fma_obj) },
++    { MP_ROM_QSTR(MP_QSTR_fmax), MP_ROM_PTR(&mp_math_fmax_obj) },
++    { MP_ROM_QSTR(MP_QSTR_fmin), MP_ROM_PTR(&mp_math_fmin_obj) },
++    { MP_ROM_QSTR(MP_QSTR_fsum), MP_ROM_PTR(&mp_math_fsum_obj) },
++    { MP_ROM_QSTR(MP_QSTR_gcd), MP_ROM_PTR(&mp_math_gcd_obj) },
++    { MP_ROM_QSTR(MP_QSTR_hypot), MP_ROM_PTR(&mp_math_hypot_obj) },
++    { MP_ROM_QSTR(MP_QSTR_integer), MP_ROM_PTR(&mp_module_math_integer) },
++    { MP_ROM_QSTR(MP_QSTR_isnormal), MP_ROM_PTR(&mp_math_isnormal_obj) },
++    { MP_ROM_QSTR(MP_QSTR_isqrt), MP_ROM_PTR(&mp_math_isqrt_obj) },
++    { MP_ROM_QSTR(MP_QSTR_issubnormal), MP_ROM_PTR(&mp_math_issubnormal_obj) },
++    { MP_ROM_QSTR(MP_QSTR_lcm), MP_ROM_PTR(&mp_math_lcm_obj) },
++    { MP_ROM_QSTR(MP_QSTR_log1p), MP_ROM_PTR(&mp_math_log1p_obj) },
++    { MP_ROM_QSTR(MP_QSTR_nextafter), MP_ROM_PTR(&mp_math_nextafter_obj) },
++    { MP_ROM_QSTR(MP_QSTR_perm), MP_ROM_PTR(&mp_math_perm_obj) },
++    { MP_ROM_QSTR(MP_QSTR_prod), MP_ROM_PTR(&mp_math_prod_obj) },
++    { MP_ROM_QSTR(MP_QSTR_remainder), MP_ROM_PTR(&mp_math_remainder_obj) },
++    { MP_ROM_QSTR(MP_QSTR_signbit), MP_ROM_PTR(&mp_math_signbit_obj) },
++    { MP_ROM_QSTR(MP_QSTR_sumprod), MP_ROM_PTR(&mp_math_sumprod_obj) },
++    { MP_ROM_QSTR(MP_QSTR_ulp), MP_ROM_PTR(&mp_math_ulp_obj) },
++    #endif
+ };
+ 
+ static MP_DEFINE_CONST_DICT(mp_module_math_globals, mp_module_math_globals_table);

@@ -18,6 +18,8 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -27,6 +29,7 @@
 #include <process.h>
 #else
 #include <unistd.h>
+#include <sys/wait.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -223,6 +226,46 @@ static bool saveBeforeRun(DocumentBase *doc, const char *what,
     return false;
 }
 
+// Run the mesher on a model file and capture what it says when it refuses.
+//
+// The mesher library reports a failure as a category (file, parse, mesh) and
+// prints the specific reason -- which boundary property, how many entities,
+// which vertex index -- on std::cerr. In the GUI and in a headless engine
+// driven by a binding nobody sees that stream, so the user got a category
+// and the one sentence that tells them what to fix was lost. This swaps
+// cerr's buffer for the duration of the call, passes everything through to
+// the real stream afterwards, and returns the text from the first "Error:"
+// line on, as one line. Empty when the mesher succeeded or said nothing.
+static int meshWithReason(const std::string &full, Mesh &tmesh, std::string &reason)
+{
+    reason.clear();
+    std::ostringstream cap;
+    std::streambuf *old = std::cerr.rdbuf(cap.rdbuf());
+    int ret;
+    try {
+        ret = tangle_mesh_fem(full, tmesh);
+    } catch (...) {
+        std::cerr.rdbuf(old);
+        throw;
+    }
+    std::cerr.rdbuf(old);
+    const std::string text = cap.str();
+    if (!text.empty()) std::cerr << text;
+    if (ret == 0) return ret;
+    size_t at = text.find("Error:");
+    if (at == std::string::npos) return ret;
+    std::string r = text.substr(at + 6);
+    for (char &ch : r) if (ch == '\r' || ch == '\n' || ch == '\t') ch = ' ';
+    std::string out;
+    for (char ch : r) {                      // collapse runs of spaces
+        if (ch == ' ' && (out.empty() || out.back() == ' ')) continue;
+        out += ch;
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    reason = out;
+    return ret;
+}
+
 int createMeshForDocument(DocumentBase *doc, char *errmsg, int errmsg_size, int *nodes)
 {
     if (nodes) *nodes = 0;
@@ -243,23 +286,28 @@ int createMeshForDocument(DocumentBase *doc, char *errmsg, int errmsg_size, int 
     std::replace(full.begin(), full.end(), '\\', '/');
 
     Mesh tmesh;
-    int ret = tangle_mesh_fem(full, tmesh);
+    std::string reason;
+    int ret = meshWithReason(full, tmesh, reason);
     if (ret != 0) {
         // The bare number reached users as "Mesh error 3", which says nothing.
-        // 3 is TANGLE_ERR_PARSE by name, but the .fem reader's only failure
-        // is the open: the file exists (checked just before) yet stayed
-        // unreadable through the mesher's ~1.6 s of retries.
+        // When the mesher gave a reason, that is the message: it names the
+        // boundary property or the record at fault. Without one, 3
+        // (TANGLE_ERR_PARSE) means the open failed: the file exists (checked
+        // just before) yet stayed unreadable through the mesher's ~1.6 s of
+        // retries. Until tangle 0.4.20 that was the reader's only failure;
+        // since then it also refuses malformed models, always with a reason.
         const char *why =
             ret == 2 ? "the mesher could not find the problem file" :
-            // Callers' buffers are 256 bytes: keep this under ~220.
             ret == 3 ? "the file exists but could not be read: another program "
                        "(cloud sync such as OneDrive, or antivirus) held it "
                        "locked, or read access is denied. A local, unsynced "
                        "folder avoids this" :
             ret == 4 ? "the geometry could not be meshed" : nullptr;
         if (errmsg) {
-            if (why) snprintf(errmsg, errmsg_size, "Mesher failed (error %d): %s", ret, why);
-            else     snprintf(errmsg, errmsg_size, "Mesher failed (error %d)", ret);
+            if (!reason.empty())
+                snprintf(errmsg, errmsg_size, "Mesher failed (error %d): %s", ret, reason.c_str());
+            else if (why) snprintf(errmsg, errmsg_size, "Mesher failed (error %d): %s", ret, why);
+            else          snprintf(errmsg, errmsg_size, "Mesher failed (error %d)", ret);
         }
         return ret;
     }
@@ -466,6 +514,23 @@ int analyzeDocument(DocumentBase *doc, int hide, char *errmsg, int errmsg_size)
     solver += ".exe";
 #endif
 
+    // The solver is a separate program beside this one. If it is not there --
+    // a femm_headless copied out of its install, say -- report that, by name,
+    // before trying to run it. On macOS and Linux the launch below goes through
+    // the shell, whose "command not found" used to surface as the meaningless
+    // "Solver returned error code 32512" (exit status 127, still encoded as a
+    // wait status); on Windows it was "error code -1".
+    {
+        std::error_code ec;
+        if (!fs::exists(femm_path(solver), ec)) {
+            if (errmsg) snprintf(errmsg, errmsg_size,
+                "Cannot find the solver %s. Run the femm_headless or "
+                "femm_gui that came with FEMM, not a copy of it.",
+                solver.c_str());
+            return -1;
+        }
+    }
+
     auto cb = get_run_solver_callback();
     if (cb) {
         ret = cb(solver.c_str(), base.c_str(), hide);
@@ -496,13 +561,47 @@ int analyzeDocument(DocumentBase *doc, int hide, char *errmsg, int errmsg_size)
         }
 #else
         std::string cmd = "\"" + solver + "\" \"" + base + "\" > /dev/null 2>&1";
-        ret = system(cmd.c_str());
+        // system() returns a wait status, not the solver's exit code: exit
+        // code 7 comes back as 1792. Decode it, so that solverErrorText can
+        // name the failure (and the mesher's reason is asked for below); a
+        // solver killed by a signal reports 128 + the signal, as a shell would.
+        int status = system(cmd.c_str());
+        if (status == -1)              ret = -1;
+        else if (WIFEXITED(status))    ret = WEXITSTATUS(status);
+        else if (WIFSIGNALED(status))  ret = 128 + WTERMSIG(status);
+        else                           ret = status;
 #endif
     }
     if (ret != 0 && errmsg) {
         const char *t = solverErrorText(ret);
-        if (t) snprintf(errmsg, errmsg_size, "Solver failed: %s (exit code %d)", t, ret);
-        else   snprintf(errmsg, errmsg_size, "Solver returned error code %d", ret);
+        // The solver meshes in its own process and its stderr is not shown,
+        // so a model the mesher refused came back as "the problem file could
+        // not be parsed" with nothing about which property or record. For
+        // those two exit codes only, ask the mesher again here and append
+        // what it says. It costs nothing on a successful analysis, and a
+        // refused model fails in the reader, before any meshing.
+        std::string reason;
+        if (ret == 12 || ret == 13) {
+            fs::path pf = fs::absolute(femm_path(doc->filePath));
+            std::string full = femm_u8string(pf);
+            std::replace(full.begin(), full.end(), '\\', '/');
+            Mesh scratch;
+            try { meshWithReason(full, scratch, reason); } catch (...) { reason.clear(); }
+        }
+        if (t && !reason.empty())
+            snprintf(errmsg, errmsg_size, "Solver failed: %s (exit code %d): %s", t, ret, reason.c_str());
+        else if (t) snprintf(errmsg, errmsg_size, "Solver failed: %s (exit code %d)", t, ret);
+        else if (ret == -1)
+            snprintf(errmsg, errmsg_size, "Could not start the solver %s", solver.c_str());
+#ifndef _WIN32
+        else if (ret == 126 || ret == 127)
+            snprintf(errmsg, errmsg_size, "Could not run the solver %s (exit code %d: %s)",
+                     solver.c_str(), ret, ret == 127 ? "not found" : "not executable");
+        else if (ret > 128 && ret < 128 + 65)
+            snprintf(errmsg, errmsg_size, "The solver %s stopped unexpectedly (signal %d)",
+                     solver.c_str(), ret - 128);
+#endif
+        else        snprintf(errmsg, errmsg_size, "Solver returned error code %d", ret);
     }
     return ret;
 }

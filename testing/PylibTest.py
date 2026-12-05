@@ -71,7 +71,10 @@ class _Cap:
 cap = _Cap()
 print("a", "b", file=cap)
 print("c", "d", sep="-", end="", file=cap)
-check("print(file=) reaches the object", cap.value(), "a\tb\nc-d")
+# a space between values, as CPython's print (it was a tab until 29 Nov 2026)
+check("print(file=) reaches the object", cap.value(), "a b\nc-d")
+print("e", 1.0, file=cap, flush=True)
+check("print(flush=) is accepted", cap.value(), "a b\nc-de 1.0\n")
 
 # --- copy -------------------------------------------------------------------
 src = {"name": "coil", "turns": [1, 2, 3], "nested": {"x": [4]}}
@@ -420,10 +423,19 @@ check("escape round trips through search",
       re.search(re.escape("a+b"), "x a+b y").group(0), "a+b")
 check("purge empties the cache", (re.purge(), len(re._cache))[1], 0)
 
-# The flags are deliberately ABSENT rather than present-and-inert: a name that
-# exists but does nothing would be a fresh silent-wrong-answer bug.
-for flag in ("IGNORECASE", "MULTILINE", "DOTALL", "VERBOSE", "I", "M", "S", "X"):
-    check("re has no %s (deliberate)" % flag, hasattr(re, flag), False)
+# The flags: IGNORECASE, DOTALL and VERBOSE work (since 1 Dec 2026; ReTest.py
+# has the detail). MULTILINE is present but REFUSED at compile time, never
+# accepted and ignored, which would be a silent wrong answer.
+check("re.IGNORECASE works", re.search("abc", "xABC", re.I).group(0), "ABC")
+check("re.DOTALL works", re.match("a.b", "a\nb", re.S).group(0), "a\nb")
+check("re.VERBOSE works", re.match(r"a \d  # digit", "a1", re.X).group(0), "a1")
+try:
+    re.compile("^a", re.M)
+    check("re.MULTILINE is refused", "compiled", "refused")
+except re.error:
+    check("re.MULTILINE is refused", "refused", "refused")
+check("glob's fnmatch still works (it falls back from (?ms) on ValueError)",
+      __import__("fnmatch").fnmatch("coil.fem", "*.fem"), True)
 
 # The ordinary things the engine already did must be untouched.
 check("re still groups", re.match(r"(\w+)_(\d+)", "coil_42").groups(),

@@ -27,7 +27,10 @@ Design notes: pybridge-implementation-plan.md.
 """
 
 import _pybridge
-import json
+# The interpreter's own C json, under its MicroPython name: pylib's json (the
+# one a script imports) is written in Python, and this protocol moves
+# megabytes of our own data, which needs no option json's has.
+import ujson as json
 import struct
 
 import numpy as np   # ulab, in femm-qt

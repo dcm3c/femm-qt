@@ -42,6 +42,7 @@
 #include "py/smallint.h"
 #include "py/stream.h"
 #include "py/runtime.h"
+#include "py/objint.h"  // FEMM patch 22: femm_int_true_divide
 #include "py/builtin.h"
 #include "py/cstack.h"
 #include "py/gc.h"
@@ -518,6 +519,14 @@ mp_obj_t MICROPY_WRAP_MP_BINARY_OP(mp_binary_op)(mp_binary_op_t op, mp_obj_t lhs
                     if (rhs_val == 0) {
                         goto zero_division;
                     }
+                    #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
+                    // FEMM patch 22: past 2**53 a small int is not exact as a
+                    // double, and dividing the two rounds twice; divide exactly
+                    if (lhs_val > (1LL << 53) || lhs_val < -(1LL << 53) ||
+                        rhs_val > (1LL << 53) || rhs_val < -(1LL << 53)) {
+                        return femm_int_true_divide(lhs, rhs);
+                    }
+                    #endif
                     return mp_obj_new_float((mp_float_t)lhs_val / (mp_float_t)rhs_val);
                 #endif
 
@@ -605,7 +614,7 @@ mp_obj_t MICROPY_WRAP_MP_BINARY_OP(mp_binary_op)(mp_binary_op_t op, mp_obj_t lhs
         #endif
         #if MICROPY_PY_BUILTINS_COMPLEX
         } else if (mp_obj_is_type(rhs, &mp_type_complex)) {
-            mp_obj_t res = mp_obj_complex_binary_op(op, (mp_float_t)lhs_val, 0, rhs);
+            mp_obj_t res = mp_obj_real_complex_binary_op(op, (mp_float_t)lhs_val, rhs); // FEMM patch 15
             if (res == MP_OBJ_NULL) {
                 goto unsupported_op;
             } else {
@@ -641,6 +650,26 @@ generic_binary_op:
     if (op >= MP_BINARY_OP_INPLACE_OR && op <= MP_BINARY_OP_INPLACE_POWER) {
         op += MP_BINARY_OP_OR - MP_BINARY_OP_INPLACE_OR;
         goto generic_binary_op;
+    }
+
+    // FEMM patch 14: reflected comparisons, as CPython. When the left operand's
+    // type cannot compare (a float or int with an ndarray: 0.5 < x), CPython
+    // asks the right operand with the mirrored operator (x > 0.5); MicroPython
+    // raised "unsupported types for __lt__". Only < <= > >=: == and != have
+    // their own path (mp_obj_equal_not_equal), which already tries both sides.
+    if (op == MP_BINARY_OP_LESS || op == MP_BINARY_OP_MORE ||
+        op == MP_BINARY_OP_LESS_EQUAL || op == MP_BINARY_OP_MORE_EQUAL) {
+        const mp_obj_type_t *rtype = mp_obj_get_type(rhs);
+        if (rtype != type && MP_OBJ_TYPE_HAS_SLOT(rtype, binary_op)) {
+            mp_binary_op_t mop = (op == MP_BINARY_OP_LESS) ? MP_BINARY_OP_MORE
+                : (op == MP_BINARY_OP_MORE) ? MP_BINARY_OP_LESS
+                : (op == MP_BINARY_OP_LESS_EQUAL) ? MP_BINARY_OP_MORE_EQUAL
+                : MP_BINARY_OP_LESS_EQUAL;
+            mp_obj_t result = MP_OBJ_TYPE_GET_SLOT(rtype, binary_op)(mop, rhs, lhs);
+            if (result != MP_OBJ_NULL) {
+                return result;
+            }
+        }
     }
 
     #if MICROPY_PY_REVERSE_SPECIAL_METHODS
@@ -1766,17 +1795,20 @@ MP_NORETURN void mp_raise_TypeError_int_conversion(mp_const_obj_t arg) {
     #endif
 }
 
+// FEMM patch 23: an OSError raised from C carries what CPython's carries --
+// (errno, strerror), plus the file name where there is one -- and
+// mp_obj_exception_make_new turns it into FileNotFoundError and the rest.
 MP_NORETURN void mp_raise_OSError(int errno_) {
-    mp_raise_type_arg(&mp_type_OSError, MP_OBJ_NEW_SMALL_INT(errno_));
+    const char *msg = strerror(errno_);
+    mp_obj_t args[2] = { MP_OBJ_NEW_SMALL_INT(errno_), mp_obj_new_str(msg, strlen(msg)) };
+    nlr_raise(mp_obj_exception_make_new(&mp_type_OSError, 2, 0, args));
 }
 
 MP_NORETURN void mp_raise_OSError_with_filename(int errno_, const char *filename) {
-    vstr_t vstr;
-    vstr_init(&vstr, 32);
-    vstr_printf(&vstr, "can't open %s", filename);
-    mp_obj_t o_str = mp_obj_new_str_from_vstr(&vstr);
-    mp_obj_t args[2] = { MP_OBJ_NEW_SMALL_INT(errno_), MP_OBJ_FROM_PTR(o_str)};
-    nlr_raise(mp_obj_exception_make_new(&mp_type_OSError, 2, 0, args));
+    const char *msg = strerror(errno_);
+    mp_obj_t args[3] = { MP_OBJ_NEW_SMALL_INT(errno_), mp_obj_new_str(msg, strlen(msg)),
+                         mp_obj_new_str(filename, strlen(filename)) };
+    nlr_raise(mp_obj_exception_make_new(&mp_type_OSError, 3, 0, args));
 }
 
 #if MICROPY_STACK_CHECK || MICROPY_ENABLE_PYSTACK

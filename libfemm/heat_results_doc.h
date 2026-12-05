@@ -183,7 +183,6 @@ public:
     bool Smooth = true;
     // Sampling density for the numerically evaluated line integrals.
     // Public alongside Smooth: the GUI sets it from the user's preference.
-    int d_LineIntegralPoints = 400;
     bool bHasMask = false;
 
     // Line plot data

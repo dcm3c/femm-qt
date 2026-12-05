@@ -252,6 +252,29 @@ class FemmSession:
             if b'\n' in buf:
                 break
 
+    def callfemm_text(self, myString):
+        """Send a command and return its reply as text, exactly as sent.
+
+        For the commands whose reply IS text (*_gettitle). callfemm evals each
+        field after turning every I and i into 1j, which is right for a
+        number and wrong for a path: 'C:/temp/coil.fem' came back as
+        'C:/temp/co1jl.fem'.
+        """
+        if self._sock is None:
+            raise RuntimeError("Not connected to FEMM.")
+        myString = myString.replace('\\', '\\\\')   # see callfemm
+        self._sock.sendall((myString + '\n').encode('utf-8'))
+        buf = b''
+        while b'\n' not in buf:
+            chunk = self._sock.recv(4096)
+            if not chunk:
+                raise RuntimeError("Connection to FEMM lost")
+            buf += chunk
+        response = buf[:buf.index(b'\n')].decode('utf-8').rstrip('\r')
+        if response.startswith('error:'):
+            raise Exception('FEMM returns:\n' + response[6:])
+        return response
+
     def newdocument(self, k): self.callfemm('newdocument(' + num(k) + ')')
 
     # ---- mi_* (magnetics preprocessor) ----
@@ -353,7 +376,7 @@ class FemmSession:
     def mi_maximize(self): self.callfemm('mi_maximize()')
     def mi_restore(self): self.callfemm('mi_restore()')
     def mi_setfocus(self, *arg): self.callfemm('mi_setfocus' + doargs(*arg))
-    def mi_gettitle(self): return self.callfemm('mi_gettitle()')
+    def mi_gettitle(self): return self.callfemm_text('mi_gettitle()')
 
     def mi_drawline(self, x1, y1, x2, y2):
         self.mi_addnode(x1, y1); self.mi_addnode(x2, y2)
@@ -372,7 +395,7 @@ class FemmSession:
     def mo_blockintegral(self, *arg): return self.callfemm('mo_blockintegral' + doargs(*arg))
     def mo_lineintegral(self, *arg): return self.callfemm('mo_lineintegral' + doargs(*arg))
     def mo_getprobleminfo(self): return self.callfemm('mo_getprobleminfo()')
-    def mo_gettitle(self): return self.callfemm('mo_gettitle()')
+    def mo_gettitle(self): return self.callfemm_text('mo_gettitle()')
     def mo_getcircuitproperties(self, *arg): return self.callfemm('mo_getcircuitproperties' + doargs(*arg))
     def mo_addcontour(self, *arg): self.callfemm('mo_addcontour' + doargs(*arg))
     def mo_bendcontour(self, *arg): self.callfemm('mo_bendcontour' + doargs(*arg))
@@ -557,7 +580,7 @@ class FemmSession:
     def ei_smartmesh(self, *arg): self.callfemm('ei_smartmesh' + doargs(*arg))
     def ei_setcomment(self, *arg): self.callfemm('ei_setcomment' + doargs(*arg))
     def ei_getmaterial(self, *arg): self.callfemm('ei_getmaterial' + doargs(*arg))
-    def ei_gettitle(self): return self.callfemm('ei_gettitle()')
+    def ei_gettitle(self): return self.callfemm_text('ei_gettitle()')
     def ei_defineouterspace(self, *arg): self.callfemm('ei_defineouterspace' + doargs(*arg))
     def ei_attachouterspace(self): self.callfemm('ei_attachouterspace()')
     def ei_detachouterspace(self): self.callfemm('ei_detachouterspace()')
@@ -609,7 +632,7 @@ class FemmSession:
     def eo_blockintegral(self, *arg): return self.callfemm('eo_blockintegral' + doargs(*arg))
     def eo_lineintegral(self, *arg): return self.callfemm('eo_lineintegral' + doargs(*arg))
     def eo_getprobleminfo(self): return self.callfemm('eo_getprobleminfo()')
-    def eo_gettitle(self): return self.callfemm('eo_gettitle()')
+    def eo_gettitle(self): return self.callfemm_text('eo_gettitle()')
     def eo_selectconductor(self, *arg): self.callfemm('eo_selectconductor' + doargs(*arg))
     def eo_getconductorproperties(self, *arg): return self.callfemm('eo_getconductorproperties' + doargs(*arg))
     def eo_addcontour(self, *arg): self.callfemm('eo_addcontour' + doargs(*arg))
@@ -732,7 +755,7 @@ class FemmSession:
     def hi_smartmesh(self, *arg): self.callfemm('hi_smartmesh' + doargs(*arg))
     def hi_setcomment(self, *arg): self.callfemm('hi_setcomment' + doargs(*arg))
     def hi_getmaterial(self, *arg): self.callfemm('hi_getmaterial' + doargs(*arg))
-    def hi_gettitle(self): return self.callfemm('hi_gettitle()')
+    def hi_gettitle(self): return self.callfemm_text('hi_gettitle()')
     def hi_defineouterspace(self, *arg): self.callfemm('hi_defineouterspace' + doargs(*arg))
     def hi_attachouterspace(self): self.callfemm('hi_attachouterspace()')
     def hi_detachouterspace(self): self.callfemm('hi_detachouterspace()')
@@ -784,7 +807,7 @@ class FemmSession:
     def ho_blockintegral(self, *arg): return self.callfemm('ho_blockintegral' + doargs(*arg))
     def ho_lineintegral(self, *arg): return self.callfemm('ho_lineintegral' + doargs(*arg))
     def ho_getprobleminfo(self): return self.callfemm('ho_getprobleminfo()')
-    def ho_gettitle(self): return self.callfemm('ho_gettitle()')
+    def ho_gettitle(self): return self.callfemm_text('ho_gettitle()')
     def ho_selectconductor(self, *arg): self.callfemm('ho_selectconductor' + doargs(*arg))
     def ho_getconductorproperties(self, *arg): return self.callfemm('ho_getconductorproperties' + doargs(*arg))
     def ho_addcontour(self, *arg): self.callfemm('ho_addcontour' + doargs(*arg))
@@ -896,7 +919,7 @@ class FemmSession:
     def ci_smartmesh(self, *arg): self.callfemm('ci_smartmesh' + doargs(*arg))
     def ci_setcomment(self, *arg): self.callfemm('ci_setcomment' + doargs(*arg))
     def ci_getmaterial(self, *arg): self.callfemm('ci_getmaterial' + doargs(*arg))
-    def ci_gettitle(self): return self.callfemm('ci_gettitle()')
+    def ci_gettitle(self): return self.callfemm_text('ci_gettitle()')
     def ci_defineouterspace(self, *arg): self.callfemm('ci_defineouterspace' + doargs(*arg))
     def ci_attachouterspace(self): self.callfemm('ci_attachouterspace()')
     def ci_detachouterspace(self): self.callfemm('ci_detachouterspace()')
@@ -948,7 +971,7 @@ class FemmSession:
     def co_blockintegral(self, *arg): return self.callfemm('co_blockintegral' + doargs(*arg))
     def co_lineintegral(self, *arg): return self.callfemm('co_lineintegral' + doargs(*arg))
     def co_getprobleminfo(self): return self.callfemm('co_getprobleminfo()')
-    def co_gettitle(self): return self.callfemm('co_gettitle()')
+    def co_gettitle(self): return self.callfemm_text('co_gettitle()')
     def co_selectconductor(self, *arg): self.callfemm('co_selectconductor' + doargs(*arg))
     def co_getconductorproperties(self, *arg): return self.callfemm('co_getconductorproperties' + doargs(*arg))
     def co_addcontour(self, *arg): self.callfemm('co_addcontour' + doargs(*arg))
@@ -1053,6 +1076,7 @@ def closefemm():
         _default = None
 
 def callfemm(s):          return _default.callfemm(s)
+def callfemm_text(s):     return _default.callfemm_text(s)
 def callfemm_noeval(s):   return _default.callfemm_noeval(s)
 def newdocument(k):       _default.newdocument(k)
 

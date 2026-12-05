@@ -18,13 +18,23 @@ global EMITTED
 
 here = fileparts(mfilename('fullpath'));
 oct  = fullfile(here, '..', '..', 'octavefemm');
-addpath(oct);
+% Only THIS checkout's octavefemm (29 Nov 2026). A saved path can hold another
+% checkout's folder -- MATLAB's here held master's -- and a file missing from
+% this checkout was then taken from that one, silently: a release-tree run
+% passed on master's callfemm_text.m. So every octavefemm folder comes off the
+% path first. Session-only: the saved path is not touched.
+femm_p_ = strsplit(path, pathsep);
+for femm_k_ = 1:numel(femm_p_)
+    if ~isempty(strfind(lower(femm_p_{femm_k_}), 'octavefemm')), rmpath(femm_p_{femm_k_}); end
+end
+clear femm_p_ femm_k_
+addpath(oct, '-begin');
 addpath(fullfile(here, 'stub_octavefemm'));   % AFTER oct, so the stub wins
 
 % Transport and connection management are not wrappers; skip them. num/numc/
 % quote/quotec/complex2str are the formatters under test, exercised through
 % every other wrapper rather than directly.
-INFRA = {'callfemm','callfemm_noeval','openfemm','closefemm','femmselect', ...
+INFRA = {'callfemm','callfemm_noeval','callfemm_text','openfemm','closefemm','femmselect', ...
          'quote','quotec','rawquote','num','numc','complex2str'};
 
 files = dir(fullfile(oct, '*.m'));

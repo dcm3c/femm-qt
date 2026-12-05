@@ -114,7 +114,9 @@ Having `(n_steps, n_elements)` is not much use without `gradient` (dB/dt for
 loss), `percentile` and `histogram` (loss distribution), `vstack`/`stack`
 (assembling per-step results), `cumsum` (integrating), `unique` and
 `searchsorted` (group handling). Those are in the ~20 "small compositions" and
-~12 "real work" categories in the numpy-shims memory.
+~12 "real work" categories in the numpy-shims memory. (`unique` and
+`searchsorted` were done 2026-11-26, with integer-array indexing;
+`testing/NumpyAdditionsTest.py`.)
 
 Its three design rules apply and are the valuable part — particularly **refuse
 arguments you do not implement, never ignore them**: a `gradient` that silently

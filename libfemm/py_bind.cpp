@@ -65,6 +65,9 @@ extern "C" mp_obj_t femm_fn_call(mp_obj_t self_in, size_t n_args, size_t n_kw,
     char what[512];
     bool isOsError = false;
     int osErrno = 0;
+    bool osStructured = false, osHasFile = false, osHasFile2 = false;
+    int osWinerror = 0;
+    static thread_local char osFile[2048], osFile2[2048];
     try {
         // Varargs functions take (n_args, args) directly, no padding.
         if (self->raw_impl)
@@ -86,10 +89,30 @@ extern "C" mp_obj_t femm_fn_call(mp_obj_t self_in, size_t n_args, size_t n_kw,
         std::snprintf(what, sizeof what, "%s", e.what());
         isOsError = true;
         osErrno = e.code;
+        if (e.structured) {
+            osStructured = true;
+            osWinerror = e.winerror;
+            osHasFile = e.hasFilename;
+            osHasFile2 = e.hasFilename2;
+            std::snprintf(osFile, sizeof osFile, "%s", e.filename.c_str());
+            std::snprintf(osFile2, sizeof osFile2, "%s", e.filename2.c_str());
+        }
     } catch (const std::exception &e) {
         std::snprintf(what, sizeof what, "%s", e.what());
     } catch (...) {
         std::snprintf(what, sizeof what, "unknown C++ exception in femm function");
+    }
+    if (osStructured) {
+        // OSError(errno, strerror, filename, winerror, filename2), CPython's
+        // own five-argument form. The interpreter keeps (errno, strerror) as
+        // args, carries the rest as attributes, and picks the subclass.
+        mp_obj_t args[5] = {
+            MP_OBJ_NEW_SMALL_INT(osErrno),
+            mp_obj_new_str(what, strlen(what)),
+            osHasFile ? mp_obj_new_str(osFile, strlen(osFile)) : mp_const_none,
+            osWinerror ? MP_OBJ_NEW_SMALL_INT(osWinerror) : mp_const_none,
+            osHasFile2 ? mp_obj_new_str(osFile2, strlen(osFile2)) : mp_const_none };
+        nlr_raise(mp_obj_new_exception_args(&mp_type_OSError, 5, args));
     }
     if (isOsError && osErrno != 0) {
         // OSError(errno, message) is the two-argument form, which is what

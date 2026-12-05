@@ -84,6 +84,18 @@ static mp_obj_t bool_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t rhs_
     return mp_binary_op(op, MP_OBJ_NEW_SMALL_INT(value), rhs_in);
 }
 
+// FEMM patch 21: a bool's attributes are its int's, as in CPython where bool
+// is a subclass of int -- True.real, True.bit_length(), True.to_bytes(...),
+// True.numerator. MicroPython's bool is not an int subclass and had none of
+// them. (Loads only; the methods come bound to the int 0 or 1, which is what
+// CPython's return: True.conjugate() is 1.)
+static void bool_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
+    if (dest[0] != MP_OBJ_NULL) {
+        return;
+    }
+    mp_load_method_maybe(MP_OBJ_NEW_SMALL_INT(BOOL_VALUE(self_in)), attr, dest);
+}
+
 MP_DEFINE_CONST_OBJ_TYPE(
     // can match all numeric types
     mp_type_bool,
@@ -92,7 +104,8 @@ MP_DEFINE_CONST_OBJ_TYPE(
     make_new, bool_make_new,
     print, bool_print,
     unary_op, bool_unary_op,
-    binary_op, bool_binary_op
+    binary_op, bool_binary_op,
+    attr, bool_attr
     );
 
 #if !MICROPY_OBJ_IMMEDIATE_OBJS

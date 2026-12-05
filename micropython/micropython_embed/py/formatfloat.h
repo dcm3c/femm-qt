@@ -31,6 +31,11 @@
 #if MICROPY_PY_BUILTINS_FLOAT
 #define MP_FLOAT_REPR_PREC (99) // magic `prec` value for optimal `repr` behaviour
 int mp_format_float(mp_float_t f, char *buf, size_t bufSize, char fmt, int prec, char sign);
+#if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
+// FEMM patch 22: CPython's float formatting (format_float_short), appended to out
+struct _vstr_t;
+void femm_format_float_cpython(struct _vstr_t *out, double d, char code, int prec, bool plus, bool alt, bool add_dot_0);
+#endif
 #endif
 
 #endif // MICROPY_INCLUDED_PY_FORMATFLOAT_H

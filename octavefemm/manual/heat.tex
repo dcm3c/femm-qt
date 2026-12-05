@@ -597,7 +597,9 @@ no-underscore naming convention.
 This integral returns either 1 or 2 values, depending on the
 integral type, $e.g.:$
 
-\texttt{Ftot, Favg = ho\_lineintegral(2)}
+\texttt{Ftot, Favg = ho\_lineintegral(1)}
+
+Integrals of the field are exact for the computed solution, integrated element by element, and are taken just to the left of the contour as it was drawn; on the outer boundary of a model, draw the contour with the model on its left or the result is zero. Both are described in the FEMM manual.
 
 \item \texttt{ho\_blockintegral(type)} Calculate a block integral for the selected
 blocks

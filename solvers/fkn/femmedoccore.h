@@ -82,8 +82,9 @@ public:
 	// same units as the coordinates (only differences enter). Shared by the
 	// fresh-mesh path (load_tangle_mesh) and the transient mesh-reuse path
 	// (LoadPrev), which is what keeps the two pairings identical by
-	// construction.
-	void BuildAgeRing(CAirGapElement &age,
+	// construction. Returns false, building nothing, when the band cannot
+	// tile a full circle (see the guard in the function).
+	bool BuildAgeRing(CAirGapElement &age,
 	                  const double *ix, const double *iy,
 	                  const double *ox, const double *oy,
 	                  double cx, double cy);

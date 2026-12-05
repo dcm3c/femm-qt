@@ -8,8 +8,8 @@
 // Author: David Meeker
 // Generated with the assistance of Claude Code
 //
-// Version 0.4.20
-// 29 Oct 2026
+// Version 0.4.28
+// 03 Dec 2026
 //
 // Supports: -p -P -j -q -e -A -a -z -Q -I -Y options
 //
@@ -180,11 +180,6 @@ static double EPS = EPS_SCALE;
 // (reduce angle threshold for triangles with all edges < bboxDiag * CLOSE_ENOUGH).
 // Matches FEMM's CLOSE_ENOUGH in document.cpp.
 static const double CLOSE_ENOUGH = 1e-6;
-
-// Reduced minimum angle (degrees) for tiny triangles in locally dense
-// regions (e.g. near-coincident input vertices) where the full minimum
-// angle is unachievable, but some refinement is still worthwhile.
-static const double TINY_TRI_ANGLE = 15.0;
 
 // Hard cap on the requested minimum angle (degrees).  Delaunay refinement is
 // only guaranteed to terminate below ~33.8° (Ruppert/Shewchuk); Applied to BOTH
@@ -1271,6 +1266,71 @@ int enforceConstraints(Mesh& mesh, bool quiet){
                         }
                     }
 
+                    // Vertices ENCLOSED by the corridor. The polygon above is the
+                    // corridor's outer boundary, but the crossed triangles can wrap
+                    // right around a vertex: two neighbouring vertices on one side of
+                    // the segment whose two shared triangles both reach across it
+                    // (a short side of one thin rectangle next to a long side of
+                    // another). Every triangle at such a vertex is in the corridor, so
+                    // it is on no boundary edge and the polygon does not contain it.
+                    // Retriangulating the polygon alone deleted the vertex from the
+                    // mesh: any segment ending there could then never be enforced
+                    // ("could not be enforced after repeated splitting"), and a free
+                    // node was lost without a word. Put each enclosed vertex back by
+                    // splitting the new triangle (or the pair sharing the edge) it lies
+                    // in. If that is not possible, decline the retriangulation; the
+                    // segment then goes to the midpoint-split fallback.
+                    if(!newTris.empty()){
+                        std::set<int> onPoly(poly.begin(), poly.end());
+                        std::set<int> enclosed;
+                        for(int ti : crossedSet)
+                            for(int j=0;j<3;j++){
+                                int v=mesh.triangles[ti].v[j];
+                                if(!onPoly.count(v)) enclosed.insert(v);
+                            }
+                        for(int v : enclosed){
+                            bool placed=false;
+                            for(size_t k=0;k<newTris.size() && !placed;k++){
+                                int a=newTris[k][0], b=newTris[k][1], c=newTris[k][2];
+                                double o[3]={orient2d(mesh.vertices[a],mesh.vertices[b],mesh.vertices[v]),
+                                             orient2d(mesh.vertices[b],mesh.vertices[c],mesh.vertices[v]),
+                                             orient2d(mesh.vertices[c],mesh.vertices[a],mesh.vertices[v])};
+                                if(o[0]<0.0||o[1]<0.0||o[2]<0.0) continue;        // not in this one
+                                int nz=(o[0]==0.0)+(o[1]==0.0)+(o[2]==0.0);
+                                if(nz==0){
+                                    // strictly inside: 1 -> 3
+                                    newTris[k]={a,b,v};
+                                    newTris.push_back({b,c,v});
+                                    newTris.push_back({c,a,v});
+                                    placed=true;
+                                } else if(nz==1){
+                                    // on one edge (e0,e1), apex ap: split it and the
+                                    // triangle on the other side of that edge, 2 -> 4
+                                    int e0,e1,ap;
+                                    if(o[0]==0.0){ e0=a; e1=b; ap=c; }
+                                    else if(o[1]==0.0){ e0=b; e1=c; ap=a; }
+                                    else { e0=c; e1=a; ap=b; }
+                                    if((e0==su&&e1==sv)||(e0==sv&&e1==su)) break;   // on the segment itself
+                                    int k2=-1, ap2=-1;
+                                    for(size_t m=0;m<newTris.size() && k2<0;m++){
+                                        if(m==k) continue;
+                                        for(int j=0;j<3;j++)
+                                            if(newTris[m][j]==e1 && newTris[m][(j+1)%3]==e0){
+                                                k2=(int)m; ap2=newTris[m][(j+2)%3]; break;
+                                            }
+                                    }
+                                    if(k2<0) break;                               // on the corridor boundary
+                                    newTris[k]={e0,v,ap};
+                                    newTris[k2]={e1,v,ap2};
+                                    newTris.push_back({v,e1,ap});
+                                    newTris.push_back({v,e0,ap2});
+                                    placed=true;
+                                } else break;                                     // coincides with a vertex
+                            }
+                            if(!placed){ newTris.clear(); break; }
+                        }
+                    }
+
                     if(!newTris.empty()){
                         // Assign slots
                         std::vector<int> crossedVec(crossedSet.begin(),crossedSet.end());
@@ -2075,72 +2135,157 @@ void refineQuality(Mesh& mesh, const Options& opts, int nInputVerts){
 
     EdgeSet constrainedEdges;
     for(auto& s:mesh.segments) constrainedEdges.insert(edgeKey(s.v0,s.v1));
-    double gxmin=1e30,gxmax=-1e30,gymin=1e30,gymax=-1e30;
-    for(auto& v:mesh.vertices){
-        gxmin=std::min(gxmin,v.x); gxmax=std::max(gxmax,v.x);
-        gymin=std::min(gymin,v.y); gymax=std::max(gymax,v.y);
+    // Segment index for the encroachment test: which segments have a given
+    // point inside their diametral circle?
+    //
+    // Every segment is stored ONCE, in a multi-level cell index: a quadtree
+    // addressed by bit shifts. A segment goes to the level whose cells are more
+    // than twice its length (its circle's diameter), in the cell that holds its
+    // midpoint. A point inside the circle is then within a quarter cell of that
+    // midpoint, so the midpoint's cell is one of the (at most 2 x 2) cells
+    // overlapping the square of half-side a quarter cell around the point. A
+    // query looks at those cells on each level that currently holds segments.
+    //
+    // This replaces a uniform grid that registered a segment in EVERY cell under
+    // its circle's bounding square. A long thin layer's side then sat in nearly
+    // the whole grid and was erased from every cell at its first split, each
+    // erase scanning a list of the other long segments: quadratic bookkeeping
+    // (83% of the run on a 200-layer laminated stack). Here a split is one
+    // removal and two insertions whatever the lengths, and there is no cell
+    // size, cell count or padding to choose, so nothing depends on the units.
+    // Integer addressing. Every coordinate is mapped once to an integer in
+    // [0, QMAX] across the model's bounding box (same scale in x and y). A level
+    // is a shift s: its cells are 2^s units wide, and a cell index is simply
+    // (coordinate >> s). A segment of length D units goes to the smallest s with
+    // 2^s >= 2*D + 8, in the cell of its midpoint. A point inside the segment's
+    // diametral circle is then within 2^s/4 units of that midpoint even after
+    // rounding (the +8 covers two units of rounding on each), so the query window
+    // [X - 2^s/4, X + 2^s/4] holds it and spans at most two cells per axis.
+    // The integers only choose which cells to look in; the encroachment test
+    // itself is still done on the true coordinates.
+    const double QMAX=2147483000.0;              // just under 2^31
+    double ibx0=1e300, iby0=1e300, ibx1=-1e300, iby1=-1e300;
+    for(const auto& v:mesh.vertices){
+        ibx0=std::min(ibx0,v.x); ibx1=std::max(ibx1,v.x);
+        iby0=std::min(iby0,v.y); iby1=std::max(iby1,v.y);
     }
-    gxmin-=1; gymin-=1; gxmax+=1; gymax+=1;
-    // Size the grid so each cell holds ~O(1) segments at the FINAL mesh density.
-    // A fixed 50x50 leaves ~17 segments/cell on a segment-dense 256k-tri mesh,
-    // which made findEncroached ~21% of the refine loop. Estimate the final
-    // segment count = (current boundary length) / (mesh size h), and target
-    // ~sqrt(estSegs) cells/side. The 50 floor keeps low-segment meshes (where
-    // 50x50 is already fine) from over-building a mostly-empty grid; the 700 cap
-    // bounds memory.
-    int gTarget=50;
-    {
-        double bLen=0;
-        for(auto& s:mesh.segments){ auto&a=mesh.vertices[s.v0]; auto&b=mesh.vertices[s.v1];
-            bLen+=std::sqrt((b.x-a.x)*(b.x-a.x)+(b.y-a.y)*(b.y-a.y)); }
-        double domA=(gxmax-gxmin)*(gymax-gymin);
-        double h=std::sqrt(domA/std::max(1.0,estTotalTris)); // characteristic mesh size
-        double estSegs = (h>0) ? bLen/h : 0;
-        int g=(int)std::sqrt(std::max(1.0,estSegs));
-        if(g>gTarget) gTarget=g;
-        if(gTarget>700) gTarget=700;
-    }
-    int gNX=gTarget, gNY=gTarget;
-    double gcell=std::max((gxmax-gxmin)/gNX,(gymax-gymin)/gNY);
-    gNX=(int)((gxmax-gxmin)/gcell)+1;
-    gNY=(int)((gymax-gymin)/gcell)+1;
+    double qext=std::max(ibx1-ibx0, iby1-iby0);
+    const double qscale=(qext>0.0) ? QMAX/qext : 1.0;
+    // Clamped: a candidate point can lie outside the box, and moving it onto the
+    // box edge only brings it closer to every midpoint, so the window still works.
+    auto quant=[&](double v, double v0)->long long{
+        double t=(v-v0)*qscale;
+        if(!(t>0.0)) return 0;
+        if(t>QMAX) return (long long)QMAX;
+        return (long long)t;                     // t >= 0: truncation is floor
+    };
+    const long long qXmax=quant(ibx1,ibx0), qYmax=quant(iby1,iby0);
 
-    // Flat fixed-size grid (gNX*gNY cells) — direct indexing by cx*gNY+cy
-    // avoids a hash lookup on every cell touch in the encroachment query.
-    std::vector<std::vector<int>> segGrid(gNX*gNY);
+    // Storage. Each level keeps one list head per cell: a direct-indexed array
+    // when the level has few enough cells, else a hash of the occupied cells
+    // (only the finest levels of a strongly graded model need that). The segments
+    // of a cell are an intrusive doubly linked list, so add and remove are O(1)
+    // with no allocation. Order inside a cell is irrelevant: findEncroached takes
+    // the lowest-numbered hit.
+    struct SegLevel {
+        int sft=0; long long quarter=0; int count=0;
+        bool dense=false; long long nx=1, ny=1;
+        std::vector<int> head;                               // dense: nx*ny heads
+        std::unordered_map<unsigned long long,int> hhead;    // sparse: occupied cells
+    };
+    std::vector<SegLevel> levels(40);        // indexed by shift; allocated on first use
+    std::vector<int> activeLevels;           // shifts with count>0, ascending
+    auto rebuildLevels=[&](){
+        activeLevels.clear();
+        for(int k=0;k<(int)levels.size();k++) if(levels[k].count>0) activeLevels.push_back(k);
+    };
+    std::vector<int> segNext(mesh.segments.size(),-1), segPrev(mesh.segments.size(),-1);
+    std::vector<int> segLev(mesh.segments.size(),-1);            // -1 = not stored
+    std::vector<unsigned long long> segCell(mesh.segments.size(),0);
+    const long long DENSE_CELL_CAP=2000000;
+
+    auto headRef=[&](SegLevel& L, long long ix, long long iy)->int&{
+        if(L.dense) return L.head[(size_t)(ix*L.ny+iy)];
+        unsigned long long key=((unsigned long long)ix<<32)|(unsigned long long)iy;
+        auto it=L.hhead.find(key);
+        if(it==L.hhead.end()) it=L.hhead.emplace(key,-1).first;
+        return it->second;
+    };
 
     auto gridAddSeg=[&](int si){
+        if((int)segLev.size()<=si){
+            segLev.resize(si+1,-1); segNext.resize(si+1,-1); segPrev.resize(si+1,-1); segCell.resize(si+1,0);
+        }
         auto& s=mesh.segments[si];
+        segLev[si]=-1;
+        if(s.no_split) return;                   // never encroached: not indexed
         auto& sa=mesh.vertices[s.v0]; auto& sb=mesh.vertices[s.v1];
-        double mx=(sa.x+sb.x)*0.5, my=(sa.y+sb.y)*0.5;
-        double r2=(sb.x-sa.x)*(sb.x-sa.x)+(sb.y-sa.y)*(sb.y-sa.y);
-        double r=std::sqrt(r2)*0.5;
-        int cx0=std::max(0,(int)((mx-r-gxmin)/gcell));
-        int cy0=std::max(0,(int)((my-r-gymin)/gcell));
-        int cx1=std::min(gNX-1,(int)((mx+r-gxmin)/gcell));
-        int cy1=std::min(gNY-1,(int)((my+r-gymin)/gcell));
-        for(int cx=cx0;cx<=cx1;cx++)
-            for(int cy=cy0;cy<=cy1;cy++)
-                segGrid[cx*gNY+cy].push_back(si);
+        double D=std::sqrt((sb.x-sa.x)*(sb.x-sa.x)+(sb.y-sa.y)*(sb.y-sa.y));
+        if(!(D>0.0)) return;
+        double need=2.0*D*qscale+9.0;            // cell width must reach 2*D + 8 units
+        // Levels are two octaves apart. A query does a fixed amount of work per
+        // level in use, so halving the number of levels matters more on ordinary
+        // meshes than the slightly fuller cells cost (measured: parity with the
+        // old uniform grid there; at one octave about 3% slower).
+        int sft=4;
+        while(sft<39 && (double)(1LL<<sft)<need) sft+=2;
+        SegLevel& L=levels[sft];
+        if(L.sft==0){                            // first use of this level
+            L.sft=sft; L.quarter=(1LL<<sft)/4;
+            L.nx=(qXmax>>sft)+1; L.ny=(qYmax>>sft)+1;
+            L.dense=(L.nx*L.ny<=DENSE_CELL_CAP);
+            if(L.dense) L.head.assign((size_t)(L.nx*L.ny),-1);
+        }
+        long long ix=quant((sa.x+sb.x)*0.5,ibx0)>>sft, iy=quant((sa.y+sb.y)*0.5,iby0)>>sft;
+        int& h=headRef(L,ix,iy);
+        segNext[si]=h; segPrev[si]=-1;
+        if(h>=0) segPrev[h]=si;
+        h=si;
+        segLev[si]=sft; segCell[si]=((unsigned long long)ix<<32)|(unsigned long long)iy;
+        if(++L.count==1) rebuildLevels();
     };
     auto gridRemoveSeg=[&](int si){
-        auto& s=mesh.segments[si];
-        auto& sa=mesh.vertices[s.v0]; auto& sb=mesh.vertices[s.v1];
-        double mx=(sa.x+sb.x)*0.5, my=(sa.y+sb.y)*0.5;
-        double r2=(sb.x-sa.x)*(sb.x-sa.x)+(sb.y-sa.y)*(sb.y-sa.y);
-        double r=std::sqrt(r2)*0.5;
-        int cx0=std::max(0,(int)((mx-r-gxmin)/gcell));
-        int cy0=std::max(0,(int)((my-r-gymin)/gcell));
-        int cx1=std::min(gNX-1,(int)((mx+r-gxmin)/gcell));
-        int cy1=std::min(gNY-1,(int)((my+r-gymin)/gcell));
-        for(int cx=cx0;cx<=cx1;cx++)
-            for(int cy=cy0;cy<=cy1;cy++){
-                auto& v=segGrid[cx*gNY+cy];
-                v.erase(std::remove(v.begin(),v.end(),si),v.end());
-            }
+        if(si>=(int)segLev.size()) return;
+        int sft=segLev[si];
+        if(sft<0) return;
+        SegLevel& L=levels[sft];
+        int nx_=segNext[si], pv=segPrev[si];
+        if(pv>=0) segNext[pv]=nx_;
+        else headRef(L,(long long)(segCell[si]>>32),(long long)(segCell[si]&0xFFFFFFFFULL))=nx_;
+        if(nx_>=0) segPrev[nx_]=pv;
+        segNext[si]=segPrev[si]=-1; segLev[si]=-1;
+        if(--L.count==0) rebuildLevels();
     };
 
     for(int si=0;si<(int)mesh.segments.size();si++) gridAddSeg(si);
+
+    // A triangle recently seen at each vertex, kept only as a starting HINT for
+    // point location. The partner of a periodic segment is split far from the
+    // triangle being fixed; located with no hint, the search started at triangle
+    // 0 and usually fell through to a scan of every triangle (65% of refinement
+    // time on a periodic model with 630 such splits). A stale entry is harmless:
+    // it is still a live triangle near the vertex, and the walk does the rest.
+    std::vector<int> vertTri(mesh.vertices.size(), -1);
+    for(int ti=0;ti<(int)mesh.triangles.size();ti++){
+        const auto& tr=mesh.triangles[ti]; if(tr.v[0]<0) continue;
+        for(int j=0;j<3;j++) vertTri[tr.v[j]]=ti;
+    }
+    auto noteTris=[&](const std::vector<int>& tl){
+        if(vertTri.size()<mesh.vertices.size()) vertTri.resize(mesh.vertices.size(), -1);
+        for(int ti:tl){
+            if(ti<0||ti>=(int)mesh.triangles.size()) continue;
+            const auto& tr=mesh.triangles[ti]; if(tr.v[0]<0) continue;
+            for(int j=0;j<3;j++) vertTri[tr.v[j]]=ti;
+        }
+    };
+    auto hintNear=[&](int si)->int{
+        for(int v : {mesh.segments[si].v0, mesh.segments[si].v1}){
+            if(v<0||v>=(int)vertTri.size()) continue;
+            int ti=vertTri[v];
+            if(ti>=0 && ti<(int)mesh.triangles.size() && mesh.triangles[ti].v[0]>=0) return ti;
+        }
+        return -1;
+    };
 
     // Precomputed diametral-circle (center, squared radius) per segment, so the
     // encroachment query reads one contiguous 24-byte record instead of loading
@@ -2166,6 +2311,29 @@ void refineQuality(Mesh& mesh, const Options& opts, int nInputVerts){
     std::unordered_map<std::pair<int,int>,int,PairHash> edgeToSeg;
     for(int si=0;si<(int)mesh.segments.size();si++)
         edgeToSeg[edgeKey(mesh.segments[si].v0,mesh.segments[si].v1)]=si;
+
+    // Which side(s) of each segment carry mesh: bit 0 = left of v0->v1, bit 1 =
+    // right. A boundary segment has triangles on one side only. A candidate
+    // point on the unmeshed side cannot encroach it: it is not visible from the
+    // segment and belongs to a different part of the mesh (Triangle tests only
+    // the apexes of the triangles adjacent to a subsegment, which is the same
+    // rule). Without this, two boundaries that close in on each other across a
+    // gap (a Kelvin exterior circle touching the main boundary) encroached each
+    // other through the gap and, with periodic partners split in lockstep,
+    // halved each other down to the floating-point floor. Sub-segments keep
+    // their parent's orientation, so they inherit its mask on a split. Mask 0
+    // (no adjacent triangle found) is treated as "both sides", as before.
+    std::vector<unsigned char> segSide(mesh.segments.size(), 0);
+    for(const auto& tr : mesh.triangles){
+        if(tr.v[0]<0) continue;
+        for(int j=0;j<3;j++){
+            int a=tr.v[j], b=tr.v[(j+1)%3];
+            auto it=edgeToSeg.find(edgeKey(a,b));
+            if(it==edgeToSeg.end()) continue;
+            // The triangle is CCW, so it lies to the left of a->b.
+            segSide[it->second] |= (mesh.segments[it->second].v0==a) ? 1 : 2;
+        }
+    }
 
     // Vertex -> constrained-subsegment neighbor vertices, maintained across
     // splits. Used by the corner-aligned split rule (splitFraction) below.
@@ -2285,12 +2453,36 @@ void refineQuality(Mesh& mesh, const Options& opts, int nInputVerts){
 
         int midIdx=insertPointLawson(mesh,mid,hintTri,constrainedEdges,outAffected);
         if(midIdx<0){
+            // The point was located from the hint (or, with no hint, from
+            // triangle 0). That walk cannot cross between mesh components that
+            // touch only at a node, and its tolerance can then settle on a tiny
+            // triangle of the WRONG component next to that node, where the
+            // insertion is (rightly) rejected. The split point lies on this
+            // segment, so a triangle that has the segment as an edge is always
+            // a correct starting point: retry once from there. This is what a
+            // PBC partner split needs when the two sides of the pair meet at a
+            // node (a Kelvin exterior circle touching the main boundary): the
+            // partner is split with no hint, right after a split next door.
+            int edgeTri=-1;
+            for(int ti=0;ti<(int)mesh.triangles.size() && edgeTri<0;ti++){
+                const auto& tr=mesh.triangles[ti];
+                if(tr.v[0]<0) continue;
+                for(int j=0;j<3;j++){
+                    int a=tr.v[j], b=tr.v[(j+1)%3];
+                    if((a==seg.v0&&b==seg.v1)||(a==seg.v1&&b==seg.v0)){ edgeTri=ti; break; }
+                }
+            }
+            if(edgeTri>=0 && edgeTri!=hintTri)
+                midIdx=insertPointLawson(mesh,mid,edgeTri,constrainedEdges,outAffected);
+        }
+        if(midIdx<0){
             constrainedEdges.insert(ek);
             edgeToSeg[ek]=si;
             gridAddSeg(si);
             return -1;
         }
         steinerCount++;
+        noteTris(outAffected);
         // Propagate shell membership: if either endpoint belongs to an
         // acute-angle shell, the midpoint inherits that membership.
         shellApex.resize(mesh.vertices.size(), -1);
@@ -2312,6 +2504,8 @@ void refineQuality(Mesh& mesh, const Options& opts, int nInputVerts){
         mesh.segments[si]=s1;
         int newSi=(int)mesh.segments.size();
         mesh.segments.push_back(s2);
+        if((int)segSide.size()<=newSi) segSide.resize(newSi+1, 0);
+        segSide[newSi]=segSide[si];   // same line, same orientation, same sides
         constrainedEdges.insert(edgeKey(s1.v0,s1.v1));
         constrainedEdges.insert(edgeKey(s2.v0,s2.v1));
         edgeToSeg[edgeKey(s1.v0,s1.v1)]=si;
@@ -2347,7 +2541,7 @@ void refineQuality(Mesh& mesh, const Options& opts, int nInputVerts){
             std::vector<int> partnerAffected;
             // Partner runs the opposite way (CDT orientation, see Segment), so
             // the same point along the boundary is at 1-t from its v0.
-            int partnerMid=splitSegmentCore(partnerSi, partnerAffected, -1, 1.0-tUsed);
+            int partnerMid=splitSegmentCore(partnerSi, partnerAffected, hintNear(partnerSi), 1.0-tUsed);
             if(partnerMid>=0){
                 int pNewSi=(int)mesh.segments.size()-1; // p2 of the partner split
                 // si: v0->mid, newSi: mid->v1; partnerSi: pv0->pmid, pNewSi: pmid->pv1.
@@ -2371,20 +2565,46 @@ void refineQuality(Mesh& mesh, const Options& opts, int nInputVerts){
     };
 
     // Check if point (px,py) encroaches any segment; return segment index or -1
+    // Returns the LOWEST-NUMBERED segment the point encroaches, or -1. Taking a
+    // canonical choice (not "whichever the index happens to meet first") makes
+    // the mesh independent of how the segments are indexed: the index can be
+    // retuned or replaced without moving a single mesh.
     auto findEncroached=[&](double px, double py) -> int {
-        int gcx=std::max(0,std::min(gNX-1,(int)((px-gxmin)/gcell)));
-        int gcy=std::max(0,std::min(gNY-1,(int)((py-gymin)/gcell)));
-        // Check nearby grid cells
-        for(int dx=-1;dx<=1;dx++) for(int dy=-1;dy<=1;dy++){
-            int cx=gcx+dx, cy=gcy+dy;
-            if(cx<0||cx>=gNX||cy<0||cy>=gNY) continue;
-            for(int si:segGrid[cx*gNY+cy]){
-                auto& b=segBounds[si]; // no_split folded in as r2=-1 sentinel
-                double dd2=(px-b.cx)*(px-b.cx)+(py-b.cy)*(py-b.cy);
-                if(dd2<b.r2) return si;
+        int best=-1;
+        const long long X=quant(px,ibx0), Y=quant(py,iby0);   // the only float work per query
+        for(int sft : activeLevels){
+            const SegLevel& L=levels[sft];
+            long long x0=(X>L.quarter ? X-L.quarter : 0)>>sft, x1=(X+L.quarter)>>sft;
+            long long y0=(Y>L.quarter ? Y-L.quarter : 0)>>sft, y1=(Y+L.quarter)>>sft;
+            if(x1>=L.nx) x1=L.nx-1;
+            if(y1>=L.ny) y1=L.ny-1;
+            for(long long ix=x0;ix<=x1;ix++) for(long long iy=y0;iy<=y1;iy++){
+                int si;
+                if(L.dense) si=L.head[(size_t)(ix*L.ny+iy)];
+                else {
+                    auto it=L.hhead.find(((unsigned long long)ix<<32)|(unsigned long long)iy);
+                    si=(it==L.hhead.end())?-1:it->second;
+                }
+                for(;si>=0;si=segNext[si]){
+                    if(best>=0 && si>best) continue;
+                    auto& b=segBounds[si]; // no_split folded in as r2=-1 sentinel
+                    double dd2=(px-b.cx)*(px-b.cx)+(py-b.cy)*(py-b.cy);
+                    if(dd2<b.r2){
+                        unsigned char side=segSide[si];
+                        if(side==1 || side==2){
+                            const auto& sg=mesh.segments[si];
+                            double o=orient2d_xy(mesh.vertices[sg.v0].x,mesh.vertices[sg.v0].y,
+                                                 mesh.vertices[sg.v1].x,mesh.vertices[sg.v1].y,
+                                                 px,py);
+                            // On the unmeshed side: not an encroachment.
+                            if((side==1 && o<0.0) || (side==2 && o>0.0)) continue;
+                        }
+                        best=si;
+                    }
+                }
             }
         }
-        return -1;
+        return best;
     };
 
     // Visibility walk from a triangle toward a candidate insertion point.
@@ -2572,8 +2792,8 @@ void refineQuality(Mesh& mesh, const Options& opts, int nInputVerts){
                 }
             }
             // (A tiny-triangle acceptance used to live here: all edges below
-            // bbDiag*CLOSE_ENOUGH => accept at TINY_TRI_ANGLE instead of the
-            // full threshold, on the theory that near-coincident input
+            // bbDiag*CLOSE_ENOUGH => accept at a reduced 15-degree angle instead
+            // of the full threshold, on the theory that near-coincident input
             // vertices make the full angle unachievable. Like the ordering
             // switch above, it was guarding the absolute-EPS circumcenter
             // bug; with that fixed, refinement resolves gaps all the way
@@ -2687,6 +2907,7 @@ void refineQuality(Mesh& mesh, const Options& opts, int nInputVerts){
         affected.clear();
         int newPt=insertPointLawson(mesh,np,badIdx,constrainedEdges,affected,&flipBuf,guardDist2);
         if(newPt<0){ dbgFail++; continue; }
+        noteTris(affected);
 
         steinerCount++;
         dbgInsert++;
@@ -3404,6 +3625,36 @@ static int parseNums(const std::string& line, double* out, int maxN){
     return n;
 }
 
+// Why an air-gap (AGE) definition cannot be written as a sliding band, or an
+// empty string if it can. The ring builder (writePbcFile here, and femm-qt's own
+// copy fed through the library API) lays n nodes per sector into n1 = 360/span
+// rotated copies of a full ring of n0 = 360/(span/n) slots, so it needs equal
+// inner and outer counts and n1*n == n0: the span must tile a full circle.
+// Anything else used to overrun the ring buffers (heap corruption at exit).
+static std::string ageRingProblem(const AGEDef& age){
+    std::ostringstream m;
+    size_t ni=age.innerNodes.size(), no=age.outerNodes.size();
+    if(ni<1 || ni!=no || age.n!=(int)ni){
+        m<<"its inner and outer arcs carry different numbers of nodes ("
+         <<ni<<" vs "<<no<<")";
+        return m.str();
+    }
+    if(!(age.totalArcLength>0)){
+        m<<"it spans no angle";
+        return m.str();
+    }
+    int n=age.n;
+    double dtta=age.totalArcLength/n;
+    long n0=std::lround(360.0/dtta);
+    long n1=std::lround(360.0/age.totalArcLength);
+    if(n1<1 || n1*(long)n!=n0){
+        m<<"it spans "<<age.totalArcLength<<" degrees, which does not tile a full "
+           "circle (360 / span must be a whole number of copies)";
+        return m.str();
+    }
+    return std::string();
+}
+
 bool readFemFile(const std::string& filename,
                  std::vector<Point>& pts,
                  std::vector<Segment>& segs,
@@ -3869,6 +4120,34 @@ bool readFemFile(const std::string& filename,
             arcs[ai].maxSideLength=myMaxSideLength;
     }
 
+    // ----- One chord count per periodic pair of arcs -----
+    // The two arcs of a periodic (or anti-periodic) pair must divide into the
+    // same number of chords to be paired node for node. FEMM takes the count
+    // from the FIRST arc of the pair and uses it for both (bd_writepoly.cpp,
+    // periodic arc branch); the second arc's own angle and maximum segment are
+    // not consulted. Counting each arc on its own instead let rounding split a
+    // pair: two one-degree arcs at 0.5 degree, stored as 1.0000000000000004 and
+    // 0.99999999999999867, gave ceil() = 3 and 2 and the pair was refused.
+    std::vector<int> arcChordOverride(arcs.size(), 0);
+    {
+        std::map<int,std::vector<int>> perArcs; // bdryIdx -> arc indices, file order
+        for(int i=0;i<(int)arcs.size();i++){
+            int bmark=arcs[i].marker;
+            if(bmark>=0) continue;
+            int bdryIdx=(-bmark)-2;
+            if(bdryIdx<0||bdryIdx>=(int)bdryProps.size()) continue;
+            int fmt=bdryProps[bdryIdx].format;
+            if(fmt==FMT_PERIODIC||fmt==FMT_ANTIPERIODIC) perArcs[bdryIdx].push_back(i);
+        }
+        for(auto& [bdryIdx, idx]:perArcs){
+            if(idx.size()!=2) continue;   // wrong count: refused further down
+            const auto& first=arcs[idx[0]];
+            int k=(int)std::ceil(first.arcLength/first.maxSideLength);
+            if(k<1) k=1;
+            arcChordOverride[idx[1]]=k;
+        }
+    }
+
     // ----- Process arc segments: discretize into chord segments -----
     std::vector<std::pair<int,int>> femArcRange(arcs.size());
     for(int ai=0;ai<(int)arcs.size();ai++){
@@ -3889,6 +4168,7 @@ bool readFemFile(const std::string& filename,
         double cy=ay + (d/2.0)*ty + h*(tx);
 
         int k=(int)std::ceil(arc.arcLength/arc.maxSideLength);
+        if(arcChordOverride[ai]>0) k=arcChordOverride[ai]; // second arc of a periodic pair
         if(k<1) k=1;
 
         if(k==1){
@@ -3999,9 +4279,53 @@ bool readFemFile(const std::string& filename,
         angleSort(age.outerNodes);
 
         age.n=(int)age.innerNodes.size();
-        if((int)age.outerNodes.size()!=age.n){
-            std::cerr<<"Warning: AGE '"<<age.name<<"' inner/outer node count mismatch ("
-                     <<age.innerNodes.size()<<" vs "<<age.outerNodes.size()<<")\n";
+
+        // An air-gap boundary must be ONE band: concentric inner and outer arcs
+        // around a single centre, covering the same angle. A property shared by
+        // the gaps of several copies of a machine (or any other arc set) used to
+        // be accepted with a warning and overran the ring buffers at output.
+        {
+            const char* why=nullptr;
+            std::ostringstream detail;
+            double tol=1e-6*std::max(info.ro, 1e-300);
+            double innerSpan=0, outerSpan=0;
+            for(int ai:info.arcIndices){
+                double ax=pts[arcs[ai].n0].x, ay=pts[arcs[ai].n0].y;
+                double bx=pts[arcs[ai].n1].x, by=pts[arcs[ai].n1].y;
+                double d=std::sqrt((bx-ax)*(bx-ax)+(by-ay)*(by-ay));
+                if(d<1e-30) continue;
+                double tta=arcs[ai].arcLength*M_PI/180.0;
+                double R=d/(2.0*std::sin(tta/2.0));
+                double tx=(bx-ax)/d, ty=(by-ay)/d;
+                double h=std::sqrt(std::max(0.0, R*R-d*d/4.0));
+                double acx=ax+(d/2.0)*tx+h*(-ty), acy=ay+(d/2.0)*ty+h*tx;
+                if(std::hypot(acx-info.cx, acy-info.cy)>tol){
+                    why="is assigned to arcs that are not concentric";
+                    detail<<" (centres ("<<acx<<", "<<acy<<") and ("
+                          <<info.cx<<", "<<info.cy<<"))";
+                    break;
+                }
+                if(std::fabs(R-info.ri)>tol && std::fabs(R-info.ro)>tol){
+                    why="is assigned to arcs at more than two radii";
+                    detail<<" ("<<info.ri<<", "<<R<<", "<<info.ro<<")";
+                    break;
+                }
+                (R>midR ? outerSpan : innerSpan) += arcs[ai].arcLength;
+            }
+            if(!why && std::fabs(innerSpan-outerSpan)>1e-6*std::max(innerSpan,outerSpan)){
+                why="has inner and outer arcs covering different angles";
+                detail<<" ("<<innerSpan<<" vs "<<outerSpan<<" degrees)";
+            }
+            std::string ring;
+            if(!why){ ring=ageRingProblem(age); if(!ring.empty()) why="cannot form a sliding band:"; }
+            if(why){
+                std::cerr<<"Error: air-gap boundary '"<<age.name<<"' "<<why
+                         <<(ring.empty() ? "" : " ")<<ring<<detail.str()<<".\n"
+                           "An air-gap boundary must be one band: concentric inner and outer\n"
+                           "arcs around a single centre, spanning 360/k degrees. Give each\n"
+                           "air gap its own boundary property.\n";
+                return false;
+            }
         }
         ageDefs.push_back(std::move(age));
     }
@@ -4031,12 +4355,25 @@ bool readFemFile(const std::string& filename,
             if(fmt==FMT_PERIODIC||fmt==FMT_ANTIPERIODIC) pbcFemArcs[bdryIdx].push_back(i);
         }
 
+        // A periodic property pairs exactly two entities, one per side. Any
+        // other count cannot be paired; it used to be a console warning, after
+        // which the boundary was meshed as a free (natural) boundary and the
+        // model solved to a wrong answer with nothing shown to GUI or headless
+        // users. Refuse it, like every other unpairable periodic boundary.
+        auto pbcCountError=[&](int bdryIdx, size_t count, const char* what){
+            bool anti=(bdryProps[bdryIdx].format==FMT_ANTIPERIODIC);
+            std::cerr<<"Error: "<<(anti?"anti-periodic":"periodic")<<" boundary '"
+                     <<bdryProps[bdryIdx].name<<"' is assigned to "<<count<<" "<<what
+                     <<(count==1?"":"s")<<"; it must be on exactly two, one per side.\n"
+                       "A periodic boundary property pairs two entities. Give each pair\n"
+                       "of sides its own boundary property.\n";
+        };
+
         // Pair straight segments
         for(auto& [bdryIdx, indices]:pbcFemSegs){
             if(indices.size()!=2){
-                std::cerr<<"Warning: PBC boundary '"<<bdryProps[bdryIdx].name
-                         <<"' has "<<indices.size()<<" segments (expected 2)\n";
-                continue;
+                pbcCountError(bdryIdx, indices.size(), "segment");
+                return false;
             }
             int type=(bdryProps[bdryIdx].format==FMT_PERIODIC)?0:1; // 0=periodic, 1=anti-periodic
             int fi0=indices[0], fi1=indices[1];
@@ -4054,18 +4391,23 @@ bool readFemFile(const std::string& filename,
         // Pair arc-derived chord segments
         for(auto& [bdryIdx, indices]:pbcFemArcs){
             if(indices.size()!=2){
-                std::cerr<<"Warning: PBC boundary '"<<bdryProps[bdryIdx].name
-                         <<"' has "<<indices.size()<<" arcs (expected 2)\n";
-                continue;
+                pbcCountError(bdryIdx, indices.size(), "arc");
+                return false;
             }
             int type=(bdryProps[bdryIdx].format==FMT_PERIODIC)?0:1;
             int ai0=indices[0], ai1=indices[1];
             auto [s0,n0]=femArcRange[ai0];
             auto [s1,n1]=femArcRange[ai1];
             if(n0!=n1){
-                std::cerr<<"Warning: PBC arcs '"<<bdryProps[bdryIdx].name
-                         <<"' have different chord counts ("<<n0<<" vs "<<n1<<")\n";
-                continue;
+                // The two arcs discretize to different numbers of chords
+                // (different angles or max-segment settings), so their nodes
+                // cannot be paired one to one.
+                std::cerr<<"Error: the two arcs of periodic boundary '"
+                         <<bdryProps[bdryIdx].name<<"' are divided into different "
+                           "numbers of segments ("<<n0<<" vs "<<n1<<"), so they cannot "
+                           "be paired.\nGive both arcs the same angle and the same "
+                           "maximum segment size.\n";
+                return false;
             }
             // Tag all arc chord segments with pbc_type and DECLARED side —
             // orientation and node pairing are handled by buildPbcTwinFromCDT.
@@ -4276,20 +4618,29 @@ void writePbcFile(const std::string& fn, const Mesh& mesh, const Options& opts){
     if(!openWithRetry(f, fn, std::ios::out, false))
         std::cerr<<"Cannot open output file "<<fn<<"\n";
     f<<std::setprecision(17);
+    // Node references (and row indices) use the same numbering as the .node,
+    // .ele and .edge files written alongside (-z selects 0-based). They were
+    // always 0-based here, so without -z every pair pointed one node low in
+    // the .node file it belongs to. The FEMM path forces -z: unchanged there.
+    const int off = opts.zero_indexed ? 0 : 1;
     f<<mesh.pbc_pairs.size()<<"\n";
     for(int i=0;i<(int)mesh.pbc_pairs.size();i++){
         auto& p=mesh.pbc_pairs[i];
-        f<<i<<" "<<p.node_a<<" "<<p.node_b<<" "<<p.type<<"\n";
+        f<<(i+off)<<" "<<(p.node_a+off)<<" "<<(p.node_b+off)<<" "<<p.type<<"\n";
     }
 
     // Write AGE definitions
     // Replicates FEMM's writepoly.cpp FunnyOnWritePoly() AGE output format.
     // Builds full-circle rings by rotating sector nodes through periodicity copies,
     // using conjugate rotation to compute angular positions in element units.
-    f<<mesh.age_defs.size()<<"\n";
+    size_t nAgeOut=0;
+    for(auto& age:mesh.age_defs) if(age.n>=1 && ageRingProblem(age).empty()) nAgeOut++;
+    f<<nAgeOut<<"\n";
     for(auto& age:mesh.age_defs){
         int n=age.n; // nodes per ring in one sector
-        if(n<1) continue;
+        // Validated upstream; this only guarantees the ring buffers below are
+        // never indexed out of range, whatever reaches the writer.
+        if(n<1 || !ageRingProblem(age).empty()) continue;
         double dtta=age.totalArcLength/n; // angular spacing per element (degrees)
         int n0=(int)std::round(360.0/dtta); // total elements in full 360° ring
         int n1=(int)std::round(360.0/age.totalArcLength); // number of periodicity copies
@@ -4371,10 +4722,10 @@ void writePbcFile(const std::string& fn, const Mesh& mesh, const Options& opts){
             int p1=i; if(p1>=n0) p1=0;
             int p0=p1-1; if(p0<0) p0=n0+p0;
 
-            f<<innerRing[p0].node<<" "<<innerRing[p0].sign<<" "
-             <<innerRing[p1].node<<" "<<innerRing[p1].sign<<" "
-             <<outerRing[p0].node<<" "<<outerRing[p0].sign<<" "
-             <<outerRing[p1].node<<" "<<outerRing[p1].sign<<"\n";
+            f<<(innerRing[p0].node+off)<<" "<<innerRing[p0].sign<<" "
+             <<(innerRing[p1].node+off)<<" "<<innerRing[p1].sign<<" "
+             <<(outerRing[p0].node+off)<<" "<<outerRing[p0].sign<<" "
+             <<(outerRing[p1].node+off)<<" "<<outerRing[p1].sign<<"\n";
         }
     }
 }
@@ -4875,6 +5226,18 @@ static int runMeshPipeline(Mesh& mesh, const Options& opts)
     if(opts.pslg)
         cleanPSLG(mesh, opts.clean_pslg ? opts.clean_tol : -2.0, opts.quiet);
 
+    // The reader verified every air-gap band, but merging near-duplicate nodes
+    // can fold two ring nodes into one and unbalance the rings. Refuse rather
+    // than hand the ring builder lists it would overrun.
+    for(auto& age:mesh.age_defs){
+        std::string why=ageRingProblem(age);
+        if(!why.empty()){
+            std::cerr<<"Error: air-gap boundary '"<<age.name<<"' cannot form a sliding "
+                       "band after merging near-duplicate nodes: "<<why<<".\n";
+            return TANGLE_ERR_MESH;
+        }
+    }
+
     // 1. Delaunay triangulation
     buildDelaunay(mesh);
     if(!opts.quiet) std::cerr<<"Initial Delaunay: "<<mesh.triangles.size()<<" triangles\n";
@@ -5074,8 +5437,50 @@ static int runMeshPipeline(Mesh& mesh, const Options& opts)
         mesh.vertices=newPts;
         for(auto& t:mesh.triangles){t.v[0]=vremap[t.v[0]];t.v[1]=vremap[t.v[1]];t.v[2]=vremap[t.v[2]];}
         for(auto& e:mesh.edges){e.first=vremap[e.first];e.second=vremap[e.second];}
-        for(auto& s:mesh.segments){s.v0=vremap[s.v0];s.v1=vremap[s.v1];}
-        for(auto& p:mesh.pbc_pairs){p.node_a=vremap[p.node_a];p.node_b=vremap[p.node_b];}
+        // A segment or periodic pair that lost an endpoint (a line inside a hole
+        // or outside the domain: its vertex is on no triangle) is DROPPED, not
+        // kept with index -1. It bounds nothing that was meshed, and a -1 left in
+        // the list was read out of range by the RCM pass below and handed to
+        // library consumers as a garbage index.
+        {
+            size_t w=0;
+            std::vector<int> segRemap(mesh.segments.size(),-1);
+            for(size_t i=0;i<mesh.segments.size();i++){
+                auto s=mesh.segments[i];
+                int a=vremap[s.v0], b=vremap[s.v1];
+                if(a<0||b<0) continue;
+                s.v0=a; s.v1=b; segRemap[i]=(int)w; mesh.segments[w++]=s;
+            }
+            mesh.segments.resize(w);
+            // Partner indices follow the compaction (a dropped partner -> none).
+            for(auto& s:mesh.segments)
+                if(s.pbc_partner>=0) s.pbc_partner=segRemap[s.pbc_partner];
+            w=0;
+            for(auto& p:mesh.pbc_pairs){
+                int a=vremap[p.node_a], b=vremap[p.node_b];
+                if(a<0||b<0) continue;
+                p.node_a=a; p.node_b=b; mesh.pbc_pairs[w++]=p;
+            }
+            mesh.pbc_pairs.resize(w);
+        }
+        // The air-gap (AGE) ring lists are vertex indices too and must follow the
+        // renumbering. cleanPSLG and the RCM pass remap them; this step did not,
+        // so one input point on no triangle listed before the ring nodes (a stray
+        // point outside the model, a centre point in an unmeshed shaft) shifted
+        // every sliding-band reference by one: the model meshed, the periodic
+        // pairs were right, and the band coupled the wrong nodes with no error.
+        for(auto& age:mesh.age_defs){
+            for(auto* ring : {&age.innerNodes, &age.outerNodes})
+                for(auto& nd : *ring){
+                    nd=vremap[nd];
+                    if(nd<0){
+                        std::cerr<<"Error: air-gap boundary '"<<age.name<<"' has a node "
+                                   "that is on no element: the band must have mesh on "
+                                   "both sides.\n";
+                        return TANGLE_ERR_MESH;
+                    }
+                }
+        }
     }
 
     // 9. Reverse Cuthill-McKee reordering + element sort by region

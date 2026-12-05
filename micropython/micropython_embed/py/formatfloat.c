@@ -35,6 +35,185 @@
 #include "py/formatfloat.h"
 #include "py/parsenum.h"
 
+#if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
+#include <stdio.h>
+#include <string.h>
+// FEMM patch 10: a finite, non-negative double to text with the C library's
+// correctly rounded conversions, in place of MicroPython's own arithmetic.
+//
+// MicroPython's formatter is exact only where `long double` is wider than
+// `double` (x86). On Apple Silicon it is not, MicroPython falls back to an
+// approximate method, and floats printed by scripts came out wrong: one
+// value in a few hundred did not read back as the same number, and
+// subnormals were garbage. Its exact method also differs from CPython in
+// small ways everywhere (repr not always the shortest that reads back,
+// halfway cases rounded up, "%.17g" cut short at 16 digits). The C library
+// has none of these problems on any platform FEMM is built for, so it is
+// used on all of them and every platform prints what CPython prints.
+//
+//   repr/str (prec == MP_FLOAT_REPR_PREC): the fewest digits, up to 17, that
+//       read back as the same double; positional for exponents -4..15,
+//       else d.ddde+XX. This is CPython's float repr.
+//   %e %f %g with a precision: the C library's rendering, which is what
+//       CPython's % and format() give.
+//
+// The caller's buffer is small (36 characters). MicroPython turned a %f that
+// does not fit into %g; that is kept, and the precision then comes down
+// until the text fits.
+#ifdef __MINGW32__
+// mingw-w64's own (gdtoa) conversions, not the Microsoft runtime's
+#define FEMM_FF_SNPRINTF __mingw_snprintf
+#define FEMM_FF_STRTOD __mingw_strtod
+extern int __mingw_snprintf(char *, size_t, const char *, ...);
+extern double __mingw_strtod(const char *, char **);
+#else
+#define FEMM_FF_SNPRINTF snprintf
+#define FEMM_FF_STRTOD strtod
+#endif
+// FEMM patch 19: repr's digits, and float()'s value, are CPython's own
+// conversions (third_party/dtoa, femm_dtoa.h); %e %f %g with a precision stay
+// the C library's.
+#ifndef FEMM_FF_DTOA
+#define FEMM_FF_DTOA 1
+#endif
+#if FEMM_FF_DTOA
+#include "femm_dtoa.h"
+#endif
+
+static int femm_format_double(double f, char *buf, size_t size, char fmt, int prec) {
+    char lofmt = (char)(fmt | 0x20);
+    char echar = (fmt & 0x20) ? 'e' : 'E';
+    int n;
+
+    if (prec == MP_FLOAT_REPR_PREC) {
+        // the shortest run of digits that reads back as f
+        char dig[20];
+        int nd = 0, x = 0;
+        #if FEMM_FF_DTOA
+        // FEMM patch 19: CPython's own (dtoa.c mode 0, femm_dtoa.h). Patch
+        // 10's search -- each count of digits correctly rounded, kept if the
+        // C library's strtod read it back -- missed a shortest text that is
+        // not the correctly rounded one (2.0**-24, exactly halfway between
+        // two 16-digit texts: 17 digits, where CPython prints 16), and took a
+        // text that MinGW's strtod misreads (2.0**879: 16 digits that read
+        // back elsewhere as the float below).
+        int decpt, sign;
+        char *end;
+        char *d = femm_dtoa_dtoa(f, 0, 0, &decpt, &sign, &end);
+        if (d != NULL) {
+            for (const char *q = d; q < end && nd < 17; q++) {
+                dig[nd++] = *q;
+            }
+            femm_dtoa_free(d);
+            if (nd == 0) {
+                dig[nd++] = '0';        // f is zero: "0", the point after it
+                decpt = 1;
+            }
+            x = decpt - 1;
+        } else
+        #endif
+        {
+            char tmp[40];
+            int p;
+            for (p = 1; p <= 17; p++) {
+                FEMM_FF_SNPRINTF(tmp, sizeof(tmp), "%.*e", p - 1, f);
+                if (p == 17 || FEMM_FF_STRTOD(tmp, NULL) == f) {
+                    break;
+                }
+            }
+            // tmp is d[.ddd]e+XX (the decimal mark is the locale's): take the
+            // digits and the exponent apart
+            const char *q = tmp;
+            for (; *q && *q != 'e' && *q != 'E'; q++) {
+                if (*q >= '0' && *q <= '9' && nd < 18) {
+                    dig[nd++] = *q;
+                }
+            }
+            if (*q) {
+                x = (int)strtol(q + 1, NULL, 10);
+            }
+        }
+        while (nd > 1 && dig[nd - 1] == '0') {
+            nd--;
+        }
+        char *s = buf;
+        if (x >= -4 && x < 16) {
+            if (x >= 0) {
+                for (int i = 0; i <= x; i++) {
+                    *s++ = (i < nd) ? dig[i] : '0';
+                }
+                if (nd > x + 1) {
+                    *s++ = '.';
+                    for (int i = x + 1; i < nd; i++) {
+                        *s++ = dig[i];
+                    }
+                }
+            } else {
+                *s++ = '0';
+                *s++ = '.';
+                for (int i = -1; i > x; i--) {
+                    *s++ = '0';
+                }
+                for (int i = 0; i < nd; i++) {
+                    *s++ = dig[i];
+                }
+            }
+        } else {
+            *s++ = dig[0];
+            if (nd > 1) {
+                *s++ = '.';
+                for (int i = 1; i < nd; i++) {
+                    *s++ = dig[i];
+                }
+            }
+            *s++ = echar;
+            *s++ = (x < 0) ? '-' : '+';
+            int ax = (x < 0) ? -x : x;
+            if (ax >= 100) {
+                *s++ = (char)('0' + ax / 100);
+            }
+            *s++ = (char)('0' + (ax / 10) % 10);
+            *s++ = (char)('0' + ax % 10);
+        }
+        *s = '\0';
+        return (int)(s - buf);
+    }
+
+    if (prec < 0) {
+        prec = 6;
+    }
+    char spec[5] = {'%', '.', '*', fmt, '\0'};
+    n = FEMM_FF_SNPRINTF(buf, size, spec, prec, f);
+    if (n < 0 || (size_t)n >= size) {
+        // does not fit: %f becomes %g with one more digit, as MicroPython
+        // did, and then the precision comes down until it fits
+        if (lofmt == 'f') {
+            spec[3] = (char)(fmt + ('g' - 'f'));
+            prec++;
+        }
+        for (;;) {
+            n = FEMM_FF_SNPRINTF(buf, size, spec, prec, f);
+            if ((n >= 0 && (size_t)n < size) || prec == 0) {
+                break;
+            }
+            prec--;
+        }
+        if (n < 0 || (size_t)n >= size) {
+            buf[0] = '\0';
+            return 0;
+        }
+    }
+    // the decimal mark is a point whatever the locale says
+    for (char *s = buf; *s; s++) {
+        char c = *s;
+        if (!((c >= '0' && c <= '9') || c == '+' || c == '-' || c == 'e' || c == 'E')) {
+            *s = '.';
+        }
+    }
+    return n;
+}
+#endif
+
 /***********************************************************************
 
   Routine for converting a arbitrary floating
@@ -306,6 +485,15 @@ int mp_format_float(mp_float_t f_entry, char *buf_entry, size_t buf_size, char f
         }
     }
 
+    #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
+    // FEMM patch 10: the digits come from the C library (femm_format_double,
+    // above). Everything below this is MicroPython's own method, no longer
+    // reached for a double.
+    if (1) {
+        return femm_format_double((double)f, buf, buf_size, fmt, prec) + (int)(buf - buf_entry);
+    }
+    #endif
+
     // Decode format character
     int fmt_flags = (unsigned char)uc;  // setup FMT_E_CASE, clear all other bits
     char lofmt = (char)(fmt | 0x20);  // fmt in lowercase
@@ -565,5 +753,141 @@ try_again:
 
     return buf + reprlen - buf_entry;
 }
+
+
+#if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
+#include "femm_dtoa.h"
+#include "py/misc.h"
+// FEMM patch 22: %e, %f, %g (and E, F, G, and the format spec's '%') with a
+// precision as CPython's, through dtoa: CPython's format_float_short
+// (Python/pystrtod.c, PyOS_double_to_string), ported. MicroPython formatted
+// into a 36-character buffer, so a long %f switched to an exponent ('%.0f' %
+// 1e50 was '1e+50', CPython's 100000000000000007629769841091887003294964970946560)
+// and a long precision was cut ('%.50f' % 0 was '0'); the C library's digits
+// past the 17th were its own; and the '#' (alternate) form was not honoured.
+// code: e, E, f, F, g or G; prec >= 0; plus: a '+' on a non-negative value;
+// alt: '#'; add_dot_0: CPython's Py_DTSF_ADD_DOT_0, for 'g' (a float formatted
+// with no presentation type: 1.0 stays 1.0). The text is appended to out.
+void femm_format_float_cpython(vstr_t *out, double d, char code, int prec, bool plus, bool alt, bool add_dot_0) {
+    bool upper = code == 'E' || code == 'F' || code == 'G';
+    char fc = (char)(code | 0x20);
+    int mode;
+    if (fc == 'r') {
+        mode = 0;       // repr's shortest digits (a format spec with no type)
+        prec = 0;
+    } else if (fc == 'e') {
+        mode = 2;
+        prec++;
+    } else if (fc == 'f') {
+        mode = 3;
+    } else {
+        mode = 2;
+        if (prec == 0) {
+            prec = 1;
+        }
+    }
+    int decpt_i, sign;
+    char *digits_end;
+    char *digits = femm_dtoa_dtoa(d, mode, prec, &decpt_i, &sign, &digits_end);
+    if (digits == NULL) {
+        m_malloc_fail(0);
+    }
+    long decpt = decpt_i;
+    long digits_len = (long)(digits_end - digits);
+    if (digits_len && !(digits[0] >= '0' && digits[0] <= '9')) {
+        // infinities and nans; the sign of a nan is ignored
+        if (digits[0] == 'n' || digits[0] == 'N') {
+            sign = 0;
+        }
+        if (sign == 1) {
+            vstr_add_byte(out, '-');
+        } else if (plus) {
+            vstr_add_byte(out, '+');
+        }
+        const char *w = (digits[0] == 'i' || digits[0] == 'I') ? (upper ? "INF" : "inf") : (upper ? "NAN" : "nan");
+        vstr_add_str(out, w);
+        femm_dtoa_free(digits);
+        return;
+    }
+    long vdigits_end = digits_len, exp = 0;
+    bool use_exp = false;
+    if (fc == 'r') {
+        if (decpt <= -4 || decpt > 16) {
+            use_exp = true;
+        }
+    } else if (fc == 'e') {
+        use_exp = true;
+        vdigits_end = prec;
+    } else if (fc == 'f') {
+        vdigits_end = decpt + prec;
+    } else {
+        if (decpt <= -4 || decpt > (add_dot_0 ? prec - 1 : prec)) {
+            use_exp = true;
+        }
+        if (alt) {
+            vdigits_end = prec;
+        }
+    }
+    if (use_exp) {
+        exp = decpt - 1;
+        decpt = 1;
+    }
+    long vdigits_start = decpt <= 0 ? decpt - 1 : 0;
+    if (!use_exp && add_dot_0) {
+        vdigits_end = vdigits_end > decpt ? vdigits_end : decpt + 1;
+    } else {
+        vdigits_end = vdigits_end > decpt ? vdigits_end : decpt;
+    }
+    if (sign == 1) {
+        vstr_add_byte(out, '-');
+    } else if (plus) {
+        vstr_add_byte(out, '+');
+    }
+    size_t start = out->len;
+    if (decpt <= 0) {
+        for (long k = 0; k < decpt - vdigits_start; k++) {
+            vstr_add_byte(out, '0');
+        }
+        vstr_add_byte(out, '.');
+        for (long k = 0; k < -decpt; k++) {
+            vstr_add_byte(out, '0');
+        }
+    } else {
+        for (long k = 0; k < -vdigits_start; k++) {
+            vstr_add_byte(out, '0');
+        }
+    }
+    if (0 < decpt && decpt <= digits_len) {
+        vstr_add_strn(out, digits, (size_t)decpt);
+        vstr_add_byte(out, '.');
+        vstr_add_strn(out, digits + decpt, (size_t)(digits_len - decpt));
+    } else {
+        vstr_add_strn(out, digits, (size_t)digits_len);
+    }
+    if (digits_len < decpt) {
+        for (long k = 0; k < decpt - digits_len; k++) {
+            vstr_add_byte(out, '0');
+        }
+        vstr_add_byte(out, '.');
+        for (long k = 0; k < vdigits_end - decpt; k++) {
+            vstr_add_byte(out, '0');
+        }
+    } else {
+        for (long k = 0; k < vdigits_end - digits_len; k++) {
+            vstr_add_byte(out, '0');
+        }
+    }
+    // a trailing decimal point goes, unless in the alternate form
+    if (out->len > start && out->buf[out->len - 1] == '.' && !alt) {
+        out->len--;
+    }
+    if (use_exp) {
+        char e[16];
+        snprintf(e, sizeof(e), "%c%c%02ld", upper ? 'E' : 'e', exp < 0 ? '-' : '+', exp < 0 ? -exp : exp);
+        vstr_add_str(out, e);
+    }
+    femm_dtoa_free(digits);
+}
+#endif
 
 #endif // MICROPY_FLOAT_IMPL != MICROPY_FLOAT_IMPL_NONE

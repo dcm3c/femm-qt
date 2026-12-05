@@ -749,9 +749,10 @@ int main(int argc, char *argv[])
     // Layer 1: Python engine
     init_py();
     set_gui_mode(true);
-    // libfemm holds no Qt, so the stored bridge preferences are pushed in from
-    // here rather than read there. Before any script runs.
-    ScriptPrefsDialog::applySaved();
+    // The Python bridge settings from the shared preferences file
+    // (femm_prefs.h); femm_headless applies the same ones. Before any script
+    // runs.
+    ScriptPrefsPage::applySaved();
 
     // Layer 2: IPC server (runs inside Qt event loop via QTimer)
     TcpServer server;

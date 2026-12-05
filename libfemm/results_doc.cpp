@@ -9,6 +9,8 @@
 #include "utf8_io.h"
 #include "fastio.h"
 #include "band_interp.h"
+#include "femm_prefs.h"
+#include "contour_quadrature.h"
 #include "fknDlg.h"   // CFknDlg (needed for MakeMask PCG solver progress)
 #include "spars.h"     // CBigLinProb (sparse matrix for MakeMask Laplace solve)
 #include <cstdio>
@@ -1499,6 +1501,10 @@ void ResultsDoc::PostProcessing()
 
 bool ResultsDoc::OpenDocument(const std::string &pathname)
 {
+    // the user's postprocessor settings, the same in the GUI and headless
+    femmprefs::applyToSolution(*this, 0);
+    ShiftH = femmprefs::getBool(femmprefs::postSection(0), "ShiftH", femmprefs::kShiftH);
+
     FILE *fp = femm_fopen(pathname, "rt");
     if (!fp) return false;
 
@@ -1543,7 +1549,7 @@ bool ResultsDoc::OpenDocument(const std::string &pathname)
             }
             if (_strnicmp(q, "[lengthunits]", 13) == 0) {
                 v = StripKey(s); sscanf(v, "%s", q);
-                if (_strnicmp(q, "inches", 6) == 0) LengthUnits = 0;
+                if (_strnicmp(q, "inches", 2) == 0) LengthUnits = 0;
                 else if (_strnicmp(q, "millimeters", 11) == 0) LengthUnits = 1;
                 else if (_strnicmp(q, "centimeters", 1) == 0) LengthUnits = 2;
                 else if (_strnicmp(q, "mils", 4) == 0) LengthUnits = 4;
@@ -1928,6 +1934,14 @@ bool ResultsDoc::OpenDocument(const std::string &pathname)
 
     fclose(fp);
     filePath = pathname;
+
+    // A results file with no readable [Solution] section has no mesh. Refuse
+    // it here: the post-processing below indexes the node and element
+    // arrays, and on an empty mesh the electrostatics and current-flow
+    // readers crashed while the magnetics one opened an empty window.
+    // (One way to get such a file: a solver older than November 2026 run on
+    // a model whose last line had no newline.)
+    if (meshnode.empty() || meshelem.empty()) return false;
 
     // Run full post-processing pipeline
     PostProcessing();
@@ -2469,7 +2483,13 @@ void ResultsDoc::GetFillFactor(int lbl)
         dd = d / sqrt(bl.FillFactor);
         fill = d / dd;
         o = bp.Cduct * fill * 1e6;
-        W = w * o * muo * d * d * fill / 4.0;
+        // The equivalent foil's fill stands in W once, through o. FEMM 4.2
+        // multiplied by it a second time here, which its solver's
+        // permeability for the same block does not, and with which the
+        // low-frequency limit of the impedance below is not the DC local
+        // inductance. The series for small W further down is the expansion
+        // with W so defined.
+        W = w * o * muo * d * d / 4.0;
         if (Frequency == 0 || bp.Cduct == 0) {
             bl.o = bp.Cduct * bl.FillFactor;
             bl.LocalEnergy = (dd - d) * dd * muo / 6.0;
@@ -3815,41 +3835,18 @@ void ResultsDoc::LineIntegral(int type, CComplex *z)
         return;
     }
 
-    // Types 1, 3, 4, 5: point sampling along contour with element caching
-    int NumPlotPoints = d_LineIntegralPoints;
+    // Types 1, 3, 4, 5: integrated element by element, three-point Gauss on
+    // each piece of the contour in one element (contour_quadrature.h)
 
     if (type == 1) {
         // H.t (MMF drop along contour)
-        for (int seg = 1; seg < kk; seg++) {
-            double dz = abs(contour[seg] - contour[seg - 1]) / (double)NumPlotPoints;
-            int elm = -1;
-            for (int j = 0; j < NumPlotPoints; j++) {
-                double u = (j + 0.5) / (double)NumPlotPoints;
-                CComplex pt = contour[seg - 1] + u * (contour[seg] - contour[seg - 1]);
-                CComplex t = (contour[seg] - contour[seg - 1]) / abs(contour[seg] - contour[seg - 1]);
-                CComplex n = CComplex(0, 1) * t;
-                pt = pt + n * 1e-6;
-
-                if (elm < 0) elm = InTriangle(pt.re, pt.im);
-                else if (!InTriangleTest(pt.re, pt.im, elm)) {
-                    bool found = false;
-                    for (int jj = 0; jj < 3 && !found; jj++)
-                        for (int m = 0; m < NumList[meshelem[elm].p[jj]] && !found; m++) {
-                            int test = ConList[meshelem[elm].p[jj]][m];
-                            if (InTriangleTest(pt.re, pt.im, test)) { elm = test; found = true; }
-                        }
-                    if (!found) elm = InTriangle(pt.re, pt.im);
-                }
-
-                if (elm >= 0) {
-                    PointVals v;
-                    if (GetPointValues(pt.re, pt.im, elm, v)) {
-                        CComplex Ht = t.re * v.H1 + t.im * v.H2;
-                        z[0] = z[0] + Ht * dz * lc;
-                    }
-                }
-            }
-        }
+        femmcq::forEachQuadraturePoint(meshnode, meshelem, NumList, ConList, contour, true,
+            [&](const CComplex &pt, const CComplex &t, const CComplex &n, double dz, int elm) {
+            PointVals v;
+            if (!GetPointValues(pt.re, pt.im, elm, v)) return;
+            CComplex Ht = t.re * v.H1 + t.im * v.H2;
+            z[0] = z[0] + Ht * dz * lc;
+        });
         // Average H.t
         double l = 0;
         for (int i = 0; i < kk - 1; i++) l += abs(contour[i + 1] - contour[i]);
@@ -3860,148 +3857,79 @@ void ResultsDoc::LineIntegral(int type, CComplex *z)
 
     if (type == 3) {
         // Force from stress tensor (DC: z[0],z[1]; AC adds z[2],z[3])
-        for (int seg = 1; seg < kk; seg++) {
-            double dz = abs(contour[seg] - contour[seg - 1]) / (double)NumPlotPoints;
-            int elm = -1;
-            for (int j = 0; j < NumPlotPoints; j++) {
-                double u = (j + 0.5) / (double)NumPlotPoints;
-                CComplex pt = contour[seg - 1] + u * (contour[seg] - contour[seg - 1]);
-                CComplex t = (contour[seg] - contour[seg - 1]) / abs(contour[seg] - contour[seg - 1]);
-                CComplex n = CComplex(0, 1) * t;
-                pt = pt + n * 1e-6;
+        femmcq::forEachQuadraturePoint(meshnode, meshelem, NumList, ConList, contour, true,
+            [&](const CComplex &pt, const CComplex &t, const CComplex &n, double dz, int elm) {
+            PointVals v;
+            if (!GetPointValues(pt.re, pt.im, elm, v)) return;
+            CComplex Hn = n.re * v.H1 + n.im * v.H2;
+            CComplex Bn = n.re * v.B1 + n.im * v.B2;
+            CComplex BH = v.B1 * v.H1 + v.B2 * v.H2;
+            CComplex dF1 = v.H1 * Bn + v.B1 * Hn - n.re * BH;
+            CComplex dF2 = v.H2 * Bn + v.B2 * Hn - n.im * BH;
 
-                if (elm < 0) elm = InTriangle(pt.re, pt.im);
-                else if (!InTriangleTest(pt.re, pt.im, elm)) {
-                    bool found = false;
-                    for (int jj = 0; jj < 3 && !found; jj++)
-                        for (int m = 0; m < NumList[meshelem[elm].p[jj]] && !found; m++) {
-                            int test = ConList[meshelem[elm].p[jj]][m];
-                            if (InTriangleTest(pt.re, pt.im, test)) { elm = test; found = true; }
-                        }
-                    if (!found) elm = InTriangle(pt.re, pt.im);
-                }
+            double dza = dz * lc;
+            if (ProblemType == 1) { dza *= 2.0 * PI * pt.re * lc; dF1 = 0; }
+            else dza *= Depth;
 
-                if (elm >= 0) {
-                    PointVals v;
-                    if (GetPointValues(pt.re, pt.im, elm, v)) {
-                        CComplex Hn = n.re * v.H1 + n.im * v.H2;
-                        CComplex Bn = n.re * v.B1 + n.im * v.B2;
-                        CComplex BH = v.B1 * v.H1 + v.B2 * v.H2;
-                        CComplex dF1 = v.H1 * Bn + v.B1 * Hn - n.re * BH;
-                        CComplex dF2 = v.H2 * Bn + v.B2 * Hn - n.im * BH;
-
-                        double dza = dz * lc;
-                        if (ProblemType == 1) { dza *= 2.0 * PI * pt.re * lc; dF1 = 0; }
-                        else dza *= Depth;
-
-                        if (Frequency == 0) {
-                            z[0] = z[0] + dF1 * dza / 2.0;
-                            z[1] = z[1] + dF2 * dza / 2.0;
-                        } else {
-                            z[0] = z[0] + dF1 * dza / 4.0;
-                            z[1] = z[1] + dF2 * dza / 4.0;
-                            // 2X component
-                            BH = v.B1 * conj(v.H1) + v.B2 * conj(v.H2);
-                            if (ProblemType != 1)
-                                dF1 = v.H1 * conj(Bn) + v.B1 * conj(Hn) - n.re * BH;
-                            dF2 = v.H2 * conj(Bn) + v.B2 * conj(Hn) - n.im * BH;
-                            z[2] = z[2] + dF1 * dza / 4.0;
-                            z[3] = z[3] + dF2 * dza / 4.0;
-                        }
-                    }
-                }
+            if (Frequency == 0) {
+                z[0] = z[0] + dF1 * dza / 2.0;
+                z[1] = z[1] + dF2 * dza / 2.0;
+            } else {
+                z[0] = z[0] + dF1 * dza / 4.0;
+                z[1] = z[1] + dF2 * dza / 4.0;
+                // 2X component
+                BH = v.B1 * conj(v.H1) + v.B2 * conj(v.H2);
+                if (ProblemType != 1)
+                    dF1 = v.H1 * conj(Bn) + v.B1 * conj(Hn) - n.re * BH;
+                dF2 = v.H2 * conj(Bn) + v.B2 * conj(Hn) - n.im * BH;
+                z[2] = z[2] + dF1 * dza / 4.0;
+                z[3] = z[3] + dF2 * dza / 4.0;
             }
-        }
+        });
         return;
     }
 
     if (type == 4) {
         // Torque from stress tensor
-        for (int seg = 1; seg < kk; seg++) {
-            double dz = abs(contour[seg] - contour[seg - 1]) / (double)NumPlotPoints;
-            int elm = -1;
-            for (int j = 0; j < NumPlotPoints; j++) {
-                double u = (j + 0.5) / (double)NumPlotPoints;
-                CComplex pt = contour[seg - 1] + u * (contour[seg] - contour[seg - 1]);
-                CComplex t = (contour[seg] - contour[seg - 1]) / abs(contour[seg] - contour[seg - 1]);
-                CComplex n = CComplex(0, 1) * t;
-                pt = pt + n * 1e-6;
+        femmcq::forEachQuadraturePoint(meshnode, meshelem, NumList, ConList, contour, true,
+            [&](const CComplex &pt, const CComplex &t, const CComplex &n, double dz, int elm) {
+            PointVals v;
+            if (!GetPointValues(pt.re, pt.im, elm, v)) return;
+            CComplex Hn = n.re * v.H1 + n.im * v.H2;
+            CComplex Bn = n.re * v.B1 + n.im * v.B2;
+            CComplex BH = v.B1 * v.H1 + v.B2 * v.H2;
+            CComplex dF1 = v.H1 * Bn + v.B1 * Hn - n.re * BH;
+            CComplex dF2 = v.H2 * Bn + v.B2 * Hn - n.im * BH;
+            CComplex dT = pt.re * lc * dF2 - pt.im * lc * dF1;
 
-                if (elm < 0) elm = InTriangle(pt.re, pt.im);
-                else if (!InTriangleTest(pt.re, pt.im, elm)) {
-                    bool found = false;
-                    for (int jj = 0; jj < 3 && !found; jj++)
-                        for (int m = 0; m < NumList[meshelem[elm].p[jj]] && !found; m++) {
-                            int test = ConList[meshelem[elm].p[jj]][m];
-                            if (InTriangleTest(pt.re, pt.im, test)) { elm = test; found = true; }
-                        }
-                    if (!found) elm = InTriangle(pt.re, pt.im);
-                }
+            double dza = dz * lc;
+            if (ProblemType == 1) dza *= 2.0 * PI * pt.re * lc;
+            else dza *= Depth;
 
-                if (elm >= 0) {
-                    PointVals v;
-                    if (GetPointValues(pt.re, pt.im, elm, v)) {
-                        CComplex Hn = n.re * v.H1 + n.im * v.H2;
-                        CComplex Bn = n.re * v.B1 + n.im * v.B2;
-                        CComplex BH = v.B1 * v.H1 + v.B2 * v.H2;
-                        CComplex dF1 = v.H1 * Bn + v.B1 * Hn - n.re * BH;
-                        CComplex dF2 = v.H2 * Bn + v.B2 * Hn - n.im * BH;
-                        CComplex dT = pt.re * lc * dF2 - pt.im * lc * dF1;
-
-                        double dza = dz * lc;
-                        if (ProblemType == 1) dza *= 2.0 * PI * pt.re * lc;
-                        else dza *= Depth;
-
-                        if (Frequency == 0) {
-                            z[0] = z[0] + dT * dza / 2.0;
-                        } else {
-                            z[0] = z[0] + dT * dza / 4.0;
-                            // 2X component
-                            BH = v.B1 * conj(v.H1) + v.B2 * conj(v.H2);
-                            dF1 = v.H1 * conj(Bn) + v.B1 * conj(Hn) - n.re * BH;
-                            dF2 = v.H2 * conj(Bn) + v.B2 * conj(Hn) - n.im * BH;
-                            dT = pt.re * lc * dF2 - pt.im * lc * dF1;
-                            z[1] = z[1] + dT * dza / 4.0;
-                        }
-                    }
-                }
+            if (Frequency == 0) {
+                z[0] = z[0] + dT * dza / 2.0;
+            } else {
+                z[0] = z[0] + dT * dza / 4.0;
+                // 2X component
+                BH = v.B1 * conj(v.H1) + v.B2 * conj(v.H2);
+                dF1 = v.H1 * conj(Bn) + v.B1 * conj(Hn) - n.re * BH;
+                dF2 = v.H2 * conj(Bn) + v.B2 * conj(Hn) - n.im * BH;
+                dT = pt.re * lc * dF2 - pt.im * lc * dF1;
+                z[1] = z[1] + dT * dza / 4.0;
             }
-        }
+        });
         return;
     }
 
     if (type == 5) {
         // (B.n)^2 integral
-        for (int seg = 1; seg < kk; seg++) {
-            double dz = abs(contour[seg] - contour[seg - 1]) / (double)NumPlotPoints;
-            int elm = -1;
-            for (int j = 0; j < NumPlotPoints; j++) {
-                double u = (j + 0.5) / (double)NumPlotPoints;
-                CComplex pt = contour[seg - 1] + u * (contour[seg] - contour[seg - 1]);
-                CComplex t = (contour[seg] - contour[seg - 1]) / abs(contour[seg] - contour[seg - 1]);
-                CComplex n = CComplex(0, 1) * t;
-                pt = pt + n * 1e-6;
-
-                if (elm < 0) elm = InTriangle(pt.re, pt.im);
-                else if (!InTriangleTest(pt.re, pt.im, elm)) {
-                    bool found = false;
-                    for (int jj = 0; jj < 3 && !found; jj++)
-                        for (int m = 0; m < NumList[meshelem[elm].p[jj]] && !found; m++) {
-                            int test = ConList[meshelem[elm].p[jj]][m];
-                            if (InTriangleTest(pt.re, pt.im, test)) { elm = test; found = true; }
-                        }
-                    if (!found) elm = InTriangle(pt.re, pt.im);
-                }
-
-                if (elm >= 0) {
-                    PointVals v;
-                    if (GetPointValues(pt.re, pt.im, elm, v)) {
-                        CComplex Bn = n.re * v.B1 + n.im * v.B2;
-                        z[0] = z[0] + Bn * conj(Bn) * dz * lc;
-                    }
-                }
-            }
-        }
+        femmcq::forEachQuadraturePoint(meshnode, meshelem, NumList, ConList, contour, true,
+            [&](const CComplex &pt, const CComplex &t, const CComplex &n, double dz, int elm) {
+            PointVals v;
+            if (!GetPointValues(pt.re, pt.im, elm, v)) return;
+            CComplex Bn = n.re * v.B1 + n.im * v.B2;
+            z[0] = z[0] + Bn * conj(Bn) * dz * lc;
+        });
         // Average (B.n)^2
         double l = 0;
         for (int i = 0; i < kk - 1; i++) l += abs(contour[i + 1] - contour[i]);
@@ -4303,28 +4231,45 @@ CComplex ResultsDoc::GetVoltageDrop(int circNum)
                 break;
             }
         }
-        // If no solid conductor found, compute from flux linkage
+        // No solid block: every block in the circuit has zero bulk
+        // conductivity -- wound (stranded, magnet or Litz wire) or a
+        // non-conductor -- and the solver spread the circuit's current
+        // evenly over their combined area. The voltage is then the area
+        // average of E = jwA + rho J over that area, as a stranded block in
+        // a series circuit gets it (GetStrandedVoltageDrop), so that V I*
+        // is the circuit's complex power.
+        //
+        // FEMM 4.2 (and this port until 27 Nov 2026) took (2 pi f) <A>: no
+        // j, so the inductive voltage came out on the real axis, and no
+        // resistive drop. A Litz coil in a parallel circuit reported an
+        // enormous real power and a small negative reactive power (a femm
+        // group report, 25 Nov 2026).
         if (!found) {
-            CComplex FluxLinkage(0, 0);
-            CComplex A[3], J[3], U[3];
+            CComplex dV(0, 0), rho;
+            CComplex A[3], J[3], U[3], E[3];
             double a, atot = 0, r[3];
             double lc = LengthConv();
             U[0] = 1; U[1] = 1; U[2] = 1;
 
             for (int i = 0; i < (int)meshelem.size(); i++) {
                 if (labellist[meshelem[i].lbl].InCircuit == circNum) {
+                    rho = labellist[meshelem[i].lbl].o * 1.e6;
+                    if (Frequency == 0) rho = CComplex(rho.re, 0);
+                    if (abs(rho) != 0) rho = 1.0 / rho;
+
                     GetJA(i, J, A);
                     a = ElmArea(i) * lc * lc;
                     atot += a;
                     if (ProblemType == 1)
                         for (int k = 0; k < 3; k++)
                             r[k] = meshnode[meshelem[i].p[k]].x * lc;
-                    if (ProblemType == 0) FluxLinkage += PlnInt(a, A, U) * Depth;
-                    else FluxLinkage += AxiInt(a, A, U, r);
+                    for (int k = 0; k < 3; k++)
+                        E[k] = 2.0 * PI * CComplex(0, 1) * Frequency * A[k] + rho * J[k];
+                    if (ProblemType == 0) dV += PlnInt(a, E, U) * Depth;
+                    else dV += AxiInt(a, E, U, r);
                 }
             }
-            if (atot > 0)
-                Volts = (2.0 * PI * Frequency / atot) * FluxLinkage;
+            if (atot > 0) Volts = dV / atot;
         }
     }
     return Volts;

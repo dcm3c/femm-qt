@@ -70,6 +70,11 @@ right-aligned and works at any setting. Only construction is wrong.
 
 ### The nine sites
 
+**Done 26 Nov 2026:** the LAPACK step-2 rewrite of `py_clinalg.cpp` builds
+every 2-D result through one right-aligned helper, `new2(m, n, cplx)`; no
+left-aligned shape remains in libfemm. The line numbers below are the
+pre-rewrite file's.
+
 `libfemm/py_clinalg.cpp`, lines 60, 78, 79, 114, 115, 138, 150, 180, 202 —
 `eig`, `qr` (×2), `svd` (×2), `solve`/`lstsq`, `inv`, an intermediate, and
 `pinv`. Each needs the dimensions moved to the end of the array rather than the

@@ -1,0 +1,40 @@
+diff --git a/femm-qt/micropython/micropython_embed/py/objcomplex.c b/femm-qt/micropython/micropython_embed/py/objcomplex.c
+index 389910f..1e2189b 100644
+--- a/femm-qt/micropython/micropython_embed/py/objcomplex.c
++++ b/femm-qt/micropython/micropython_embed/py/objcomplex.c
+@@ -84,20 +84,29 @@ static mp_obj_t complex_make_new(const mp_obj_type_t *type_in, size_t n_args, si
+ 
+         case 2:
+         default: {
+-            mp_float_t real, imag;
+-            if (mp_obj_is_type(args[0], &mp_type_complex)) {
+-                mp_obj_complex_get(args[0], &real, &imag);
++            // FEMM patch 08: the imaginary part is the second argument as
++            // given when the first is not complex, as in CPython. Upstream
++            // started from imag = 0 and added it, and 0.0 + -0.0 is +0.0, so
++            // complex(1.5, -0.0) lost the sign that puts it on the lower side
++            // of a branch cut (cmath.asin(complex(1.5, -0.0)) came out on the
++            // wrong side).
++            mp_float_t real, imag, imag1 = 0;
++            bool first_complex = mp_obj_is_type(args[0], &mp_type_complex);
++            if (first_complex) {
++                mp_obj_complex_get(args[0], &real, &imag1);
+             } else {
+                 real = mp_obj_get_float(args[0]);
+-                imag = 0;
+             }
+             if (mp_obj_is_type(args[1], &mp_type_complex)) {
+                 mp_float_t real2, imag2;
+                 mp_obj_complex_get(args[1], &real2, &imag2);
+                 real -= imag2;
+-                imag += real2;
++                imag = real2;
+             } else {
+-                imag += mp_obj_get_float(args[1]);
++                imag = mp_obj_get_float(args[1]);
++            }
++            if (first_complex) {
++                imag += imag1;
+             }
+             return mp_obj_new_complex(real, imag);
+         }

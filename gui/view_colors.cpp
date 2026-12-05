@@ -5,6 +5,12 @@
 // Default colors match the original FEMM StdAfx.h definitions.
 
 #include "view_colors.h"
+#include "femm_prefs.h"
+
+#include <QApplication>
+#include <QObject>
+#include <algorithm>
+#include <cmath>
 
 // Global singleton
 static ViewColors s_viewColors;
@@ -33,7 +39,7 @@ void ViewColors::resetDefaults()
     c[CI_Text]          = QColor(0, 0, 0);
     c[CI_RealFluxLine]  = QColor(0, 0, 0);
     c[CI_ImagFluxLine]  = QColor(0, 128, 0);
-    c[CI_MaskLine]      = QColor(128, 0, 128);
+    c[CI_MaskLine]      = QColor(255, 140, 0);   // orange: the colour the mask contours were always drawn in
     c[CI_Name]          = QColor(255, 128, 0);
     c[CI_RealVector]    = QColor(0, 0, 0);
     c[CI_ImagVector]    = QColor(128, 128, 128);
@@ -84,20 +90,67 @@ void ViewColors::resetDefaults()
     c[CI_Grey19] = QColor(245, 245, 245);
 }
 
+// The key of each colour in the preferences file: the enum's own name.
+static std::string colorKey(int i)
+{
+    static const char *keys[] = {
+        "Selected", "Background", "Mesh", "Block", "Line", "Grid", "Node",
+        "Region", "Text", "RealFluxLine", "ImagFluxLine", "MaskLine", "Name",
+        "RealVector", "ImagVector"};
+    char b[32];
+    if (i < CI_Color00) return std::string("Color.") + keys[i];
+    if (i < CI_Grey00) { std::snprintf(b, sizeof(b), "Color.Density%02d", i - CI_Color00); return b; }
+    std::snprintf(b, sizeof(b), "Color.Grey%02d", i - CI_Grey00);
+    return b;
+}
+
 void ViewColors::save() const
 {
-    QSettings settings;
     for (int i = 0; i < CI_COUNT; i++)
-        settings.setValue(QString("colors/%1").arg(i), c[i].name());
+        femmprefs::setString(femmprefs::kGeneral, colorKey(i), c[i].name().toStdString());
+    femmprefs::setString(femmprefs::kGeneral, "Display.FontFamily", font.family.toStdString());
+    femmprefs::setDouble(femmprefs::kGeneral, "Display.FontSize", font.size);
+    femmprefs::setBool(femmprefs::kGeneral, "Display.FontBold", font.bold);
+}
+
+QFont ViewFont::make(const QFont &base, double basePt) const
+{
+    QFont f = base;
+    if (!family.isEmpty()) f.setFamily(family);
+    if (basePt > 0) {
+        f.setPointSizeF(basePt * scale());
+    } else if (base.pixelSize() > 0) {     // a pixel-sized font: scale that
+        f.setPixelSize(std::max(1, (int)std::lround(base.pixelSize() * scale())));
+    }
+    if (bold) f.setBold(true);
+    return f;
+}
+
+QString ViewFont::describe() const
+{
+    const QString fam = family.isEmpty()
+        ? QApplication::font().family() + QObject::tr(" (the default)") : family;
+    return QObject::tr("%1, %2 pt%3").arg(fam).arg(size).arg(bold ? QObject::tr(", bold") : QString());
 }
 
 void ViewColors::load()
 {
     resetDefaults();  // start with defaults
-    QSettings settings;
+    font.resetDefaults();
+    font.family = QString::fromStdString(femmprefs::getString(femmprefs::kGeneral, "Display.FontFamily", ""));
+    font.size = femmprefs::getDouble(femmprefs::kGeneral, "Display.FontSize", 8);
+    if (!(font.size >= 4 && font.size <= 72)) font.size = 8;
+    font.bold = femmprefs::getBool(femmprefs::kGeneral, "Display.FontBold", false);
     for (int i = 0; i < CI_COUNT; i++) {
-        QString key = QString("colors/%1").arg(i);
-        if (settings.contains(key))
-            c[i] = QColor(settings.value(key).toString());
+        const std::string v = femmprefs::getString(femmprefs::kGeneral, colorKey(i), "");
+        if (v.empty()) continue;
+        const QColor q(QString::fromStdString(v));
+        // MaskLine was purple by default and drawn by nothing (the mask
+        // contours were hard-coded orange) until November 2026. The
+        // Preferences dialog writes every colour, so that unused purple sits
+        // in most saved files without anyone having chosen it: read it as
+        // "not set". Any other colour is a choice and is honoured.
+        if (i == CI_MaskLine && q == QColor(128, 0, 128)) continue;
+        if (q.isValid()) c[i] = q;
     }
 }

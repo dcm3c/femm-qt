@@ -136,7 +136,7 @@ struct Subject {
 };
 
 
-#define NON_ANCHORED_PREFIX 5
+#define NON_ANCHORED_PREFIX 7   // FEMM patch 24: two-byte jump offsets
 #define HANDLE_ANCHORED(bytecode, is_anchored) ((is_anchored) ? (bytecode) + NON_ANCHORED_PREFIX : (bytecode))
 #define RE15_CLASS_NAMED_CLASS_INDICATOR 0
 

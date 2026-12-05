@@ -14,18 +14,25 @@ void re1_5_dumpcode(ByteProg *prog)
                 default:
                         assert(0);
 //                        re1_5_fatal("printprog");
-                case Split:
-                        printf("split %d (%d)\n", pc + (signed char)code[pc] + 1, (signed char)code[pc]);
-                        pc++;
+                // FEMM patch 24: a jump's offset is two bytes, little-endian
+                case Split: {
+                        int off = (int16_t)((unsigned char)code[pc] | ((unsigned char)code[pc + 1] << 8));
+                        printf("split %d (%d)\n", pc + 2 + off, off);
+                        pc += 2;
                         break;
-                case RSplit:
-                        printf("rsplit %d (%d)\n", pc + (signed char)code[pc] + 1, (signed char)code[pc]);
-                        pc++;
+                }
+                case RSplit: {
+                        int off = (int16_t)((unsigned char)code[pc] | ((unsigned char)code[pc + 1] << 8));
+                        printf("rsplit %d (%d)\n", pc + 2 + off, off);
+                        pc += 2;
                         break;
-                case Jmp:
-                        printf("jmp %d (%d)\n", pc + (signed char)code[pc] + 1, (signed char)code[pc]);
-                        pc++;
+                }
+                case Jmp: {
+                        int off = (int16_t)((unsigned char)code[pc] | ((unsigned char)code[pc + 1] << 8));
+                        printf("jmp %d (%d)\n", pc + 2 + off, off);
+                        pc += 2;
                         break;
+                }
                 case Char:
                         printf("char %c\n", code[pc++]);
                         break;

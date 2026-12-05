@@ -73,10 +73,13 @@ quotec(u) = quote_str(u) * ","
 
 """
     openfemm(; headless=false, port=48015)
+    openfemm(hide[, port])
 
 Connect to a running femm-qt instance, or launch one if none is found.
 Multiple instances can be opened on different ports; use `femmselect(port)`
-to switch which one receives commands.
+to switch which one receives commands. The positional form is the one every
+other binding takes, and FEMM 4.2's own: `openfemm(1)` is headless,
+`openfemm(0)` the GUI.
 """
 function openfemm(; headless::Bool=false, port::Int=48015)
     # On Windows spawn the windowless build (femm_headlessw) so no console
@@ -180,6 +183,12 @@ function openfemm(; headless::Bool=false, port::Int=48015)
     nothing
 end
 
+# The positional form, as every other binding and FEMM 4.2 take it (29 Nov
+# 2026): openfemm(1) was a MethodError here, the keywords above being the
+# only signature, and a script carried over from MATLAB or Python stopped at
+# its first line.
+openfemm(hide::Integer, port::Integer=48015) = openfemm(headless = hide != 0, port = Int(port))
+
 """
     femmselect(port)
 
@@ -236,6 +245,19 @@ function callfemm_noeval(cmd::AbstractString)
     write(sock, cmd * "\n")
     readline(sock)  # drain response
     return 0
+end
+
+"""Send a command and return its reply as text, exactly as sent: for the
+commands whose reply IS text (*_gettitle). callfemm rewrites the reply
+(tabs to commas, a lone I to im) and evals it, which is wrong for a path."""
+function callfemm_text(cmd::AbstractString)
+    sock = _active_sock()
+    write(sock, cmd * "\n")
+    response = rstrip(readline(sock), ['\r'])
+    if startswith(response, "error:")
+        error("FEMM returns: $response")
+    end
+    return String(response)
 end
 
 """Close the active FEMM connection."""
@@ -554,7 +576,7 @@ mi_smartmesh(n) = callfemm("mi_smartmesh($(num(n)))")
 mi_setcomment(c) = callfemm("mi_setcomment($(quote_str(c)))")
 mi_getboundingbox() = callfemm("mi_getboundingbox()")
 mi_getprobleminfo() = callfemm("mi_getprobleminfo()")
-mi_gettitle() = callfemm("mi_gettitle()")
+mi_gettitle() = callfemm_text("mi_gettitle()")
 mi_gridsnap(flag) = callfemm("mi_gridsnap($(quote_str(flag)))")
 
 function mi_setprevious(fn, pt=nothing)
@@ -768,7 +790,7 @@ function mo_getallgapharmonics(bdryname)
     return permutedims(reshape(raw, 6, :))
 end
 
-mo_gettitle() = callfemm("mo_gettitle()")
+mo_gettitle() = callfemm_text("mo_gettitle()")
 
 # ===================================================================
 #  ELECTROSTATICS PRE-PROCESSOR (ei_)
@@ -917,7 +939,7 @@ ei_smartmesh(n) = callfemm("ei_smartmesh($(num(n)))")
 ei_setcomment(c) = callfemm("ei_setcomment($(quote_str(c)))")
 ei_getboundingbox() = callfemm("ei_getboundingbox()")
 ei_getprobleminfo() = callfemm("ei_getprobleminfo()")
-ei_gettitle() = callfemm("ei_gettitle()")
+ei_gettitle() = callfemm_text("ei_gettitle()")
 ei_gridsnap(flag) = callfemm("ei_gridsnap($(quote_str(flag)))")
 
 function ei_makeABC(args...)
@@ -1031,7 +1053,7 @@ eo_zoomin() = callfemm("eo_zoomin()")
 eo_zoomnatural() = callfemm("eo_zoomnatural()")
 eo_zoomout() = callfemm("eo_zoomout()")
 
-eo_gettitle() = callfemm("eo_gettitle()")
+eo_gettitle() = callfemm_text("eo_gettitle()")
 
 # ===================================================================
 #  HEAT FLOW PRE-PROCESSOR (hi_)
@@ -1251,7 +1273,7 @@ hi_smartmesh(n) = callfemm("hi_smartmesh($(num(n)))")
 hi_setcomment(c) = callfemm("hi_setcomment($(quote_str(c)))")
 hi_getboundingbox() = callfemm("hi_getboundingbox()")
 hi_getprobleminfo() = callfemm("hi_getprobleminfo()")
-hi_gettitle() = callfemm("hi_gettitle()")
+hi_gettitle() = callfemm_text("hi_gettitle()")
 hi_gridsnap(flag) = callfemm("hi_gridsnap($(quote_str(flag)))")
 
 function hi_makeABC(args...)
@@ -1364,7 +1386,7 @@ ho_zoomin() = callfemm("ho_zoomin()")
 ho_zoomnatural() = callfemm("ho_zoomnatural()")
 ho_zoomout() = callfemm("ho_zoomout()")
 
-ho_gettitle() = callfemm("ho_gettitle()")
+ho_gettitle() = callfemm_text("ho_gettitle()")
 
 # ===================================================================
 #  CURRENT FLOW PRE-PROCESSOR (ci_)
@@ -1575,7 +1597,7 @@ ci_smartmesh(n) = callfemm("ci_smartmesh($(num(n)))")
 ci_setcomment(c) = callfemm("ci_setcomment($(quote_str(c)))")
 ci_getboundingbox() = callfemm("ci_getboundingbox()")
 ci_getprobleminfo() = callfemm("ci_getprobleminfo()")
-ci_gettitle() = callfemm("ci_gettitle()")
+ci_gettitle() = callfemm_text("ci_gettitle()")
 ci_gridsnap(flag) = callfemm("ci_gridsnap($(quote_str(flag)))")
 
 function ci_makeABC(args...)
@@ -1688,14 +1710,14 @@ co_zoomin() = callfemm("co_zoomin()")
 co_zoomnatural() = callfemm("co_zoomnatural()")
 co_zoomout() = callfemm("co_zoomout()")
 
-co_gettitle() = callfemm("co_gettitle()")
+co_gettitle() = callfemm_text("co_gettitle()")
 
 # ===================================================================
 #  Exports
 # ===================================================================
 
 # IPC layer
-export openfemm, callfemm, callfemm_noeval, closefemm, femmselect
+export openfemm, callfemm, callfemm_noeval, callfemm_text, closefemm, femmselect
 # Helpers
 export num, numc, quote_str, quotec, complex2str
 # Global

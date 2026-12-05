@@ -79,6 +79,14 @@ static int32_t ndarray_int32_apply(mp_binary_op_t op, int32_t a, int32_t b, bool
         case MP_BINARY_OP_FLOOR_DIVIDE:
         case MP_BINARY_OP_MODULO: {
             if(b == 0) return 0;                    // NumPy yields 0 here
+            // femm-qt (FEMM-MODIFICATIONS.md item 48): b == -1 by hand. The
+            // most negative int32 divided by -1 overflows, and x86 traps on
+            // it as on a zero divisor: the engine froze (found 28 Nov 2026 by
+            // replaying numpy's own tests). NumPy wraps the quotient (INT_MIN
+            // // -1 is INT_MIN) and the remainder is 0.
+            if(b == -1) {
+                return (op == MP_BINARY_OP_MODULO) ? 0 : (int32_t)(0u - (uint32_t)a);
+            }
             int32_t q = a / b, m = a % b;           // C truncates toward zero
             if((m != 0) && ((m < 0) != (b < 0))) {  // ...Python floors
                 q -= 1;
@@ -488,6 +496,209 @@ mp_obj_t ndarray_binary_add(ndarray_obj_t *lhs, ndarray_obj_t *rhs,
 #endif /* NDARRAY_HAS_BINARY_OP_ADD */
 
 #if NDARRAY_HAS_BINARY_OP_MODULO
+// ---------------------------------------------------------------------------
+// femm-qt addition (FEMM-MODIFICATIONS.md item 17): % and // with numpy's
+// definitions, for every real dtype pair but int32 (which has its own kernel
+// above, with the same definitions). Upstream's loops below used C's % on
+// integers and fmod on floats, both of which take the sign of the DIVIDEND:
+// np.array([-1.0]) % 3.0 was -1.0 where numpy gives 2.0, while // floored, so
+// (x // y) * y + x % y != x for a negative x. And C's % with a zero divisor is
+// undefined: an int16 array % an array holding a 0 killed the process
+// (Windows exception 0xC0000094). numpy gives 0 there.
+
+static void femm_divmod_float(mp_float_t a, mp_float_t b, mp_float_t *floordiv, mp_float_t *mod) {
+    // numpy's npy_divmod, step for step
+    mp_float_t m = MICROPY_FLOAT_C_FUN(fmod)(a, b);
+    if(b == MICROPY_FLOAT_CONST(0.0)) {
+        *mod = m;                               // nan
+        *floordiv = a / b;                      // inf or nan
+        return;
+    }
+    mp_float_t div = (a - m) / b;
+    if(m != MICROPY_FLOAT_CONST(0.0)) {
+        if((b < MICROPY_FLOAT_CONST(0.0)) != (m < MICROPY_FLOAT_CONST(0.0))) {
+            m += b;
+            div -= MICROPY_FLOAT_CONST(1.0);
+        }
+    } else {
+        m = MICROPY_FLOAT_C_FUN(copysign)(MICROPY_FLOAT_CONST(0.0), b);
+    }
+    mp_float_t fd;
+    if(div != MICROPY_FLOAT_CONST(0.0)) {
+        fd = MICROPY_FLOAT_C_FUN(floor)(div);
+        if(div - fd > MICROPY_FLOAT_CONST(0.5)) {
+            fd += MICROPY_FLOAT_CONST(1.0);
+        }
+    } else {
+        fd = MICROPY_FLOAT_C_FUN(copysign)(MICROPY_FLOAT_CONST(0.0), a / b);
+    }
+    *mod = m;
+    *floordiv = fd;
+}
+
+static int64_t femm_read_int(uint8_t dtype, uint8_t *p) {
+    switch(dtype) {
+        case NDARRAY_UINT8: return *(uint8_t *)p;
+        case NDARRAY_INT8: return *(int8_t *)p;
+        case NDARRAY_UINT16: return *(uint16_t *)p;
+        case NDARRAY_INT16: return *(int16_t *)p;
+        default: return *(int32_t *)p;
+    }
+}
+
+static void femm_store(uint8_t dtype, uint8_t *p, int64_t iv, mp_float_t fv, bool is_float) {
+    switch(dtype) {
+        case NDARRAY_UINT8: *(uint8_t *)p = (uint8_t)iv; break;
+        case NDARRAY_INT8: *(int8_t *)p = (int8_t)iv; break;
+        case NDARRAY_UINT16: *(uint16_t *)p = (uint16_t)iv; break;
+        case NDARRAY_INT16: *(int16_t *)p = (int16_t)iv; break;
+        default: *(mp_float_t *)p = is_float ? fv : (mp_float_t)iv; break;
+    }
+}
+
+// one element: lhs (la, ldt) op rhs (ra, rdt) into out (odt)
+static void femm_floormod_one(mp_binary_op_t op, uint8_t *la, uint8_t ldt, uint8_t *ra, uint8_t rdt,
+                              uint8_t *out, uint8_t odt) {
+    bool want_mod = (op == MP_BINARY_OP_MODULO) || (op == MP_BINARY_OP_INPLACE_MODULO);
+    if((ldt == NDARRAY_FLOAT) || (rdt == NDARRAY_FLOAT)) {
+        mp_float_t q, m;
+        femm_divmod_float(ndarray_get_float_value(la, ldt), ndarray_get_float_value(ra, rdt), &q, &m);
+        femm_store(odt, out, 0, want_mod ? m : q, true);
+        return;
+    }
+    int64_t a = femm_read_int(ldt, la), b = femm_read_int(rdt, ra), q = 0, m = 0;
+    if(b != 0) {                                // a zero divisor gives 0, as in numpy
+        q = a / b;
+        m = a % b;
+        if((m != 0) && ((m < 0) != (b < 0))) {
+            m += b;
+            q -= 1;
+        }
+    }
+    femm_store(odt, out, want_mod ? m : q, 0, false);
+}
+
+mp_obj_t femm_binary_floormod(mp_binary_op_t op, ndarray_obj_t *lhs, ndarray_obj_t *rhs,
+                              uint8_t ndim, size_t *shape, int32_t *lstrides, int32_t *rstrides) {
+    uint8_t odt = ndarray_upcast_dtype(lhs->dtype, rhs->dtype);
+    if((lhs->dtype == NDARRAY_FLOAT) || (rhs->dtype == NDARRAY_FLOAT)) {
+        odt = NDARRAY_FLOAT;
+    }
+    ndarray_obj_t *results = ndarray_new_dense_ndarray(ndim, shape, odt);
+    uint8_t *la = (uint8_t *)lhs->array, *ra = (uint8_t *)rhs->array, *out = (uint8_t *)results->array;
+    size_t idx[ULAB_MAX_DIMS] = { 0 };
+    for(size_t k = 0; k < results->len; k++) {
+        femm_floormod_one(op, la, lhs->dtype, ra, rhs->dtype, out, odt);
+        out += results->itemsize;
+        for(int d = ULAB_MAX_DIMS - 1; d >= ULAB_MAX_DIMS - ndim; d--) {
+            idx[d]++;
+            la += lstrides[d];
+            ra += rstrides[d];
+            if(idx[d] < shape[d]) {
+                break;
+            }
+            la -= lstrides[d] * (int32_t)shape[d];
+            ra -= rstrides[d] * (int32_t)shape[d];
+            idx[d] = 0;
+        }
+    }
+    return MP_OBJ_FROM_PTR(results);
+}
+
+// a %= b: the same, into a (which keeps its dtype; a float b into an integer
+// a is refused, as upstream refused it)
+mp_obj_t femm_inplace_modulo(ndarray_obj_t *lhs, ndarray_obj_t *rhs, int32_t *rstrides) {
+    if((lhs->dtype != NDARRAY_FLOAT) && (rhs->dtype == NDARRAY_FLOAT)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("cannot cast output with casting rule"));
+    }
+    uint8_t *la = (uint8_t *)lhs->array, *ra = (uint8_t *)rhs->array;
+    size_t idx[ULAB_MAX_DIMS] = { 0 };
+    for(size_t k = 0; k < lhs->len; k++) {
+        femm_floormod_one(MP_BINARY_OP_MODULO, la, lhs->dtype, ra, rhs->dtype, la, lhs->dtype);
+        for(int d = ULAB_MAX_DIMS - 1; d >= ULAB_MAX_DIMS - lhs->ndim; d--) {
+            idx[d]++;
+            la += lhs->strides[d];
+            ra += rstrides[d];
+            if(idx[d] < lhs->shape[d]) {
+                break;
+            }
+            la -= lhs->strides[d] * (int32_t)lhs->shape[d];
+            ra -= rstrides[d] * (int32_t)lhs->shape[d];
+            idx[d] = 0;
+        }
+    }
+    return MP_OBJ_FROM_PTR(lhs);
+}
+
+// femm-qt (FEMM-MODIFICATIONS.md item 33): ** and the orderings with a
+// complex operand. Upstream had neither: a real array ** a complex one came
+// back all zeros, real < complex (and <=, >, >=) all False -- silently -- and
+// a complex array ** anything raised. ** is femm's complex power (CComplex's
+// cpow, CPython's); the orderings are numpy's, lexicographic: a < b when
+// re(a) < re(b), or the real parts are equal and im(a) < im(b) (a nan
+// anywhere compares False). A real operand is read as (value, 0).
+static void femm_read_complex(uint8_t *p, uint8_t dtype, mp_float_t *re, mp_float_t *im) {
+    #if ULAB_SUPPORTS_COMPLEX
+    if(dtype == NDARRAY_COMPLEX) {
+        *re = ((mp_float_t *)p)[0];
+        *im = ((mp_float_t *)p)[1];
+        return;
+    }
+    #endif
+    *re = ndarray_get_float_value(p, dtype);
+    *im = MICROPY_FLOAT_CONST(0.0);
+}
+
+mp_obj_t femm_binary_complex(mp_binary_op_t op, ndarray_obj_t *lhs, ndarray_obj_t *rhs,
+                             uint8_t ndim, size_t *shape, int32_t *lstrides, int32_t *rstrides) {
+    bool power = (op == MP_BINARY_OP_POWER);
+    ndarray_obj_t *results = ndarray_new_dense_ndarray(ndim, shape, power ? NDARRAY_COMPLEX : NDARRAY_UINT8);
+    if(!power) {
+        results->boolean = 1;
+    }
+    uint8_t *la = (uint8_t *)lhs->array, *ra = (uint8_t *)rhs->array, *out = (uint8_t *)results->array;
+    size_t idx[ULAB_MAX_DIMS] = { 0 };
+    for(size_t k = 0; k < results->len; k++) {
+        mp_float_t ar, ai, br, bi;
+        femm_read_complex(la, lhs->dtype, &ar, &ai);
+        femm_read_complex(ra, rhs->dtype, &br, &bi);
+        if(power) {
+            double rr, ri;
+            femm_cpow(ar, ai, br, bi, &rr, &ri);
+            ((mp_float_t *)out)[0] = rr;
+            ((mp_float_t *)out)[1] = ri;
+        } else {
+            bool r;
+            // femm-qt (FEMM-MODIFICATIONS.md item 57): a nan in any part makes
+            // every ordering False, as the comment above says and numpy does;
+            // without this test 0 > (-1 + nan j) was True, decided by the
+            // real parts alone (the ufunc sweep, 29 Nov 2026)
+            bool nan = (ar != ar) || (ai != ai) || (br != br) || (bi != bi);
+            switch(op) {
+                case MP_BINARY_OP_LESS:       r = (ar < br) || ((ar == br) && (ai < bi)); break;
+                case MP_BINARY_OP_LESS_EQUAL: r = (ar < br) || ((ar == br) && (ai <= bi)); break;
+                case MP_BINARY_OP_MORE:       r = (ar > br) || ((ar == br) && (ai > bi)); break;
+                default:                      r = (ar > br) || ((ar == br) && (ai >= bi)); break;
+            }
+            *out = (r && !nan) ? 1 : 0;
+        }
+        out += results->itemsize;
+        for(int d = ULAB_MAX_DIMS - 1; d >= ULAB_MAX_DIMS - ndim; d--) {
+            idx[d]++;
+            la += lstrides[d];
+            ra += rstrides[d];
+            if(idx[d] < shape[d]) {
+                break;
+            }
+            la -= lstrides[d] * (int32_t)shape[d];
+            ra -= rstrides[d] * (int32_t)shape[d];
+            idx[d] = 0;
+        }
+    }
+    return MP_OBJ_FROM_PTR(results);
+}
+// --------------------------------------------------- end of femm-qt addition
+
 mp_obj_t ndarray_binary_modulo(ndarray_obj_t *lhs, ndarray_obj_t *rhs,
                                         uint8_t ndim, size_t *shape, int32_t *lstrides, int32_t *rstrides) {
 
@@ -521,7 +732,8 @@ mp_obj_t ndarray_binary_modulo(ndarray_obj_t *lhs, ndarray_obj_t *rhs,
             BINARY_LOOP(results, int8_t, int8_t, int8_t, larray, lstrides, rarray, rstrides, %);
         } else if(rhs->dtype == NDARRAY_UINT16) {
             results = ndarray_new_dense_ndarray(ndim, shape, NDARRAY_INT16);
-            BINARY_LOOP(results, int16_t, int8_t, int16_t, larray, lstrides, rarray, rstrides, %);
+            // femm-qt (FEMM-MODIFICATIONS.md item 32): int8 % uint16 read the uint16 operand as int16 (the unused upstream kernel)
+            BINARY_LOOP(results, int16_t, int8_t, uint16_t, larray, lstrides, rarray, rstrides, %);
         } else if(rhs->dtype == NDARRAY_INT16) {
             results = ndarray_new_dense_ndarray(ndim, shape, NDARRAY_INT16);
             BINARY_LOOP(results, int16_t, int8_t, int16_t, larray, lstrides, rarray, rstrides, %);
@@ -727,7 +939,8 @@ mp_obj_t ndarray_binary_more(ndarray_obj_t *lhs, ndarray_obj_t *rhs,
             } else if(rhs->dtype == NDARRAY_INT16) {
                 EQUALITY_LOOP(results, array, int16_t, int16_t, larray, lstrides, rarray, rstrides, >);
             } else if(rhs->dtype == NDARRAY_FLOAT) {
-                EQUALITY_LOOP(results, array, uint16_t, mp_float_t, larray, lstrides, rarray, rstrides, >);
+                // femm-qt (FEMM-MODIFICATIONS.md item 32): int16 > float read the int16 operand as uint16 (-1 > 2.5 was True)
+                EQUALITY_LOOP(results, array, int16_t, mp_float_t, larray, lstrides, rarray, rstrides, >);
             }
         } else if(lhs->dtype == NDARRAY_FLOAT) {
             if(rhs->dtype == NDARRAY_UINT8) {
@@ -792,7 +1005,8 @@ mp_obj_t ndarray_binary_more(ndarray_obj_t *lhs, ndarray_obj_t *rhs,
             } else if(rhs->dtype == NDARRAY_INT16) {
                 EQUALITY_LOOP(results, array, int16_t, int16_t, larray, lstrides, rarray, rstrides, >=);
             } else if(rhs->dtype == NDARRAY_FLOAT) {
-                EQUALITY_LOOP(results, array, uint16_t, mp_float_t, larray, lstrides, rarray, rstrides, >=);
+                // femm-qt (FEMM-MODIFICATIONS.md item 32): int16 >= float read the int16 operand as uint16
+                EQUALITY_LOOP(results, array, int16_t, mp_float_t, larray, lstrides, rarray, rstrides, >=);
             }
         } else if(lhs->dtype == NDARRAY_FLOAT) {
             if(rhs->dtype == NDARRAY_UINT8) {
@@ -894,7 +1108,8 @@ mp_obj_t ndarray_binary_subtract(ndarray_obj_t *lhs, ndarray_obj_t *rhs,
             BINARY_LOOP(results, int16_t, int16_t, int16_t, larray, lstrides, rarray, rstrides, -);
         } else if(rhs->dtype == NDARRAY_FLOAT) {
             results = ndarray_new_dense_ndarray(ndim, shape, NDARRAY_FLOAT);
-            BINARY_LOOP(results, mp_float_t, uint16_t, mp_float_t, larray, lstrides, rarray, rstrides, -);
+            // femm-qt (FEMM-MODIFICATIONS.md item 32): int16 - float read the int16 operand as uint16 (-1 - (-2.0) was 65537)
+            BINARY_LOOP(results, mp_float_t, int16_t, mp_float_t, larray, lstrides, rarray, rstrides, -);
         }
     } else if(lhs->dtype == NDARRAY_FLOAT) {
         if(rhs->dtype == NDARRAY_UINT8) {
@@ -932,6 +1147,21 @@ mp_obj_t ndarray_binary_true_divide(ndarray_obj_t *lhs, ndarray_obj_t *rhs,
     ndarray_obj_t *results = ndarray_new_dense_ndarray(ndim, shape, NDARRAY_FLOAT);
     uint8_t *larray = (uint8_t *)lhs->array;
     uint8_t *rarray = (uint8_t *)rhs->array;
+
+    // femm-qt (FEMM-MODIFICATIONS.md item 20): an integer operand is read as a
+    // float BEFORE the division. The chains below divide in the operands' own
+    // types and only store the quotient as a float, so int16 [-1] / 3 was 0.0
+    // (numpy: -0.333) and a zero integer divisor raised the CPU's divide
+    // exception, killing the program (numpy: inf or nan). The function-pointer
+    // loop reads both as floats; float / float keeps the chain's fast path.
+    if((lhs->dtype != NDARRAY_FLOAT) || (rhs->dtype != NDARRAY_FLOAT)) {
+        mp_float_t (*get_lhs)(void *) = ndarray_get_float_function(lhs->dtype);
+        mp_float_t (*get_rhs)(void *) = ndarray_get_float_function(rhs->dtype);
+        uint8_t *array = (uint8_t *)results->array;
+        void (*set_result)(void *, mp_float_t ) = ndarray_set_float_function(NDARRAY_FLOAT);
+        FUNC_POINTER_LOOP(results, array, get_lhs, get_rhs, larray, lstrides, rarray, rstrides, lvalue/rvalue);
+        return MP_OBJ_FROM_PTR(results);
+    }
 
     #if NDARRAY_BINARY_USES_FUN_POINTER
     mp_float_t (*get_lhs)(void *) = ndarray_get_float_function(lhs->dtype);
@@ -1108,8 +1338,84 @@ mp_obj_t ndarray_binary_floor_divide(ndarray_obj_t *lhs, ndarray_obj_t *rhs,
 #endif /* NDARRAY_HAS_BINARY_OP_FLOOR_DIVIDE */
 
 #if NDARRAY_HAS_BINARY_OP_POWER
+// femm-qt (FEMM-MODIFICATIONS.md item 56): ** of two narrow integer (or
+// Boolean) arrays is an integer power, as numpy's: by squaring, in 64 bits,
+// wrapping to numpy's promoted type (uint8 with int8 is int16, int8 or int16
+// with uint16 is int32, a Boolean takes the other's type and two of them
+// int8), and a negative exponent refused as numpy refuses it. ulab made
+// every such power a float (np.array([2], int8) ** 3 was 8.0, float64).
+// int32 has its own kernel (ndarray_int32_apply), which squares already.
+static uint8_t femm_int_kind(ndarray_obj_t *a) {
+    return a->boolean ? NDARRAY_BOOL : a->dtype;
+}
+
+static uint8_t femm_power_type(uint8_t a, uint8_t b) {
+    if(a == NDARRAY_BOOL && b == NDARRAY_BOOL) return NDARRAY_INT8;
+    if(a == NDARRAY_BOOL) return b;
+    if(b == NDARRAY_BOOL) return a;
+    if(a == b) return a;
+    bool ua = (a == NDARRAY_UINT8) || (a == NDARRAY_UINT16);
+    bool ub = (b == NDARRAY_UINT8) || (b == NDARRAY_UINT16);
+    uint8_t wa = ((a == NDARRAY_UINT8) || (a == NDARRAY_INT8)) ? 8 : 16;
+    uint8_t wb = ((b == NDARRAY_UINT8) || (b == NDARRAY_INT8)) ? 8 : 16;
+    if(ua == ub) return (wa >= wb) ? a : b;
+    uint8_t uw = ua ? wa : wb, sw = ua ? wb : wa;
+    if(sw > uw) return ua ? b : a;
+    return (uw == 8) ? NDARRAY_INT16 : NDARRAY_INT32;
+}
+
+static mp_obj_t femm_binary_int_power(ndarray_obj_t *lhs, ndarray_obj_t *rhs,
+                                      uint8_t ndim, size_t *shape, int32_t *lstrides, int32_t *rstrides) {
+    uint8_t rtype = femm_power_type(femm_int_kind(lhs), femm_int_kind(rhs));
+    ndarray_obj_t *results = ndarray_new_dense_ndarray(ndim, shape, rtype);
+    mp_float_t (*get_l)(void *) = ndarray_get_float_function(lhs->dtype);
+    mp_float_t (*get_r)(void *) = ndarray_get_float_function(rhs->dtype);
+    uint8_t *la = (uint8_t *)lhs->array, *ra = (uint8_t *)rhs->array, *out = (uint8_t *)results->array;
+    size_t idx[ULAB_MAX_DIMS] = { 0 };
+    for(size_t k = 0; k < results->len; k++) {
+        int64_t base = (int64_t)get_l(la);
+        int64_t e = (int64_t)get_r(ra);
+        if(e < 0) {
+            mp_raise_ValueError(MP_ERROR_TEXT("Integers to negative integer powers are not allowed."));
+        }
+        uint64_t r = 1, b = (uint64_t)base;
+        for(; e > 0; e >>= 1) {
+            if(e & 1) r *= b;
+            b *= b;
+        }
+        switch(rtype) {
+            case NDARRAY_UINT8: *out = (uint8_t)r; break;
+            case NDARRAY_INT8: *((int8_t *)out) = (int8_t)(uint8_t)r; break;
+            case NDARRAY_UINT16: *((uint16_t *)out) = (uint16_t)r; break;
+            case NDARRAY_INT16: *((int16_t *)out) = (int16_t)(uint16_t)r; break;
+            default: *((int32_t *)out) = (int32_t)(uint32_t)r; break;
+        }
+        out += results->itemsize;
+        for(int d = ULAB_MAX_DIMS - 1; d >= ULAB_MAX_DIMS - ndim; d--) {
+            idx[d]++;
+            la += lstrides[d];
+            ra += rstrides[d];
+            if(idx[d] < shape[d]) {
+                break;
+            }
+            la -= lstrides[d] * (int32_t)shape[d];
+            ra -= rstrides[d] * (int32_t)shape[d];
+            idx[d] = 0;
+        }
+    }
+    return MP_OBJ_FROM_PTR(results);
+}
+
 mp_obj_t ndarray_binary_power(ndarray_obj_t *lhs, ndarray_obj_t *rhs,
                                             uint8_t ndim, size_t *shape, int32_t *lstrides, int32_t *rstrides) {
+
+    if((lhs->dtype != NDARRAY_FLOAT) && (rhs->dtype != NDARRAY_FLOAT)
+    #if ULAB_SUPPORTS_COMPLEX
+       && (lhs->dtype != NDARRAY_COMPLEX) && (rhs->dtype != NDARRAY_COMPLEX)
+    #endif
+    ) {
+        return femm_binary_int_power(lhs, rhs, ndim, shape, lstrides, rstrides);
+    }
 
     // Note that numpy upcasts the results to int64, if the inputs are of integer type,
     // while we always return a float array.
@@ -1174,7 +1480,8 @@ mp_obj_t ndarray_binary_power(ndarray_obj_t *lhs, ndarray_obj_t *rhs,
         } else if(rhs->dtype == NDARRAY_INT16) {
             POWER_LOOP(results, mp_float_t, int16_t, int16_t, larray, lstrides, rarray, rstrides);
         } else if(rhs->dtype == NDARRAY_FLOAT) {
-            POWER_LOOP(results, mp_float_t, uint16_t, mp_float_t, larray, lstrides, rarray, rstrides);
+            // femm-qt (FEMM-MODIFICATIONS.md item 32): int16 ** float read the int16 operand as uint16 ((-1) ** -1.0 was 1.5e-5)
+            POWER_LOOP(results, mp_float_t, int16_t, mp_float_t, larray, lstrides, rarray, rstrides);
         }
     } else if(lhs->dtype == NDARRAY_FLOAT) {
         if(rhs->dtype == NDARRAY_UINT8) {

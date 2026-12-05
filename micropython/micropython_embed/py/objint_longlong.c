@@ -171,7 +171,7 @@ mp_obj_t mp_obj_int_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t rhs_i
     #endif
     #if MICROPY_PY_BUILTINS_COMPLEX
     } else if (mp_obj_is_type(rhs_in, &mp_type_complex)) {
-        return mp_obj_complex_binary_op(op, (mp_float_t)lhs_val, 0, rhs_in);
+        return mp_obj_real_complex_binary_op(op, (mp_float_t)lhs_val, rhs_in); // FEMM patch 15
     #endif
     } else {
         // delegate to generic function to check for extra cases

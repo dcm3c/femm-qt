@@ -1,0 +1,193 @@
+diff --git a/femm-qt/micropython/micropython_embed/py/obj.h b/femm-qt/micropython/micropython_embed/py/obj.h
+index 3c9122a..441f74c 100644
+--- a/femm-qt/micropython/micropython_embed/py/obj.h
++++ b/femm-qt/micropython/micropython_embed/py/obj.h
+@@ -1180,6 +1180,8 @@ mp_obj_t mp_obj_float_binary_op(mp_binary_op_t op, mp_float_t lhs_val, mp_obj_t
+ // complex
+ void mp_obj_complex_get(mp_obj_t self_in, mp_float_t *real, mp_float_t *imag);
+ mp_obj_t mp_obj_complex_binary_op(mp_binary_op_t op, mp_float_t lhs_real, mp_float_t lhs_imag, mp_obj_t rhs_in); // can return MP_OBJ_NULL if op not supported
++// FEMM patch 15: a real left operand, CPython 3.14+'s mixed-mode arithmetic
++mp_obj_t mp_obj_real_complex_binary_op(mp_binary_op_t op, mp_float_t lhs, mp_obj_t rhs_in); // can return MP_OBJ_NULL
+ #else
+ #define mp_obj_is_float(o) (false)
+ #endif
+diff --git a/femm-qt/micropython/micropython_embed/py/objcomplex.c b/femm-qt/micropython/micropython_embed/py/objcomplex.c
+index b529b1c..9f97669 100644
+--- a/femm-qt/micropython/micropython_embed/py/objcomplex.c
++++ b/femm-qt/micropython/micropython_embed/py/objcomplex.c
+@@ -40,6 +40,8 @@
+ // so that a script's quotient and power agree with the solvers', bit for bit.
+ void femm_cquot(double ar, double ai, double br, double bi, double *rr, double *ri);
+ void femm_cpow(double ar, double ai, double br, double bi, double *rr, double *ri);
++// FEMM patch 15: CPython 3.14+'s complex product (C11 Annex G's infinities)
++void femm_cprod(double ar, double ai, double br, double bi, double *rr, double *ri);
+ 
+ typedef struct _mp_obj_complex_t {
+     mp_obj_base_t base;
+@@ -195,30 +197,108 @@ void mp_obj_complex_get(mp_obj_t self_in, mp_float_t *real, mp_float_t *imag) {
+     *imag = self->imag;
+ }
+ 
++// FEMM patch 15: a REAL left operand with a complex right one, as CPython 3.14+
++// computes it (Objects/complexobject.c, _Py_rc_sum/_diff/_prod/_quot; C11
++// Annex G): x + complex(c, d) is complex(x + c, d), x - complex(c, d) is
++// complex(x - c, -d) -- so 1.5 - 0j is (1.5-0j), the -0 kept --, x * complex(c,
++// d) is complex(x * c, x * d), and x / complex(c, d) is Smith's quotient
++// without the numerator's imaginary part (0.0 / (1e-300+0j) is -0j). Every
++// other operator treats x as complex(x, 0), as CPython does. Called by the
++// float, int and small-int operators, which passed complex(x, 0) before.
++mp_obj_t mp_obj_real_complex_binary_op(mp_binary_op_t op, mp_float_t a, mp_obj_t rhs_in) {
++    mp_float_t c, d;
++    if (!mp_obj_get_complex_maybe(rhs_in, &c, &d)) {
++        return MP_OBJ_NULL;
++    }
++    mp_float_t rr, ri;
++    switch (op) {
++        case MP_BINARY_OP_ADD:
++        case MP_BINARY_OP_INPLACE_ADD:
++            rr = a + c;
++            ri = d;
++            break;
++        case MP_BINARY_OP_SUBTRACT:
++        case MP_BINARY_OP_INPLACE_SUBTRACT:
++            rr = a - c;
++            ri = -d;
++            break;
++        case MP_BINARY_OP_MULTIPLY:
++        case MP_BINARY_OP_INPLACE_MULTIPLY:
++            rr = c * a;
++            ri = d * a;
++            break;
++        case MP_BINARY_OP_TRUE_DIVIDE:
++        case MP_BINARY_OP_INPLACE_TRUE_DIVIDE: {
++            mp_float_t abr = c < 0 ? -c : c;
++            mp_float_t abi = d < 0 ? -d : d;
++            if (abr >= abi) {
++                if (abr == 0) {
++                    mp_raise_msg(&mp_type_ZeroDivisionError, MP_ERROR_TEXT("complex divide by zero"));
++                }
++                mp_float_t ratio = d / c;
++                mp_float_t denom = c + d * ratio;
++                rr = a / denom;
++                ri = (-a * ratio) / denom;
++            } else if (abi >= abr) {
++                mp_float_t ratio = c / d;
++                mp_float_t denom = c * ratio + d;
++                rr = (a * ratio) / denom;
++                ri = (-a) / denom;
++            } else {
++                rr = ri = MICROPY_FLOAT_C_FUN(nan)("");
++            }
++            if (isnan(rr) && isnan(ri) && isfinite(a) && (isinf(abr) || isinf(abi))) {
++                mp_float_t x = MICROPY_FLOAT_C_FUN(copysign)(isinf(c) ? 1.0 : 0.0, c);
++                mp_float_t y = MICROPY_FLOAT_C_FUN(copysign)(isinf(d) ? 1.0 : 0.0, d);
++                rr = 0.0 * (a * x);
++                ri = 0.0 * (-a * y);
++            }
++            break;
++        }
++        default:
++            return mp_obj_complex_binary_op(op, a, 0, rhs_in);
++    }
++    return mp_obj_new_complex(rr, ri);
++}
++
+ mp_obj_t mp_obj_complex_binary_op(mp_binary_op_t op, mp_float_t lhs_real, mp_float_t lhs_imag, mp_obj_t rhs_in) {
+     mp_float_t rhs_real, rhs_imag;
+     if (!mp_obj_get_complex_maybe(rhs_in, &rhs_real, &rhs_imag)) {
+         return MP_OBJ_NULL; // op not supported
+     }
+ 
++    // FEMM patch 15: a REAL right operand (an int, a float, a bool) is used as
++    // it is, not as complex(x, 0) -- CPython 3.14+'s mixed-mode arithmetic,
++    // C11 Annex G.5.1: complex(a, b) + x is complex(a + x, b), so the sign of
++    // b's zero survives ((1-0j) + 1 is (2-0j)), and complex(a, b) * x is
++    // complex(a * x, b * x), with no inf * 0 nan from the missing part.
++    bool rhs_is_real = !mp_obj_is_type(rhs_in, &mp_type_complex);
++
+     switch (op) {
+         case MP_BINARY_OP_ADD:
+         case MP_BINARY_OP_INPLACE_ADD:
+             lhs_real += rhs_real;
+-            lhs_imag += rhs_imag;
++            if (!rhs_is_real) {
++                lhs_imag += rhs_imag;
++            }
+             break;
+         case MP_BINARY_OP_SUBTRACT:
+         case MP_BINARY_OP_INPLACE_SUBTRACT:
+             lhs_real -= rhs_real;
+-            lhs_imag -= rhs_imag;
++            if (!rhs_is_real) {
++                lhs_imag -= rhs_imag;
++            }
+             break;
+         case MP_BINARY_OP_MULTIPLY:
+         case MP_BINARY_OP_INPLACE_MULTIPLY: {
+-            mp_float_t real;
+             // (FEMM patch 12: the division no longer jumps here, so no label)
+-            real = lhs_real * rhs_real - lhs_imag * rhs_imag;
+-            lhs_imag = lhs_real * rhs_imag + lhs_imag * rhs_real;
+-            lhs_real = real;
++            if (rhs_is_real) {
++                lhs_real *= rhs_real;
++                lhs_imag *= rhs_real;
++            } else {
++                // FEMM patch 15: CPython 3.14+'s product (common/complex_c.h)
++                femm_cprod(lhs_real, lhs_imag, rhs_real, rhs_imag, &lhs_real, &lhs_imag);
++            }
+             break;
+         }
+         case MP_BINARY_OP_FLOOR_DIVIDE:
+diff --git a/femm-qt/micropython/micropython_embed/py/objfloat.c b/femm-qt/micropython/micropython_embed/py/objfloat.c
+index 3059d2b..cc8a94c 100644
+--- a/femm-qt/micropython/micropython_embed/py/objfloat.c
++++ b/femm-qt/micropython/micropython_embed/py/objfloat.c
+@@ -165,7 +165,7 @@ static mp_obj_t float_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t rhs
+     mp_float_t lhs_val = mp_obj_float_get(lhs_in);
+     #if MICROPY_PY_BUILTINS_COMPLEX
+     if (mp_obj_is_type(rhs_in, &mp_type_complex)) {
+-        return mp_obj_complex_binary_op(op, lhs_val, 0, rhs_in);
++        return mp_obj_real_complex_binary_op(op, lhs_val, rhs_in); // FEMM patch 15
+     }
+     #endif
+     return mp_obj_float_binary_op(op, lhs_val, rhs_in);
+diff --git a/femm-qt/micropython/micropython_embed/py/objint_longlong.c b/femm-qt/micropython/micropython_embed/py/objint_longlong.c
+index 1a6242b..a2ee916 100644
+--- a/femm-qt/micropython/micropython_embed/py/objint_longlong.c
++++ b/femm-qt/micropython/micropython_embed/py/objint_longlong.c
+@@ -171,7 +171,7 @@ mp_obj_t mp_obj_int_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t rhs_i
+     #endif
+     #if MICROPY_PY_BUILTINS_COMPLEX
+     } else if (mp_obj_is_type(rhs_in, &mp_type_complex)) {
+-        return mp_obj_complex_binary_op(op, (mp_float_t)lhs_val, 0, rhs_in);
++        return mp_obj_real_complex_binary_op(op, (mp_float_t)lhs_val, rhs_in); // FEMM patch 15
+     #endif
+     } else {
+         // delegate to generic function to check for extra cases
+diff --git a/femm-qt/micropython/micropython_embed/py/objint_mpz.c b/femm-qt/micropython/micropython_embed/py/objint_mpz.c
+index ea4e409..399356f 100644
+--- a/femm-qt/micropython/micropython_embed/py/objint_mpz.c
++++ b/femm-qt/micropython/micropython_embed/py/objint_mpz.c
+@@ -199,7 +199,7 @@ mp_obj_t mp_obj_int_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t rhs_i
+     #endif
+     #if MICROPY_PY_BUILTINS_COMPLEX
+     } else if (mp_obj_is_type(rhs_in, &mp_type_complex)) {
+-        return mp_obj_complex_binary_op(op, mpz_as_float(zlhs), 0, rhs_in);
++        return mp_obj_real_complex_binary_op(op, mpz_as_float(zlhs), rhs_in); // FEMM patch 15
+     #endif
+     } else {
+         // delegate to generic function to check for extra cases
+diff --git a/femm-qt/micropython/micropython_embed/py/runtime.c b/femm-qt/micropython/micropython_embed/py/runtime.c
+index f1e26d3..fdeec55 100644
+--- a/femm-qt/micropython/micropython_embed/py/runtime.c
++++ b/femm-qt/micropython/micropython_embed/py/runtime.c
+@@ -605,7 +605,7 @@ mp_obj_t MICROPY_WRAP_MP_BINARY_OP(mp_binary_op)(mp_binary_op_t op, mp_obj_t lhs
+         #endif
+         #if MICROPY_PY_BUILTINS_COMPLEX
+         } else if (mp_obj_is_type(rhs, &mp_type_complex)) {
+-            mp_obj_t res = mp_obj_complex_binary_op(op, (mp_float_t)lhs_val, 0, rhs);
++            mp_obj_t res = mp_obj_real_complex_binary_op(op, (mp_float_t)lhs_val, rhs); // FEMM patch 15
+             if (res == MP_OBJ_NULL) {
+                 goto unsupported_op;
+             } else {

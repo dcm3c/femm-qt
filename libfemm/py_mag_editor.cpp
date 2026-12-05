@@ -411,9 +411,9 @@ void register_mag_editor_py(MagDocument *doc) {
     });
 
     // ---- Problem info ----
-    m.def("mi_getprobleminfo", []() -> std::tuple<double, double, double, double> {
+    m.def("mi_getprobleminfo", []() -> std::tuple<int, double, double, double> {
         check_doc(s_doc, MAGERR);
-        return std::make_tuple((double)s_doc->ProblemType, s_doc->Frequency,
+        return std::make_tuple(s_doc->ProblemType, s_doc->Frequency,
                                s_doc->Depth, s_doc->lengthScale());
     });
 

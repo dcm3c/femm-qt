@@ -38,6 +38,12 @@ function z = callfemm_noeval(x)
     z = [];
 endfunction
 
+function z = callfemm_text(x)
+    global EMITTED
+    EMITTED = [EMITTED; strcat(x)];
+    z = '';
+endfunction
+
 Q = ascii(34);                       // a double quote, without quoting games
 TAB = ascii(9);
 

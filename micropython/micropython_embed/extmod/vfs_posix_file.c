@@ -42,6 +42,8 @@
 int femm_wopen_utf8(const char *utf8Path, int flags, int binary);
 #else
 #include <poll.h>
+// FEMM patch 23: open() of an escaped name, and of a directory (femm_port_hooks.c)
+int femm_open_posix(const char *path, int flags);
 #endif
 
 typedef struct _mp_obj_vfs_posix_file_t {
@@ -131,10 +133,11 @@ mp_obj_t mp_vfs_posix_file_open(const mp_obj_type_t *type, mp_obj_t file_in, mp_
     //    'b' vs 't' is already decided above, in the choice of object type.
     MP_HAL_RETRY_SYSCALL(fd, femm_wopen_utf8(fname, mode_x | mode_rw,
                                              type == &mp_type_vfs_posix_fileio || no_translate),
-                         mp_raise_OSError(err));
+                         mp_raise_OSError_with_filename(err, fname));   // FEMM patch 23
     #else
     (void)no_translate;   // FEMM patch 07: nothing translates here to begin with
-    MP_HAL_RETRY_SYSCALL(fd, open(fname, mode_x | mode_rw, 0644), mp_raise_OSError(err));
+    MP_HAL_RETRY_SYSCALL(fd, femm_open_posix(fname, mode_x | mode_rw),
+                         mp_raise_OSError_with_filename(err, fname));   // FEMM patch 23
     #endif
     o->fd = fd;
     return MP_OBJ_FROM_PTR(o);

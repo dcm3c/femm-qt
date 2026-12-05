@@ -1,0 +1,24 @@
+dtoa.c is David M. Gay's, as modified for CPython by Mark E. T. Dickinson and
+Eric V. Smith. Gay's notice, as it stands at the top of dtoa.c:
+
+ * The author of this software is David M. Gay.
+ *
+ * Copyright (c) 1991, 2000, 2001 by Lucent Technologies.
+ *
+ * Permission to use, copy, modify, and distribute this software for any
+ * purpose without fee is hereby granted, provided that this entire notice
+ * is included in all copies of any software which is or includes a copy
+ * or modification of this software and in all copies of the supporting
+ * documentation for such software.
+ *
+ * THIS SOFTWARE IS BEING PROVIDED "AS IS", WITHOUT ANY EXPRESS OR IMPLIED
+ * WARRANTY.  IN PARTICULAR, NEITHER THE AUTHOR NOR LUCENT MAKES ANY
+ * REPRESENTATION OR WARRANTY OF ANY KIND CONCERNING THE MERCHANTABILITY
+ * OF THIS SOFTWARE OR ITS FITNESS FOR ANY PARTICULAR PURPOSE.
+
+CPython's modifications to dtoa.c, pycore_dtoa.h, and the definitions copied
+into shim/pycore_interp_structs.h are distributed under the Python Software
+Foundation License, Version 2 (common/LICENSE.python, installed as
+LICENSE-Python.txt).
+
+femm_dtoa.c, femm_dtoa.h and the other files in shim/ are FEMM's own (MIT).

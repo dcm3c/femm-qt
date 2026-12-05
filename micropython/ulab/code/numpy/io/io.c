@@ -652,27 +652,23 @@ static int8_t io_format_float(ndarray_obj_t *ndarray, mp_float_t (*func)(void *)
         const int precision = 16;
     #endif
 
+    // femm-qt: mp_format_float returns the length WITHOUT the terminating NUL
+    // and its last argument is a sign character put IN FRONT of the number.
+    // Upstream took one off the length ("floats end with a '\0'"), which
+    // chopped the last digit of every real value, and passed 'j' as that
+    // sign; its complex branch was then overwritten by the real-only line
+    // after it, so a complex array was saved as its real parts alone. A
+    // complex value is written as a Python complex literal, re+imj.
     #if ULAB_SUPPORTS_COMPLEX
     if(ndarray->dtype == NDARRAY_COMPLEX) {
-        mp_float_t real = func(array);
-        mp_float_t imag = func(array + ndarray->itemsize / 2);
-        offset = mp_format_float(real, buffer, ULAB_IO_BUFFER_SIZE, 'f', precision, 'j');
-        if(imag >= MICROPY_FLOAT_CONST(0.0)) {
-            buffer[offset++] = '+';
-        } else {
-            buffer[offset++] = '-';
-        }
-        offset += mp_format_float(-imag, &buffer[offset], ULAB_IO_BUFFER_SIZE, 'f', precision, 'j');
-    }
+        mp_float_t real = *((mp_float_t *)array);
+        mp_float_t imag = *((mp_float_t *)array + 1);
+        offset = (uint8_t)mp_format_float(real, buffer, ULAB_IO_BUFFER_SIZE, 'f', precision, '\0');
+        offset += (uint8_t)mp_format_float(imag, &buffer[offset], ULAB_IO_BUFFER_SIZE - offset, 'f', precision, '+');
+        buffer[offset++] = 'j';
+    } else
     #endif
     offset = (uint8_t)mp_format_float(func(array), buffer, ULAB_IO_BUFFER_SIZE, 'f', precision, '\0');
-
-    #if ULAB_SUPPORTS_COMPLEX
-    if(ndarray->dtype != NDARRAY_COMPLEX) {
-        // complexes end with a 'j', floats with a '\0', so we have to wind back by one character
-        offset--;
-    }
-    #endif
 
     while(*delimiter != '\0') {
         buffer[offset++] = *delimiter++;

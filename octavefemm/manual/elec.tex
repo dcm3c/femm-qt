@@ -583,6 +583,7 @@ no-underscore naming convention.
 
 This integral a single result for field intensity, flux density, contour length, and torque.  For force, an array with
 two elements is returned representing force in the $x$ and $y$ or $r$ and $z$ directions.
+Integrals of the field are exact for the computed solution, integrated element by element, and are taken just to the left of the contour as it was drawn; on the outer boundary of a model, draw the contour with the model on its left or the result is zero. Both are described in the FEMM manual.
 
 \item \texttt{eo\_blockintegral(type)} Calculates a block integral for the selected
 blocks

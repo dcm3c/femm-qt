@@ -112,6 +112,15 @@ void register_common_editor(femm_py::Module &m, const std::string &P,
         a.ArcLength = arclen;
         a.MaxSideLength = maxseg;
         if (a.n0 >= 0 && a.n1 >= 0 && a.n0 != a.n1) s_doc->AddArcSegment(a);
+        // FEMM 4.2 ends every *_addarc with UnselectAll (all four physics,
+        // e.g. CDRAWLUA.CPP lua_addarc), and scripts depend on it: one that
+        // adds a label, selects it and sets its properties in a loop with an
+        // arc drawn each time, and never clears the selection itself, has
+        // each set apply to that one label only. Without this every label
+        // stayed selected and the last set overwrote them all -- material,
+        // mesh size and group (reported against 5.0.20261112). The other
+        // add commands do not clear the selection in 4.2, and do not here.
+        s_doc->UnselectAll();
     });
 
     // --- Selection ---
@@ -256,7 +265,7 @@ void register_common_editor(femm_py::Module &m, const std::string &P,
     // --- Mesh / solve ---
     m.def(P + "_createmesh", [&s_doc, errmsg]() -> int {
         CHK();
-        char msg[256] = {};
+        char msg[1024] = {};   // the mesher's own reason can run to several hundred characters
         int nodes = 0;
         int ret = createMeshForDocument(s_doc, msg, sizeof(msg), &nodes);
         if (ret != 0) throw std::runtime_error(msg);
@@ -264,7 +273,7 @@ void register_common_editor(femm_py::Module &m, const std::string &P,
     });
     auto analyze_fn = [&s_doc, errmsg](std::optional<int> hide) {
         CHK();
-        char msg[256] = {};
+        char msg[1024] = {};   // the mesher's own reason can run to several hundred characters
         int ret = analyzeDocument(s_doc, hide.value_or(0), msg, sizeof(msg));
         if (ret != 0) throw std::runtime_error(msg);
     };

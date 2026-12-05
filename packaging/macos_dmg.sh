@@ -179,7 +179,7 @@ ln -s /Applications "$STAGE/Applications"
 # ---- One folder to drag, and it lands in the Linux layout ------------
 # Everything the user needs outside the bundle goes into a single FEMM/
 # directory, so the whole install is two drags: the app onto Applications,
-# and this onto Documents. Separate Examples, Bindings and Documentation
+# and this into the home folder. Separate Examples, Bindings and Documentation
 # folders at the root would be three more things to drag and three more
 # things to forget.
 #
@@ -256,7 +256,7 @@ it under another name, and running an analysis writes the model back before
 solving. Inside the application itself nothing is writable, so the examples
 cannot run there.
 
-Dropping FEMM into Documents gives you:
+Dropping FEMM into your home folder gives you:
 
   ~/FEMM/examples    models and scripts, for every language
   ~/FEMM/docs        the manual and the per-binding guides
@@ -337,16 +337,31 @@ mkdir -p "$OUT_DIR"
 rm -f "$DMG"
 
 # ---- Build the image -------------------------------------------------
-# UDZO is the usual compressed read-only format. -srcfolder takes the
-# staging directory as the volume's contents.
+# UDZO is the usual compressed read-only format, and the staging directory
+# becomes the volume's contents.
+#
+# macOS 27 deprecates "hdiutil create" in favour of "diskutil image create
+# from", which builds an APFS volume from a folder (it has no HFS+ option).
+# APFS is fine here: the app needs macOS 13.3 or later, and every macOS since
+# 10.13 mounts APFS images. Where diskutil lacks the "image" verb, the old
+# hdiutil call is used, with HFS+ as before.
 echo "Creating $DMG ..."
-hdiutil create \
-    -volname "$VOLNAME" \
-    -srcfolder "$STAGE" \
-    -fs HFS+ \
-    -format UDZO \
-    -quiet \
-    "$DMG"
+if diskutil image create from --help >/dev/null 2>&1; then
+    # It prints a running "[n% completed]"; the result is checked below.
+    diskutil image create from \
+        --format UDZO \
+        --volumeName "$VOLNAME" \
+        "$STAGE" \
+        "$DMG" >/dev/null
+else
+    hdiutil create \
+        -volname "$VOLNAME" \
+        -srcfolder "$STAGE" \
+        -fs HFS+ \
+        -format UDZO \
+        -quiet \
+        "$DMG"
+fi
 
 # ---- Sign, notarise and staple the image ------------------------------
 # The app inside was already signed (and possibly notarised and stapled) by
@@ -381,9 +396,19 @@ fi
 
 echo
 echo "Contents:"
-hdiutil attach "$DMG" -nobrowse -quiet -mountpoint "$STAGE/mnt"
-ls -1 "$STAGE/mnt" | sed 's/^/  /'
-hdiutil detach "$STAGE/mnt" -quiet
+# macOS 27 deprecates "hdiutil attach" and "hdiutil detach" in favour of
+# "diskutil image attach" and "diskutil eject" (each prints a WARNING naming
+# its replacement). Use the new pair where diskutil has the "image" verb, and
+# the old one on the earlier macOS releases that lack it.
+if diskutil image attach --help >/dev/null 2>&1; then
+    diskutil image attach --readOnly --nobrowse --mountPoint "$STAGE/mnt" "$DMG" >/dev/null
+    ls -1 "$STAGE/mnt" | sed 's/^/  /'
+    diskutil eject "$STAGE/mnt" >/dev/null
+else
+    hdiutil attach "$DMG" -nobrowse -quiet -mountpoint "$STAGE/mnt"
+    ls -1 "$STAGE/mnt" | sed 's/^/  /'
+    hdiutil detach "$STAGE/mnt" -quiet
+fi
 echo
 
 # ---- What this image will do on someone else's Mac --------------------

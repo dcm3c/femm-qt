@@ -1,52 +1,31 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 David Meeker and contributors
 
-// pre_prefs_dialog.h — Preprocessor preferences dialog
+// pre_prefs_dialog.h — one physics' preprocessor page of the Preferences
+// dialog (preferences_dialog.h). Each physics has its own, as in FEMM 4.2.
+// The values live in libfemm/femm_prefs.h's file, section
+// "<physics> preprocessor", where femm_headless reads the new-document
+// defaults too.
 #ifndef PRE_PREFS_DIALOG_H
 #define PRE_PREFS_DIALOG_H
 
-#include <QDialog>
-#include <QCheckBox>
-#include <QComboBox>
-#include <QPushButton>
+#include <QWidget>
 
+class QCheckBox;
+class QComboBox;
 class PyLineEdit;
 
-class PrePrefsDialog : public QDialog {
+class PrePrefsPage : public QWidget {
     Q_OBJECT
 public:
-    PrePrefsDialog(int physicsType = 0, QWidget *parent = nullptr);
+    explicit PrePrefsPage(int physicsType, QWidget *parent = nullptr);
 
-    bool showGrid() const;
-    bool snapGrid() const;
-    bool showNames() const;
-    bool smartMesh() const;
-    double precision() const;
-    double minAngle() const;
-    double depth() const;
-    int lengthUnits() const;
-    int problemType() const;
-
-    void setShowGrid(bool on);
-    void setSnapGrid(bool on);
-    void setShowNames(bool on);
-    void setSmartMesh(bool on);
-    void setPrecision(double p);
-    void setMinAngle(double a);
-    void setDepth(double d);
-    void setLengthUnits(int u);
-    void setProblemType(int t);
-    double frequency() const;
-    void setFrequency(double f);
-
-private slots:
-    void onModifyColor();
-    void onResetColors();
-    void accept() override;
+    void load();   // widgets <- preferences store
+    void save();   // preferences store <- widgets (the caller writes the file)
 
 private:
-    QComboBox *m_colorList;
-    QCheckBox *m_showGrid, *m_snapGrid, *m_showNames, *m_smartMesh;
+    int m_physics;
+    QCheckBox *m_showGrid, *m_snapGrid, *m_showNames, *m_showBCs, *m_smartMesh;
     PyLineEdit *m_precision, *m_minAngle, *m_depth, *m_frequency;
     QComboBox *m_lengthUnits, *m_problemType;
 };

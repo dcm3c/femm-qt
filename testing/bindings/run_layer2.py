@@ -22,9 +22,14 @@ Hosts that are not installed are skipped, loudly. Nothing here is fatal on a
 machine with only Python.
 """
 import argparse
+import os
+
+# Built-in defaults only: the user's preferences file (libfemm/femm_prefs.h)
+# must not change what the bindings compute. Inherited by every engine the
+# hosts start.
+os.environ["FEMM_NO_PREFS"] = "1"
 import io
 import re
-import os
 import shutil
 import subprocess
 import sys
@@ -43,6 +48,10 @@ SCENARIOS = [
     # exercising complex ARGUMENTS -- no upstream suite sends one.
     ("phasecurrent", "l2_phase", "PhaseCompare.py",
      "@l2_phase_reference.py", 14),
+    # A reply that IS text: the eight *_gettitle, on a path with I, i, e, spaces
+    # and umlauts. Every binding's callfemm rewrote such a reply (I to 1j, e to
+    # *^, ...) before evaluating it, and nothing here asked for text.
+    ("text", "l2_text", "TextCompare.py", "@l2_text_reference.py", 8),
 ]
 
 # Each entry: label, driver, how to find the host, how to invoke it.

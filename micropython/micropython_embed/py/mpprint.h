@@ -38,6 +38,11 @@
 #define PF_FLAG_SHOW_OCTAL_LETTER (0x080)
 #define PF_FLAG_ALWAYS_DECIMAL    (0x100)
 #define PF_FLAG_SEP_POS           (9) // must be above all the above PF_FLAGs
+// FEMM patch 22: the fraction's grouping character (CPython 3.14's '.3,f')
+// in the 8 bits above the integer part's, and CPython's Py_DTSF_ADD_DOT_0
+// (a float formatted with no presentation type keeps its '.0') above that
+#define PF_FLAG_FRAC_SEP_POS      (17)
+#define PF_FLAG_ADD_DOT_0         (1u << 25)
 
 #if MICROPY_PY_IO && MICROPY_PY_SYS_STDFILES
 #define MP_PYTHON_PRINTER &mp_sys_stdout_print

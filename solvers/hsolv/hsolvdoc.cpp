@@ -39,6 +39,12 @@ Chsolvdoc::Chsolvdoc()
 	meshnode=0;
 	meshele=0;
 	Tprev=0;
+	// A model with no [dT] line (every steady-state .feh, e.g. htutor.feh)
+	// left dT uninitialised. The document lives on main's stack, so on macOS
+	// it held whatever was there; non-zero sent AnalyzeProblem down the
+	// transient branch, which reads Tprev -- null without a previous
+	// solution -- and hsolv crashed (SIGSEGV, prob1big.cpp "be[0]+=K*Tprev").
+	dT=0;
 	blockproplist=0;
 	lineproplist=0;
 	nodeproplist=0;
@@ -133,7 +139,7 @@ int Chsolvdoc::OnOpenDocument()
 		if( _strnicmp(q,"[lengthunits]",13)==0){
 			v=StripKey(s);
 			sscanf(v,"%s",q);
-			if( _strnicmp(q,"inches",6)==0) LengthUnits=0;
+			if( _strnicmp(q,"inches",2)==0) LengthUnits=0;
 			else if( _strnicmp(q,"millimeters",11)==0) LengthUnits=1;
 			else if( _strnicmp(q,"centimeters",1)==0) LengthUnits=2;
 			else if( _strnicmp(q,"mils",4)==0) LengthUnits=4;

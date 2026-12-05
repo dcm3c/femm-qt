@@ -25,7 +25,7 @@ if(WIN32)
 endif()
 
 # CComplex number type
-add_library(complex STATIC "${COMMON_DIR}/complex.cpp")
+add_library(complex STATIC "${COMMON_DIR}/complex.cpp" "${COMMON_DIR}/complex_cmath.cpp")
 target_include_directories(complex PUBLIC "${COMMON_DIR}")
 target_compile_definitions(complex PRIVATE "I=CComplex(0,1)")
 

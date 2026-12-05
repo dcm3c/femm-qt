@@ -17,21 +17,35 @@
 
 // TODO: implement cumsum
 
+// femm-qt (FEMM-MODIFICATIONS.md item 49): the counter is a size_t and the
+// index an int32 (the result is int32, numpy's int64 here). Both were
+// uint16_t: along an axis longer than 65535 the counter wrapped and the loop
+// never ended (np.max(a, axis=1) and argmax hung), and an index past 32767
+// came out negative in the int16 result (39999 as -25537).
+// femm-qt (FEMM-MODIFICATIONS.md item 50): a nan wins, and the first nan
+// is kept (numpy propagates nan through min/max, and argmin/argmax give the
+// index of the first one). A nan compares false with everything, so the
+// result depended on where the nan stood: min([1, nan, 0]) was 0 while
+// min([nan, 1, 0]) was nan. The loop runs to the end either way, since the
+// callers step the pointer back by the whole axis. For an integer type
+// v != v is always false, and the compiler drops the test.
 #define RUN_ARGMIN1(ndarray, type, array, results, rarray, index, op)\
 ({\
-    uint16_t best_index = 0;\
+    int32_t best_index = 0;\
     type best_value = *((type *)(array));\
     if(((op) == NUMERICAL_MAX) || ((op) == NUMERICAL_ARGMAX)) {\
-        for(uint16_t i=0; i < (ndarray)->shape[(index)]; i++) {\
-            if(*((type *)(array)) > best_value) {\
+        for(size_t i=0; i < (ndarray)->shape[(index)]; i++) {\
+            type v_ = *((type *)(array));\
+            if((best_value == best_value) && ((v_ != v_) || (v_ > best_value))) {\
                 best_index = i;\
                 best_value = *((type *)(array));\
             }\
             (array) += (ndarray)->strides[(index)];\
         }\
     } else {\
-        for(uint16_t i=0; i < (ndarray)->shape[(index)]; i++) {\
-            if(*((type *)(array)) < best_value) {\
+        for(size_t i=0; i < (ndarray)->shape[(index)]; i++) {\
+            type v_ = *((type *)(array));\
+            if((best_value == best_value) && ((v_ != v_) || (v_ < best_value))) {\
                 best_index = i;\
                 best_value = *((type *)(array));\
             }\
@@ -46,14 +60,19 @@
     (rarray) += (results)->itemsize;\
 })
 
+// femm-qt (FEMM-MODIFICATIONS.md item 30): an integer sum accumulates in 64
+// bits and is stored as the result's int32 (numpy accumulates integers in
+// int64; ulab has no int64). It accumulated in the input's own type, so a
+// uint8 column of 1, 2, 0, 255 summed to 2.
 #define RUN_SUM1(type, array, results, rarray, ss)\
 ({\
-    type sum = 0;\
+    int64_t sum = 0;\
     for(size_t i=0; i < (ss).shape[0]; i++) {\
         sum += *((type *)(array));\
         (array) += (ss).strides[0];\
     }\
-    memcpy((rarray), &sum, (results)->itemsize);\
+    int32_t sum32 = (int32_t)sum;\
+    memcpy((rarray), &sum32, (results)->itemsize);\
     (rarray) += (results)->itemsize;\
 })
 

@@ -18,7 +18,7 @@ scripting files are text, they can be edited with any text editor
 ({\em e.g.} notepad).
 
 In addition to the standard Python command set described in \cite{micropythondoc}, a number of
-FEMM-specific functions have been added for manipulating files in
+FEMM-specific functions have been added for building and analyzing models in
 both the pre- and post-processor.  These commands are described in
 the following sections.
 
@@ -94,20 +94,29 @@ These need no installation --- just {\tt import}:
 
 \begin{itemize}
 \item{\tt numpy}, {\tt scipy} --- arrays and linear algebra, provided by
-\verb+ulab+.  Much, but not all, of the NumPy API; \verb+import numpy as np+
-works as it would in desktop Python.
-\item{\tt math}, {\tt cmath} --- real and complex mathematics.
+\verb+ulab+ with FEMM's additions, and much of {\tt scipy} with {\tt scipy}'s
+own arguments and results (see the chapter on plotting with matplotlib).  Much,
+but not all, of the NumPy API; \verb+import numpy as np+ works as it would in
+desktop Python.
+\item{\tt math}, {\tt cmath} --- real and complex mathematics, including
+{\tt log10}, {\tt log2}, the hyperbolic functions and their inverses,
+{\tt erf}, {\tt gamma}, {\tt isclose} and {\tt factorial}.
 \item{\tt os}, {\tt os.path} --- files and directories (see the next
 section).
 \item{\tt sys} --- {\tt argv}, {\tt path}, {\tt modules}, {\tt platform},
 {\tt version}.
-\item{\tt time} --- {\tt time()}, {\tt localtime()}, {\tt gmtime()},
-{\tt mktime()}, {\tt sleep()}, and the {\tt ticks\_ms}/{\tt ticks\_diff}
-pair for timing.  Seconds are counted from 1970 and {\tt time()} returns a
-float, as in desktop Python.  {\tt localtime()} and {\tt mktime()} work in
-the machine's own timezone and {\tt gmtime()} in UTC, again as in desktop
-Python.  {\tt sleep()} keeps the user interface responsive, so a delay in a
-script does not freeze the window.
+\item{\tt time} --- as in desktop Python: {\tt time()}, {\tt sleep()},
+{\tt localtime()}, {\tt gmtime()} and {\tt mktime()}, with the result a
+{\tt struct\_time} ({\tt t.tm\_year}, {\tt t.tm\_hour}, \ldots);
+{\tt strftime()}, {\tt strptime()}, {\tt asctime()} and {\tt ctime()};
+{\tt timezone}, {\tt altzone}, {\tt daylight} and {\tt tzname}; and the
+clocks for timing, {\tt perf\_counter()}, {\tt monotonic()},
+{\tt process\_time()} and {\tt thread\_time()}.  Seconds are counted from
+1970.  {\tt localtime()} and {\tt mktime()} work in the machine's own
+timezone, for any year (desktop Python on Windows stops at 1970), and
+{\tt gmtime()} in UTC.  {\tt sleep()} keeps the user interface responsive,
+so a delay in a script does not freeze the window.  To time part of a
+script, take the difference of two {\tt perf\_counter()} readings.
 \item{\tt datetime} --- {\tt datetime}, {\tt date}, {\tt time},
 {\tt timedelta} and {\tt timezone}, with {\tt strftime()},
 {\tt strptime()}, {\tt isoformat()}, {\tt fromisoformat()} and
@@ -116,13 +125,31 @@ script does not freeze the window.
 specifiers inside f-strings --- write {\tt d.strftime("\%Y-\%m-\%d")}
 rather than \verb+f"{d:%Y-%m-%d}"+, which this interpreter cannot dispatch.
 Month and day names are always English.
-\item{\tt json}, {\tt re} --- reading and writing JSON, and regular
-expressions.  {\tt re} covers the usual syntax including counted repetition
-({\tt \textbackslash d\{4\}}), and provides {\tt findall}, {\tt finditer},
-{\tt split}, {\tt sub}, {\tt subn}, {\tt fullmatch} and {\tt escape}.  Three
-things it does not have: the flags ({\tt re.IGNORECASE} and friends), lookahead
-and lookbehind, and named groups.  All three fail immediately rather than
-quietly doing the wrong thing, so a pattern that compiles behaves as it reads.
+\item{\tt json} --- reading and writing JSON, as in desktop Python:
+{\tt dumps}, {\tt loads}, {\tt dump} and {\tt load} with all their options
+({\tt indent}, {\tt sort\_keys}, {\tt default}, {\tt object\_hook} and the
+rest), {\tt JSONEncoder}, {\tt JSONDecoder}, and {\tt JSONDecodeError}, which
+gives the line and column of a fault.  A value with no JSON form raises
+{\tt TypeError} rather than being written as something that is not JSON.  One
+difference: a dictionary's keys are written in this interpreter's own order,
+not the order they were added; {\tt sort\_keys=True} gives a fixed order.
+\item{\tt re} --- regular expressions, as in desktop Python, on a smaller
+engine.  Supported: character classes, {\tt .}, {\tt \textbackslash d},
+{\tt \textbackslash w} and {\tt \textbackslash s} (on accented, Greek and
+Cyrillic letters too), the escapes ({\tt \textbackslash t},
+{\tt \textbackslash n}, {\tt \textbackslash x41}, {\tt \textbackslash u00e4},
+\ldots), groups, alternation, greedy and non-greedy repetition including
+{\tt \{m,n\}}, {\tt \^{}} and {\tt \$}; the flags {\tt re.IGNORECASE},
+{\tt re.DOTALL}, {\tt re.VERBOSE} and {\tt re.ASCII} (also written
+{\tt (?i)} and so on at the start of a pattern); {\tt match}, {\tt search},
+{\tt fullmatch}, {\tt findall}, {\tt finditer}, {\tt split}, {\tt sub},
+{\tt subn} and {\tt escape}, and the match and pattern objects with their
+methods.  Not supported, and refused with an error when the pattern is
+compiled: {\tt \textbackslash b}, {\tt \textbackslash B},
+{\tt \textbackslash A}, {\tt \textbackslash Z}, back-references
+({\tt \textbackslash 1}), named groups, lookahead and lookbehind, and
+{\tt re.MULTILINE} (split the text into lines and match each instead).  So a
+pattern that compiles means what it means in desktop Python.
 \item{\tt csv} --- reading and writing comma-separated files, with
 {\tt reader}, {\tt writer}, {\tt DictReader}, {\tt DictWriter},
 {\tt Sniffer} and the dialect registry.  Writing a CSV file is worth one
@@ -138,10 +165,10 @@ note: open it with \verb+newline=""+, as in
 \end{verbatim}
 
 \noindent
-Without \verb+newline=""+ every line ends with an extra carriage return,
+On Windows, without \verb+newline=""+ every line ends with an extra carriage return,
 and Excel then shows a blank row between each pair of records.  This is
-not a FEMM quirk --- desktop Python behaves the same way on Windows, and
-for the same reason.  A file being read benefits from it too: it is what
+not a FEMM quirk --- desktop Python behaves the same way, for the same
+reason.  Using it everywhere keeps a script portable.  A file being read benefits from it too: it is what
 lets a quoted field contain a line break.
 \item{\tt random} --- {\tt random()}, {\tt uniform()}, {\tt randint()},
 {\tt choice()}, {\tt seed()}.  Seeded from the clock at startup, so results
@@ -160,7 +187,28 @@ models:
 \noindent
 {\tt *}, {\tt ?} and {\tt [abc]} work in any part of the path, and
 \verb+glob.glob("**/*.fem", recursive=True)+ walks subfolders too.  Results
-come back unsorted, as in desktop Python --- sort them if the order matters.
+come back unsorted, as in desktop Python --- sort them if the order matters
+--- and are joined as desktop Python joins them, so on Windows the example
+above gives \verb+models\a.fem+.  {\tt root\_dir}, {\tt include\_hidden} and
+bytes patterns work as there; {\tt glob.translate()} is not provided.
+\item Text encodings --- {\tt str.encode()}, {\tt bytes.decode()}, and
+{\tt str()} and {\tt bytes()} given an encoding, know UTF-8, ASCII, Latin-1
+and Windows' cp1252, with desktop Python's error handlers
+({\tt "strict"}, {\tt "ignore"}, {\tt "replace"}, {\tt "backslashreplace"},
+{\tt "surrogateescape"}, {\tt "surrogatepass"}, {\tt "xmlcharrefreplace"}).
+Text that will not convert raises {\tt UnicodeDecodeError} or
+{\tt UnicodeEncodeError}, as there; any other encoding raises
+{\tt LookupError}.  One limit: {\tt open()} in text mode reads and writes
+UTF-8 whatever {\tt encoding=} says, and does not take {\tt errors=}.  For a
+file in another encoding, such as a CSV exported on Windows, open it in
+binary mode and convert the text yourself:
+
+\begin{verbatim}
+    with open(path, "rb") as f:
+        text = f.read().decode("cp1252")
+    with open(path, "wb") as f:
+        f.write(text.encode("cp1252"))
+\end{verbatim}
 \item{\tt os}, {\tt shutil}, {\tt tempfile} --- files and directories.
 {\tt shutil} adds {\tt copyfile}, {\tt copy}, {\tt copytree}, {\tt move} and
 {\tt rmtree} on top of what {\tt os} offers, which is what a script moving
@@ -192,6 +240,36 @@ These four are different from everything above: they are not
 part of FEMM but are forwarded to a Python installation on the machine, so
 they need one (see the {\em Plotting with matplotlib} chapter, which also
 covers reaching any other Python package the same way).
+\end{itemize}
+
+The built-in modules are MicroPython's versions or close ports of them, and
+some are subsets: {\tt re} has no flags, {\tt string} has no {\tt Template},
+and {\tt numpy.savetxt} has no {\tt fmt}, for instance.  The MicroPython
+library documentation describes each C module as implemented.
+
+\subsection*{Differences from CPython}
+
+A few things in the language itself behave differently from CPython:
+\begin{itemize}
+\item A dictionary does not keep its keys in the order they were added.
+CPython has done so since version 3.7; here a loop over a dictionary, its
+{\tt keys()} or its {\tt items()} visits the keys in an order of its own.  A
+script that builds a table from a dictionary and prints it, or writes it to a
+file, should give the order it wants itself: loop over a list of the keys, or
+over {\tt sorted(d)}, or use {\tt collections.OrderedDict}, which does keep
+the order.
+\item A function cannot be given attributes of its own ({\tt f.count = 0}
+raises {\tt AttributeError}); {\tt f.\_\_name\_\_} is available for a function
+the script defines, not for a built-in such as {\tt len}.
+\item Strings have the common methods, including {\tt ljust}, {\tt rjust},
+{\tt center}, {\tt zfill}, {\tt partition} and {\tt splitlines}, but not
+{\tt title}, {\tt swapcase}, {\tt casefold}, {\tt expandtabs},
+{\tt removeprefix}, {\tt removesuffix} or {\tt isidentifier}.  Formatting
+with {\tt \%}, {\tt format()} and f-strings, widths and alignment included,
+is CPython's.
+\item {\tt math} and {\tt cmath} are not subsets: they have every function
+of CPython 3.15's, {\tt math.hypot}, {\tt fsum}, {\tt isqrt}, {\tt comb} and
+the {\tt math.integer} module included.
 \end{itemize}
 
 \subsection*{Memory}
@@ -226,52 +304,120 @@ drops them can run out of handles before it finishes.  Use
 \verb+with open(...) as f:+, which closes at the end of the block, or call
 {\tt f.close()}.
 
-MicroPython's versions of these are subsets.  The differences are usually
-small but occasionally surprising: {\tt re} has no module-level
-{\tt split()}, for instance --- use \verb+re.compile(pattern).split(s)+.
-The MicroPython library documentation describes each module as implemented.
+\subsection*{When an analysis fails} \label{solverexitcodes}
+
+If the solver cannot finish, {\tt mi\_analyze}, {\tt ei\_analyze}, {\tt
+hi\_analyze} and {\tt ci\_analyze} raise an error that names the failure and
+the solver's exit code, for example
+\begin{verbatim}
+Solver failed: meshing failed (exit code 13)
+\end{verbatim}
+A script can catch it with {\tt try}/{\tt except}.  The codes are the same for
+all four solvers:
+
+\begin{center}
+\begin{tabular}{rl} \hline
+Code & Meaning \\ \hline
+1 & The solver was started with invalid arguments \\
+2 & The mesh could not be generated or loaded \\
+3 & \parbox[t]{0.75\textwidth}{The previous solution could not be loaded (an
+incremental magnetics problem, or a transient heat flow problem)} \\
+4 & Out of memory while setting up the matrix \\
+5 & \parbox[t]{0.75\textwidth}{The solve failed: out of memory, no convergence,
+or an ill-posed problem} \\
+6 & The results file could not be written \\
+7 & The problem file could not be loaded \\
+8 & {\em Reserved} (not returned) \\
+9 & \parbox[t]{0.75\textwidth}{An axisymmetric geometry extends to $r<0$; move
+it onto or to the right of the $r=0$ axis} \\
+10 & \parbox[t]{0.75\textwidth}{A region has no material assigned (a block
+label left as {\tt <None>})} \\
+11 & The problem file could not be found \\
+12 & The problem file could not be parsed \\
+13 & Meshing failed \\ \hline
+\end{tabular}
+\end{center}
+
+The solver's own description of the problem appears in its progress window.
+To see it, run the analysis with the window shown ({\tt mi\_analyze(0)}, or
+no argument) from the graphical program; with the window hidden, and under
+{\tt femm\_headless}, which has no window, the error above is all that is
+reported.
 
 \section{Files and Directories}
 
-The {\tt os} module provides the file and directory operations a script
-usually needs, with the spelling Python programmers expect:
+The {\tt os} and {\tt os.path} modules work as they do in desktop Python
+(CPython): the same names, the same arguments, including keyword
+arguments, and the same errors.
 
 \begin{itemize}
 \item{\tt os.getcwd()}, {\tt os.chdir(path)} --- read and set the working
-directory.  {\tt getcwd()} and {\tt setcurrentdirectory()} are the same
-two calls under FEMM's own names.
-\item{\tt os.listdir([path])} --- the names in a directory, as a list.
-\item{\tt os.mkdir(path)}, {\tt os.makedirs(path)} --- create one
-directory, or a directory and any missing parents.
+directory.  {\tt getcwd()} and {\tt setcurrentdirectory()} are FEMM's own
+names for the same two calls.
+\item{\tt os.listdir([path])}, {\tt os.scandir([path])},
+{\tt os.walk(top)} --- the names in a directory, its entries, and a walk
+of a whole directory tree.
+\item{\tt os.mkdir(path)}, {\tt os.makedirs(path, exist\_ok=False)} ---
+create one directory, or a directory and any missing parents.
 \item{\tt os.remove(path)} ({\tt os.unlink}), {\tt os.rmdir(path)},
-{\tt os.rename(old, new)}.
-\item{\tt os.stat(path)} --- a ten-element tuple, as in MicroPython:
-mode, inode, device, links, uid, gid, size, and the access, modification
-and creation times.  Element 6 is the size in bytes.
-\item{\tt os.path.exists}, {\tt isdir}, {\tt isfile}, {\tt getsize},
-{\tt abspath}, {\tt join}, {\tt split}, {\tt splitext}, {\tt dirname},
-{\tt basename} --- the usual path helpers.
+{\tt os.removedirs(path)}.
+\item{\tt os.rename(old, new)}, {\tt os.replace(old, new)},
+{\tt os.renames(old, new)}.  On Windows {\tt os.rename} fails if
+{\tt new} exists; {\tt os.replace} overwrites it.
+\item{\tt os.stat(path)} --- the file's size, times and kind, as
+attributes ({\tt st\_size}, {\tt st\_mtime}, {\tt st\_mode}, \ldots) or as
+a ten-element tuple.  Also {\tt os.utime}, {\tt os.access} and
+{\tt os.truncate}.
+\item{\tt os.environ}, {\tt os.getenv(name, default)} --- the
+environment.  Setting an item of {\tt os.environ} changes it for this
+process and for programs it starts.
+\item{\tt os.system(command)}, {\tt os.startfile(path)} (Windows),
+{\tt os.getpid()}, {\tt os.cpu\_count()}, {\tt os.urandom(n)}.  On Windows
+{\tt os.system} returns the command's exit code; on macOS and Linux it
+returns a wait status (768 for an exit code of 3), which
+{\tt os.waitstatus\_to\_exitcode()} turns into the exit code, as in desktop
+Python.
+\item{\tt os.sep}, {\tt os.linesep}, {\tt os.pathsep}, {\tt os.name},
+{\tt os.curdir}, {\tt os.pardir}, {\tt os.devnull}.
+\item{\tt os.path} --- {\tt join}, {\tt split}, {\tt splitext},
+{\tt dirname}, {\tt basename}, {\tt abspath}, {\tt normpath},
+{\tt relpath}, {\tt realpath}, {\tt isabs}, {\tt exists}, {\tt isfile},
+{\tt isdir}, {\tt getsize}, {\tt getmtime}, {\tt expanduser},
+{\tt expandvars}, {\tt commonpath}, {\tt splitdrive} and the rest.
 \end{itemize}
 
-A failed operation raises {\tt OSError}, so a script can guard one in the
-normal way:
+A failed operation raises {\tt OSError}, or the subclass of it that says
+what went wrong --- {\tt FileNotFoundError}, {\tt FileExistsError},
+{\tt PermissionError}, {\tt NotADirectoryError}.  The exception carries
+{\tt errno}, {\tt strerror} and {\tt filename}.  Python's own
+{\tt open()} raises the same exceptions.
 
 \begin{verbatim}
     import os
-    if not os.path.exists(outdir):
-        os.makedirs(outdir)
+    os.makedirs(outdir, exist_ok=True)
     for name in os.listdir(indir):
         if os.path.splitext(name)[1] == ".fem":
             open(os.path.join(indir, name))
             mi_analyze()
+    try:
+        os.remove(os.path.join(outdir, "old.csv"))
+    except FileNotFoundError:
+        pass
 \end{verbatim}
 
-Paths behave the same way here as in every other FEMM command: a
-backslash is accepted and normalized to a forward slash, and results come
-back with forward slashes on all platforms.  Accented and non-Latin
-directory names work --- {\tt os}, the FEMM commands, Python's own
-{\tt open()} and {\tt import} all agree about which file a path names,
-and a module kept in such a directory can be imported like any other.
+Either separator is accepted in a path, on every platform and by every
+FEMM command.  What {\tt os} returns is in the platform's own form, as in
+CPython: on Windows {\tt os.sep} is a backslash, and {\tt os.getcwd()},
+{\tt os.path.abspath()} and {\tt os.path.join()} answer with
+backslashes.  Accented and non-Latin directory names work --- {\tt os},
+the FEMM commands, Python's own {\tt open()} and {\tt import} all agree
+about which file a path names, and a module kept in such a directory can
+be imported like any other.
+
+Not provided: file-descriptor I/O ({\tt os.open}, {\tt os.read},
+{\tt os.write}; use {\tt open()}), starting and controlling other
+processes beyond {\tt os.system}, and links and permissions
+({\tt os.symlink}, {\tt os.chmod}).
 
 Files opened in text mode behave as they do in desktop Python: a
 {\tt \textbackslash n} is written as the platform's line ending and read
@@ -293,41 +439,40 @@ intent should be unambiguous.
 \subsection*{Writing results as a table}
 
 A parameter sweep usually ends with a table of numbers destined for a
-spreadsheet or a plotting program.  There is no {\tt csv} module, but for a
-purely numeric table {\tt numpy} writes and reads one directly:
+spreadsheet or a plotting program.  The {\tt csv} module writes one,
+and handles mixed text and numbers and any quoting a field needs:
 
 \begin{verbatim}
-    import numpy as np
-
-    data = np.array([[0.0, 1.50, 0.021],
-                     [0.5, 1.25, 0.019]])
-    np.savetxt("sweep.csv", data, delimiter=",", header="angle,By,torque")
-
-    back = np.loadtxt("sweep.csv", delimiter=",")
-\end{verbatim}
-
-{\tt savetxt} accepts {\tt delimiter} and {\tt header} (the header line is
-written with a leading {\tt \#}); it does not accept a {\tt fmt} argument,
-and writes fifteen decimal places.
-
-When the columns are not all numbers --- a material name beside a force, say
---- or when the header must not begin with a {\tt \#}, write the lines
-directly.  It is a two-line loop, and the formatting is then exactly what
-you asked for:
-
-\begin{verbatim}
-    f = open("sweep.csv", "w")
-    f.write("angle,By,torque\n")
-    for angle, by, torque in results:
-        f.write("%g,%g,%g\n" % (angle, by, torque))
+    import csv
+    f = open("sweep.csv", "w", newline="")
+    w = csv.writer(f)
+    w.writerow(["material", "angle", "By", "torque"])
+    for name, angle, by, torque in results:
+        w.writerow([name, angle, by, torque])
     f.close()
 \end{verbatim}
 
-Reading such a file back is the same in reverse, splitting each line on the
-comma and converting the pieces.  Be aware that splitting on commas is only
-safe for data of this kind: a general CSV file may quote a field that itself
-contains a comma or a line break, and unpicking that correctly takes a real
-parser.  For files your own scripts wrote, splitting is exactly right.
+\noindent
+Reading it back is {\tt for row in csv.reader(open("sweep.csv", newline=""))},
+which returns each row as a list of strings, with quoted fields (commas or line
+breaks inside a field) unpicked correctly.  {\tt csv.DictReader} and
+{\tt csv.DictWriter} do the same keyed by the header line.
+
+For a purely numeric table {\tt numpy} is shorter still:
+
+\begin{verbatim}
+    import numpy as np
+    data = np.array([[0.0, 1.50, 0.021],
+                     [0.5, 1.25, 0.019]])
+    np.savetxt("sweep.csv", data, delimiter=",", header="angle,By,torque",
+               comments="")
+    back = np.loadtxt("sweep.csv", delimiter=",", skiprows=1)
+\end{verbatim}
+
+{\tt savetxt} accepts {\tt delimiter}, {\tt header}, {\tt footer} and
+{\tt comments} (the string put before the header and footer lines,
+{\tt "\#~"} by default); it does not accept a {\tt fmt} argument, and
+writes sixteen decimal places.
 
 \section{Predefined Constants and Units}
 
@@ -402,7 +547,7 @@ Shell at the end of the currently executing Python script.
 \item{\tt showconsole()} Displays the floating Python console window.
 
 
-\item{\tt smartmesh(state)} Calling with a state of 0 turns off ``smart mesh'' functionality for the present session; calling with a state of 1 turns ``smarth meshing'' on. The {\tt smartmesh} function applies across all problem types. 
+\item{\tt smartmesh(state)} Calling with a state of 0 turns off ``smart mesh'' functionality for the present session; calling with a state of 1 turns ``smart meshing'' on. The {\tt smartmesh} function applies across all problem types. 
 To set smart meshing on or off on a file-by-file basis, use  \verb+mi_smartmesh+,\verb+ei_smartmesh+, \verb+hi_smartmesh+, and \verb+ci_smartmesh+, depending on problem type.  Note that calling the global \verb+smartmesh+ with a value of -1 sets the program to defer to the file-by-file setting rather than forcing all smart meshing on or off.
 \end{itemize}
 
@@ -444,7 +589,7 @@ with angle `angle' divided into `maxseg' segments.
 
 \item{\tt mi\_deleteselectedsegments} Delete selected segments.
 
-\item{\tt mi\_deleteselectedarcsegments} Delete selects arcs.
+\item{\tt mi\_deleteselectedarcsegments} Delete selected arcs.
 \end{itemize}
 
 \subsection{Geometry Selection Commands}
@@ -459,7 +604,7 @@ and arc segments.
 \item{\tt mi\_selectnode(x,y)} Select the node closest to (x,y).
 Returns the coordinates of the selected node.
 
-\item{\tt mi\_selectlabel(x,y)} Select the label closet to (x,y).
+\item{\tt mi\_selectlabel(x,y)} Select the label closest to (x,y).
 Returns the coordinates of the selected label.
 
 \item{\tt mi\_selectarcsegment(x,y)} Select the arc segment closest to
@@ -470,7 +615,7 @@ segments and blocklabels. This function will clear all previously selected
 elements and leave the editmode in 4 (group)
 
 \item{\tt mi\_selectcircle(x,y,R,editmode)} selects objects within a circle of radius
-R centered at (x,y).  If only x, y, and R paramters are given, the current
+R centered at (x,y).  If only x, y, and R parameters are given, the current
 edit mode is used.  If the editmode parameter is used, 0 denotes nodes, 1 denotes segments,
 2 denotes block labels, 3 denotes arcs, and 4 specifies that all entity types are to be selected.
 
@@ -484,9 +629,12 @@ the current edit mode is used.  If the editmode parameter is used, 0 denotes nod
 \subsection{Object Labeling Commands}
 
 \begin{itemize}
-\item{\tt mi\_setnodeprop("propname",groupno)} Set the selected nodes to
-have the nodal property {\tt mi\_"propname"} and group number {\tt
-groupno}.
+\item{\tt mi\_setnodeprop("propname",groupno,(lfs))} Set the selected nodes to
+have the nodal property {\tt "propname"} and group number {\tt
+groupno}.  The optional {\tt lfs} is a local mesh size, in the model's
+length units: the elements that touch each node are kept no larger than
+about that size (the {\tt Local mesh size} box of the node dialog; see
+the Point mode description in the preprocessor chapter).
 
 \item{\tt mi\_setblockprop("blockname", automesh, meshsize, "incircuit",
 magdirection, group, turns)} Set the selected block labels to have the
@@ -510,14 +658,14 @@ properties:
 \end{itemize}
 
 \item{\tt mi\_setsegmentprop("propname", elementsize, automesh, hide,
-group)} Set the select segments to have:
+group)} Set the selected segments to have:
 \begin{itemize}
 \item Boundary property {\tt "propname"}
 \item Local element size along segment no greater than {\tt
 elementsize}
 \item {\tt automesh}:  0 = mesher defers to the element constraint defined by {\tt elementsize},
         1 = mesher automatically chooses mesh size along the selected segments
-\item {\tt hide}: 0 =  not hidden in post-processor, 1 == hidden in post processor
+\item {\tt hide}: 0 =  not hidden in post-processor, 1 = hidden in post-processor
 \item A member of group number {\tt group}
 \end{itemize}
 
@@ -527,39 +675,43 @@ selected arc segments to:
 \item Meshed with elements that span at most {\tt maxsegdeg} degrees per
 element
 \item Boundary property {\tt "propname"}
-\item {\tt hide}: 0 =  not hidden in post-processor, 1 == hidden in post processor
+\item {\tt hide}: 0 =  not hidden in post-processor, 1 = hidden in post-processor
 \item A member of group number {\tt group}
 \end{itemize}
 
 
-\item{\tt mi\_setgroup(n)} Set the group associated of the selected items to n
+\item{\tt mi\_setgroup(n)} Set the group associated with the selected items to n
 
 \end{itemize}
 
 \subsection{Problem Commands}
 
 \begin{itemize}
-\item{\tt mi\_probdef(frequency,units,type,precision,(depth),(minangle),(acsolver)} changes the
+\item{\tt mi\_probdef(frequency,units,type,precision,(depth),(minangle),(acsolver))} changes the
 problem definition. Set {\tt frequency} to the desired frequency in
 Hertz.  The {\tt units} parameter specifies the units used for
 measuring length in the problem domain.  Valid {\tt "units"}
 entries are {\tt "inches"}, {\tt "millimeters"}, {\tt
-"centimeters"}, {\tt "mils"}, {\tt "meters}, and {\tt
-"micrometers"}. Set the parameter {\tt problemtype} to {\tt "planar"} for a 2-D
+"centimeters"}, {\tt "mils"}, {\tt "meters"}, and {\tt
+"micrometers"}. Set the parameter {\tt type} to {\tt "planar"} for a 2-D
 planar problem, or to {\tt "axi"} for an axisymmetric problem. The
 {\tt precision} parameter dictates the precision required by the
 solver.  For example, entering {\tt 1E-8} requires the RMS of the
-residual to be less than $10^{-8}$.  A fifth parameter, representing the depth of
-the problem in the into-the-page direction for 2-D planar problems, can also
+residual to be less than $10^{-8}$.  A precision looser than {\tt 1E-8}
+(or 0) is not an error, but it is quietly tightened to {\tt 1E-8}, and
+one tighter than {\tt 1E-16} is raised to {\tt 1E-16}; a looser
+precision is not a good idea in any case.  A fifth parameter, representing the depth of
+the problem in the into-the-page direction for 2-D planar problems, can
 also be specified. A sixth parameter represents the minimum angle constraint sent to the mesh generator.
 A seventh parameter specifies the solver type to be used for AC problems.
 
 \item{\tt mi\_analyze(flag)}
-runs {\tt fkern} to solve the problem.  The {\tt flag} parameter
-controls whether the {\tt fkern} window is visible or minimized.  For a
-visible window, either specify no value for {\tt flag} or specify
-{\tt 0}. For a minimized window, {\tt flag} should be set to {\tt
-1}.
+runs {\tt fkn} to solve the problem.  The {\tt flag} parameter
+controls whether the {\tt Solver} progress window is shown.  To show
+it, either specify no value for {\tt flag} or specify
+{\tt 0}. To run the solver with no window, {\tt flag} should be set to {\tt
+1}.  If the solver fails, an error is raised that gives its exit code; the
+codes are listed under {\em When an analysis fails} in Section~\ref{solverexitcodes}.
 
 \item{\tt mi\_loadsolution()} loads and displays the solution corresponding to the
 current geometry.
@@ -568,7 +720,7 @@ current geometry.
 magnetics input file upon which scripting commands are to act. If
 more than one magnetics input file is being edited at a time,
 this command can be used to switch between files so that the
-mutiple files can be operated upon programmatically via Python. {\tt
+multiple files can be operated upon programmatically via Python. {\tt
 documentname} should contain the name of the desired document as
 it appears on the window's title bar.
 
@@ -601,7 +753,8 @@ memory.
         shifted to make each copy.  {\tt angle} is measured in degrees.
         \item{\tt copies} -- number of copies to be produced from
         the selected objects.
-
+        \item{\tt editaction}  0 --nodes, 1 -- lines (segments), 2 --block labels, 3 -- arc
+                segments, 4- group
         \end{itemize}
 
 \item{\tt mi\_copytranslate(dx, dy, copies, (editaction))}
@@ -614,7 +767,7 @@ memory.
 
 \item{\tt mi\_createradius(x, y, r)} turns a corner located at {\tt (x,y)} into a curve of radius {\tt r}.
 
-\item{\tt mi\_moverotate(bx,by,shiftangle (editaction))}
+\item{\tt mi\_moverotate(bx,by,shiftangle,(editaction))}
         \begin{itemize}
         \item{\tt bx, by} -- base point for rotation
         \item{\tt shiftangle} -- angle in degrees by which the selected objects are rotated.
@@ -665,7 +818,7 @@ commands, if they are used WITHOUT the {\tt editaction} parameter.
 \item{\tt mi\_zoomin()} zoom in by a factor of 200\%.
 \item{\tt mi\_zoom(x1,y1,x2,y2)}
 Set the display area to be from the bottom left corner specified by
-{\tt (x1,y1}) to the top right corner specified by {\tt (x2,y2)}.
+{\tt (x1,y1)} to the top right corner specified by {\tt (x2,y2)}.
 \end{itemize}
 
 \subsection{View Commands}
@@ -674,7 +827,7 @@ Set the display area to be from the bottom left corner specified by
 \item{\verb+mi_showgrid()+} Show the grid points.
 \item{\verb+mi_hidegrid()+} Hide the grid points.
 \item{\verb+mi_gridsnap("flag")+}
-Setting {\tt flag} to "on" turns on snap to grid, setting {\tt
+Setting {\tt flag} to {\tt "on"} turns on snap to grid, setting {\tt
 flag} to {\tt "off"} turns off snap to grid.
 \item{\verb+mi_setgrid(density,"type")+} Change the grid spacing.  The {\tt density}
 parameter specifies the space between grid points, and the {\tt
@@ -697,7 +850,7 @@ from the materials library.
 
 \item{\tt mi\_addmaterial("materialname", mu{\_}x, mu{\_}y, H{\_}c,
 J, Cduct, Lam{\_}d, Phi{\_}hmax, lam{\_}fill, LamType, Phi{\_}hx, Phi{\_}hy,NStrands,WireD}) adds a
-new material with called {\tt "materialname"} with the material
+new material called {\tt "materialname"} with the material
 properties:
         \begin{itemize}
         \item{\tt mu{\_}x} Relative permeability in the x- or r-direction.
@@ -759,8 +912,8 @@ BdryFormat, ia, oa)} \\ adds a new boundary property with name {\tt
         conductivity in MS/m.  Set {\tt BdryFormat} to 1 and all other
         parameters to zero.
 
-        \item To obtain a ``Mixed'' type boundary condition, set {\tt C1} and
-        {\tt C0} as required and {\tt BdryFormat} to 2.  Set all other
+        \item To obtain a ``Mixed'' type boundary condition, set {\tt c0} and
+        {\tt c1} as required and {\tt BdryFormat} to 2.  Set all other
         parameters to zero.
 
         \item For a ``Strategic dual image'' boundary, set {\tt BdryFormat} to 3
@@ -769,12 +922,12 @@ BdryFormat, ia, oa)} \\ adds a new boundary property with name {\tt
         \item For a ``Periodic'' boundary condition, set {\tt BdryFormat} to 4 and
         set all other parameters to zero.
 
-        \item For an ``Anti-Perodic'' boundary condition, set {\tt BdryFormat} to
-        5 set all other parameters to zero.
-        
-        \item  For a ``Periodic Air Gap'', set BdryFormat to 6. Parameters {\tt ia} and {\tt oa}specify the inner boundary angle and outer boundary angle, respectively.
+        \item For an ``Anti-Periodic'' boundary condition, set {\tt BdryFormat} to
+        5 and set all other parameters to zero.
 
-        \item  For an ``Anti-periodic Air Gap'', set BdryFormat to 7.  The same  {\tt ia} and {\tt oa} parameters also apply here."
+        \item  For a ``Periodic Air Gap'', set BdryFormat to 6. Parameters {\tt ia} and {\tt oa} specify the inner boundary angle and outer boundary angle, respectively.
+
+        \item  For an ``Anti-periodic Air Gap'', set BdryFormat to 7.  The same  {\tt ia} and {\tt oa} parameters also apply here.
 
         \end{itemize}
 
@@ -787,7 +940,7 @@ series-connected circuit.
 \item{\tt mi\_deleteboundprop("propname")} deletes the boundary property named
 {\tt "propname"}.
 \item{\tt mi\_deletecircuit("circuitname")} deletes the circuit named {\tt
-circuitname}.
+"circuitname"}.
 \item{\tt mi\_deletepointprop("pointpropname")} deletes the point property named
 {\tt "pointpropname"}
 \item{\verb+mi_modifymaterial("BlockName",propnum,value)+} This
@@ -810,7 +963,7 @@ be modified are listed below:
  6 & $d_{lam}$  & Lamination thickness, mm \\
  7 & $\phi_{hmax}$ & Hysteresis lag angle for nonlinear problems, degrees \\
  8 & LamFill & Iron fill fraction \\
- 9 & LamType & 0 = None/In plane, 1 = parallel to x, 2=parallel to y \\
+ 9 & LamType & \parbox[t]{0.5\textwidth}{Lamination or wire type, as for {\tt mi\_addmaterial}: 0 = none/in plane, 1 = parallel to x (r), 2 = parallel to y (z), 3 = magnet wire, 4 = plain stranded, 5 = litz, 6 = square, 7 = 10\% CCA, 8 = 15\% CCA} \\
  10 & $\phi_{hx}$ & Hysteresis lag in x-direction for linear problems, degrees \\
  11 & $\phi_{hy}$ & Hysteresis lag in y-direction for linear problems, degrees \\
  12 & NStrands & Number of strands in wire build \\
@@ -887,16 +1040,15 @@ a backslash in the path must be doubled.
 \item{\tt mi\_savemetafile("filename")} is retained for script
 compatibility but does nothing: femm-qt has no metafile output.  Use {\tt
 mi\_savebitmap} to save a picture of the current view.
-\item{\tt mi\_refreshview()} Redraws the current view.
 \item{\tt mi\_close()} Closes current magnetics preprocessor
 document and destroys magnetics preprocessor window.
-\item{\tt mi\_shownames(flag)} This function allow the user to display or hide the block label
+\item{\tt mi\_shownames(flag)} This function allows the user to display or hide the block label
 names on screen.  To hide the block label names, {\tt flag} should be 0.  To display the
 names, the parameter should be set to 1.
 \item{\tt mi\_readdxf("filename")} This function imports a dxf file specified by {\tt "filename"}.
-\item{\tt mi\_savedxf("filename")} This function saves geometry informationin a dxf file specified by {\tt "filename"}.
+\item{\tt mi\_savedxf("filename")} This function saves geometry information in a dxf file specified by {\tt "filename"}.
 \item{\tt mi\_defineouterspace(Zo,Ro,Ri)} defines
-an axisymmetric external region to be used in conjuction with the
+an axisymmetric external region to be used in conjunction with the
 Kelvin Transformation method of modeling unbounded problems.  The
 {\tt Zo} parameter is the z-location of the origin of the outer region,
 the {\tt Ro} parameter is the radius of the outer region, and the {\tt
@@ -959,19 +1111,19 @@ carries exactly one underscore, the one after the two-letter prefix.
  {\tt type} & name & values 1 & values 2 & values 3 & values 4 \\  \hline
  0 & B.n & total B.n & avg B.n & - & -\\
  1 & H.t & total H.t & avg H.t & - & - \\
- 2 & Contour length & surface area & - & -\\
+ 2 & Length/area & contour length & surface area & - & -\\
  3 & Stress Tensor Force & DC r/x force & DC y/z force & $2\times$ r/x force & $2\times$ y/z force \\
  4 & Stress Tensor Torque& DC torque & $2\times$ torque & - & - \\
  5 & (B.n)\^{}2 & total (B.n)\^{}2 & avg (B.n)\^{}2 & - & - \\ \hline
 \end{tabular}
 \end{center}
 \end{small}
-Returns typically two (possibly complex) values as results. For force
-and torque results, the $2\times$ results are only relevant for
-problems where $\omega \neq 0$.  The $1\times$ results are only relevant
-for incremental permeability AC problems.  The $1\times$ results represent
-the force and torque interactions between the steady-state and the
-incremental AC solution.
+Returns two values (four for a force integral, type 3, at nonzero
+frequency).  For force and torque results, the $2\times$ results are only
+relevant for problems where $\omega \neq 0$; at zero frequency type 3
+returns just the two DC force components and type 4 returns the torque
+followed by zero.
+Integrals of the field are exact for the computed solution, integrated element by element, and are taken just to the left of the contour as it was drawn; on the outer boundary of a model, draw the contour with the model on its left or the result is zero (the {\em Line Integrals} section of the postprocessor).
 
 \item{\tt mo\_blockintegral(type)}
 Calculate a block integral for the selected blocks
@@ -1019,7 +1171,7 @@ e.g.}: {\tt volume = mo\_blockintegral(10)}
 Get the values associated with the point at x,y RETURN values in
 order
 \begin{center}
-\begin{tabular}{ll} \hline
+\begin{tabular}{lp{0.7\textwidth}} \hline
 Symbol & Definition \\ \hline
  A & vector potential A or flux $\phi$ \\
  B1 & flux density $B_x$ if planar, $B_r$ if axisymmetric \\
@@ -1040,7 +1192,10 @@ Symbol & Definition \\ \hline
 
 Example: To catch all values at (0.01,0) use
 
-{\tt A, B1, B2, Sig, E, H1, H2, Je, Js, Mu1, Mu2, Pe, Ph, ff = mo\_getpointvalues(0.01,0)}
+\begin{verbatim}
+    A, B1, B2, Sig, E, H1, H2, Je, Js, Mu1, Mu2, Pe, Ph, ff = \
+        mo_getpointvalues(0.01,0)
+\end{verbatim}
 
 For magnetostatic problems, all imaginary quantities are zero.
 
@@ -1078,7 +1233,7 @@ make the graph, the command would be:
 To write the data to disk instead of plotting it, the command would
 be of the form:
 
-\begin{tabular}{l} \verb+mo_makeplot(2,200,"c:\\temp\myfile.txt")+ \end{tabular}
+\begin{tabular}{l} \verb+mo_makeplot(2,200,"c:\\temp\\myfile.txt")+ \end{tabular}
 
 \item \verb+mo_getprobleminfo()+
 Returns info on problem description.  Returns four values:
@@ -1108,15 +1263,15 @@ function.  In order, these results are:
 
 \item{\verb+mo_getgapb("BdryName",angle)+}
 Computes the radial and tangential flux density on the centerline of the
-specified air gap element name (\verb+BdryName+) at the specified \verb+angle+.  The angle is specified in degrees."
+specified air gap element name (\verb+BdryName+) at the specified \verb+angle+.  The angle is specified in degrees.
 
 \item{\verb+mo_getgapa("BdryName",angle)+}
 Computes the magnetic vector potential on the centerline of the
-specified air gap element name (\verb+BdryName+) at the specified \verb+angle+.  The angle is specified in degrees."
+specified air gap element name (\verb+BdryName+) at the specified \verb+angle+.  The angle is specified in degrees.
 
 \item{\verb+mo_gapintegral("BdryName",inttype)+}
-Computes an integral specifiedy by \verb+inttype+ over an air gap element specified
-by \verb+BdryName+. Values for {\tt inttype} in are:
+Computes an integral specified by \verb+inttype+ over an air gap element specified
+by \verb+BdryName+. Values for {\tt inttype} are:
 \begin{center}
 \begin{tabular}{ll} \hline
 0  & DC Torque\\
@@ -1132,15 +1287,18 @@ by \verb+BdryName+. Values for {\tt inttype} in are:
 Torque and energy integrals return one result; force integrals return two results for the x- and y- direction force, respectively.
 
 \item{\verb+mo_getgapharmonics("BdryName",n)+}
-Returns the {\tt acc}, {\tt acs},{\tt brc},{\tt  brs},{\tt  btc}, and {\tt bts}.  These quantities represent the
-components of vector potential, radial flux density, and tangential flux density on the centerline of the specified air gap element at the specified angle.  
-For the $n^{th}$ harmonic, vector potential, radial flux density, and tangential flux density can be represented explicitly as functions of angle via:
+Returns {\tt acc}, {\tt acs}, {\tt brc}, {\tt brs}, {\tt btc} and {\tt bts}
+for harmonic {\tt n} of the specified air gap element.  These are the
+cosine and sine components of vector potential, radial flux density and
+tangential flux density on the centerline of the air gap element:
 \begin{eqnarray}
 A    & = & acc \cos{n \theta} + acs \sin{n \theta} \nonumber  \\ 
 B_r & = & brc \cos{n \theta}+ brs \sin{n \theta}   \nonumber \\
 B_\theta & = & btc \cos{n \theta} + bts \sin{n \theta}  \nonumber
 \end{eqnarray}
- The angle is  specified in degrees.  If the function is called with just the {\tt BdryName}, the function returns the highest harmonic order available.
+where $\theta$ is in degrees.  If harmonic {\tt n} is not present all six
+values are zero.  If the function is called with just the {\tt BdryName},
+it returns the highest harmonic order available.
 
 \end{itemize}
 
@@ -1169,12 +1327,12 @@ The {\tt angle} parameter can take on values from -180 to 180 degrees.
 The {\tt anglestep} parameter must be greater than zero.  If there are less
 than two points defined in the contour, this command is ignored.
 \item{\tt mo\_selectpoint(x,y)} Adds a contour point at the closest
-input point to (x,y).  If the selected point and a previous
-selected points lie at the ends of an arcsegment, a contour is
+input point to (x,y).  If the selected point and a previously
+selected point lie at the ends of an arcsegment, a contour is
 added that traces along the arcsegment.  The {\tt mo\_selectpoint}
 command has the same functionality as the left-button-click contour
 point selection when the program is running in interactive mode.
-\item{\tt mo\_clearcontour()} Clear a prevously defined contour
+\item{\tt mo\_clearcontour()} Clear a previously defined contour
 \item{\tt mo\_clearblock()} Clear block selection
 \end{itemize}
 
@@ -1205,7 +1363,7 @@ piece-wise constant over each element.  Setting {\tt flag} equal to
 \item{\verb+mo_showgrid()+} Show the grid points.
 \item{\verb+mo_hidegrid()+} Hide the grid points.
 \item{\verb+mo_gridsnap("flag")+}
-Setting {\tt flag} to "on" turns on snap to grid, setting {\tt
+Setting {\tt flag} to {\tt "on"} turns on snap to grid, setting {\tt
 flag} to {\tt "off"} turns off snap to grid.
 \item{\verb+mo_setgrid(density,"type")+} Change the grid spacing.  The {\tt density}
 parameter specifies the space between grid points, and the {\tt
@@ -1254,10 +1412,12 @@ which should be set to 0 for no vector plot,  1 for the real part of flux densit
 2 for the real part of field intensity H; 3 for the imaginary part of B;
 4 for the imaginary part of H; 5 for both the real and imaginary parts of B;
 and 6 for both the real and imaginary parts of H. The \texttt{scalefactor}
-determines the relative length of the vectors. If the scale is set
-to 1, the length of the vectors are chosen so that the highest flux
-density corresponds to a vector that is the same length as the
-current grid size setting.
+argument is accepted for compatibility but has no effect: arrows are drawn
+with a fixed length on a regular grid across the visible view, pointing in
+the field direction and coloured by field magnitude using the density-plot
+colour scale.  Types 1, 3 and 5 all select $B$, and types 2, 4 and 6
+select $H$; for AC problems the vectors show the instantaneous field at the
+phase set by the phase slider in the results view.
 
 
 \item{\tt mo\_minimize} minimizes the active magnetics output view.
@@ -1289,12 +1449,12 @@ nothing special.
 \item{\tt mo\_savemetafile("filename")} is retained for script
 compatibility but does nothing: femm-qt has no metafile output.  Use {\tt
 mo\_savebitmap} to save a picture of the current view.
-\item{\tt mo\_shownames(flag)} This function allow the user to display or hide the block label
+\item{\tt mo\_shownames(flag)} This function allows the user to display or hide the block label
 names on screen.  To hide the block label names, {\tt flag} should be 0.  To display the
 names, the parameter should be set to 1.
 
 \item{\tt mo\_numnodes()} Returns the number of nodes in the in focus magnetics output mesh.
-\item{\tt mo\_numelements()} Returns the number of elements in the in focus magnets output mesh.
+\item{\tt mo\_numelements()} Returns the number of elements in the in focus magnetics output mesh.
 \item{\tt mo\_getnode(n)} Returns the (x,y) or (r,z) position of the nth mesh node.
 \item{\tt mo\_getelement(n)} Returns the following properties for the {\tt n}th element:
     \begin{enumerate}
@@ -1303,7 +1463,7 @@ names, the parameter should be set to 1.
         \item Index of third element node
         \item x (or r) coordinate of the element centroid
         \item y (or z) coordinate of the element centroid
-        \item element area using the length unit defined for the problem
+        \item element area, in the square of the length unit defined for the problem
         \item group number associated with the element
     \end{enumerate}
 
@@ -1315,7 +1475,13 @@ where the script runs.  Called from a language binding over the IPC connection,
 the values arrive as a single flat array and the binding wrapper reshapes them
 into the matrix described below.  Called from a script running inside FEMM
 itself, the function returns that matrix directly, as a numpy array --- there is
-nothing to reshape.  Either way the values, their order and their units are the
+nothing to reshape.  The one exception is {\tt *\_getallelements}: inside FEMM
+it returns a tuple of four arrays, {\tt conn, ctr, area, grp =
+mo\_getallelements()}, where {\tt conn} is an $N \times 3$ integer array of
+1-based node indices, {\tt ctr} an $N \times 2$ array of centroid coordinates,
+{\tt area} a vector of $N$ element areas and {\tt grp} a vector of $N$ integer
+group numbers.  Over the IPC connection the same data arrive as an
+$N \times 7$ matrix.  Either way the values, their order and their units are the
 same.  Mesh node indices are {\bf 1-based}, matching {\tt *\_getnode} and
 {\tt *\_getelement}.  (Note that the element records inside a solution file are
 0-based; the scripting interface adds one on the way out.)  Quantities that can
@@ -1329,30 +1495,32 @@ nodes as an $N \times 2$ matrix, one row per node: $x_k, y_k$.  Approximately
 is obtained in a single call.
 
 \item{\tt mo\_getallelements()} Returns data for {\em all} mesh elements as
-a flat array of $N \times 7$ values.  Each group of 7 contains the same
-fields as {\tt mo\_getelement}: three node indices, centroid coordinates,
-area, and group number.  The binding wrappers reshape into an $N \times 7$
-matrix.
+four arrays, {\tt conn, ctr, area, grp = mo\_getallelements()}:
+{\tt conn} is an $N \times 3$ integer array of node indices (1-based),
+{\tt ctr} an $N \times 2$ array of centroid coordinates, {\tt area} the $N$
+element areas, and {\tt grp} the $N$ group numbers (integers).  These are
+the same fields as {\tt mo\_getelement}.  The indices stay integers so that
+{\tt numpy.take(x, conn[:,0]-1)} works directly.  (Through a language
+binding over the IPC connection the result arrives instead as $N$ rows of
+seven values.)
 
 \item{\tt mo\_getallb()} Returns $B_1, B_2$ for {\em all} element centroids
-as a flat array of $N \times 2$ values (complex for AC problems).  Binding
-wrappers reshape into an $N \times 2$ matrix.
+as an $N \times 2$ matrix (complex for AC problems).
 
 \item{\tt mo\_getalla()} Returns the vector potential $A$ at {\em all}
-element centroids as a flat array of $N$ values (complex for AC problems).
+element centroids as a vector of $N$ values (complex for AC problems).
 
 \item{\verb+mo_getallgapb("BdryName" [,npts])+} Returns $B_r, B_\theta$ at
 {\tt npts} equally spaced angles around the specified air gap element
-(default 360) as a flat array of {\tt npts}$\times 2$ values.  Binding
-wrappers reshape into an {\tt npts}$\times 2$ matrix.
+(default 360) as an {\tt npts}$\times 2$ matrix.
 
 \item{\verb+mo_getallgapa("BdryName" [,npts])+} Returns the vector
 potential $A$ at {\tt npts} equally spaced angles around the specified air
-gap element (default 360) as a flat array of {\tt npts} values.
+gap element (default 360) as a vector of {\tt npts} values.
 
 \item{\verb+mo_getallgapharmonics("BdryName")+} Returns the harmonic
-coefficients for {\em all} harmonics of the specified air gap element as a
-flat array of {\tt nn}$\times 6$ values: {\tt acc, acs, brc, brs, btc, bts}
-per harmonic.  Binding wrappers reshape into an {\tt nn}$\times 6$ matrix.
+coefficients for {\em all} harmonics of the specified air gap element as an
+{\tt nn}$\times 6$ matrix, one row per harmonic: {\tt acc, acs, brc, brs,
+btc, bts}.
 
 \end{itemize}

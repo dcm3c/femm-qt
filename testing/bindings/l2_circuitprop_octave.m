@@ -13,7 +13,17 @@
 % a bias solve, which is now visible as a field rather than as extra statements.
 
 here = fileparts(mfilename('fullpath'));
-addpath(fullfile(here, '..', '..', 'octavefemm'));
+% Only THIS checkout's octavefemm (29 Nov 2026). A saved path can hold another
+% checkout's folder -- MATLAB's here held master's -- and a file missing from
+% this checkout was then taken from that one, silently: a release-tree run
+% passed on master's callfemm_text.m. So every octavefemm folder comes off the
+% path first. Session-only: the saved path is not touched.
+femm_p_ = strsplit(path, pathsep);
+for femm_k_ = 1:numel(femm_p_)
+    if ~isempty(strfind(lower(femm_p_{femm_k_}), 'octavefemm')), rmpath(femm_p_{femm_k_}); end
+end
+clear femm_p_ femm_k_
+addpath(fullfile(here, '..', '..', 'octavefemm'), '-begin');
 tests = fullfile(here, '..');
 % tempdir is the platform's own temp directory: honours TMPDIR on POSIX and TEMP on Windows, so no per-platform branch is needed.
 tmp = tempdir;

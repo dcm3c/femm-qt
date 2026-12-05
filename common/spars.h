@@ -170,6 +170,11 @@ class CBigComplexLinProb
 		bool colAdjValid = false;
 		void BuildColAdj();
 		void CoupledRows(int i, int j, std::vector<int> &out);
+		// The scale of each unknown under which the incomplete factorization
+		// is computed: the preconditioner is S (L D L^T)^-1 S, with L D L^T
+		// the incomplete factors of S M S (Equilibrate, in cspars.cpp).
+		std::vector<double> icS;
+		void Equilibrate();
 
 		// Incomplete LDL^T preconditioner for M with threshold-based fill
 		// (see the real twin in CBigLinProb for the storage layout and

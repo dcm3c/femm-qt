@@ -27,4 +27,8 @@ SRC_QSTR += extmod/vfs.c extmod/vfs_posix.c extmod/vfs_posix_file.c extmod/vfs_r
 SRC_QSTR += extmod/modjson.c extmod/modre.c extmod/modrandom.c \
             extmod/modbinascii.c extmod/modhashlib.c extmod/modtime.c
 
+# Names that only the FEMM patches use (patches/*.patch are applied after this
+# scan, so their new MP_QSTR_ names would otherwise be missing): see the file.
+QSTR_DEFS = qstrdefsport.h
+
 include $(MICROPYTHON_TOP)/ports/embed/embed.mk

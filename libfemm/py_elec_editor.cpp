@@ -289,9 +289,9 @@ void register_elec_editor_py(ElecDocument *doc) {
     });
 
     // ---- Problem info ----
-    m.def("ei_getprobleminfo", []() -> std::tuple<double, double, double> {
+    m.def("ei_getprobleminfo", []() -> std::tuple<int, double, double> {
         check_doc(s_doc, EERR);
-        return std::make_tuple((double)s_doc->ProblemType, s_doc->Depth, s_doc->lengthScale());
+        return std::make_tuple(s_doc->ProblemType, s_doc->Depth, s_doc->lengthScale());
     });
 
     // ---- Load solution ----

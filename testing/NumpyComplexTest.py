@@ -139,20 +139,17 @@ check("isinf (infinite real)",
 check("isinf (infinite imaginary)",
       list(np.isinf(np.array([1 + 1j, complex(0, INF)]))) == [False, True])
 
-# KNOWN LIMITATION, pinned so it is a decision and not a surprise.
-# np.array() on a Python list of complex numbers cannot go through ulab (it
-# refuses complex lists), so the proxy rebuilds it as real*(1+0j) + imag*1j.
-# That reconstruction is exact for finite values and LOSSY for infinities:
-# inf*1j is nan+infj, because the complex multiply computes inf*0 for the real
-# part, and the nan then poisons the sum. Constructing the element directly with
-# complex(re, im) avoids it, which is why the two checks above do that.
-# Fixing it means abandoning the arithmetic reconstruction for element-wise
-# assignment into a preallocated array -- worth doing only if non-finite complex
-# data ever turns up in practice, which for field values it does not.
-bad = np.array([1 + 1j, 1 + INF * 1j])
-check("array() from a list loses an infinite imaginary part (known)",
-      Im(bad[1]) != Im(bad[1]),          # i.e. it is nan
-      "reconstruction now preserves it -- drop this note and tighten the test")
+# np.array() on a list of complex numbers keeps non-finite parts exactly.
+# It used to rebuild the list as real*(1+0j) + imag*1j, which lost an infinite
+# imaginary part (inf*1j is nan+infj, and the nan poisoned the sum); this was
+# pinned here as a known limitation. ulab now builds the array itself, told
+# the result is complex, and copies each element as it is. (The elements are
+# made with complex(re, im): in Python itself 1 + inf*1j is already nan+infj.)
+kept = np.array([1 + 1j, complex(1, INF), complex(-INF, 2)])
+check("array() from a list keeps an infinite imaginary part",
+      Re(kept[1]) == 1 and Im(kept[1]) == INF, str(complex(kept[1])))
+check("array() from a list keeps an infinite real part",
+      Re(kept[2]) == -INF and Im(kept[2]) == 2, str(complex(kept[2])))
 
 # real arrays must still take ulab's fast path unchanged
 check("real max untouched", np.max(np.array([1.0, 5.0, 2.0])) == 5.0)
@@ -166,7 +163,25 @@ check("real diff untouched", list(np.diff(np.array([1.0, 3.0, 6.0]))) == [2.0, 3
 # numpy itself rejects complex for these, so the proxy matching it is CORRECT.
 # Filling them in would be a divergence, not a fix. Verified against CPython
 # numpy 2.4.4; trapz does not exist in numpy 2.x at all (renamed trapezoid).
-NUMPY_ALSO_REJECTS = ("floor", "ceil", "degrees", "radians", "arctan2", "trapz")
+NUMPY_ALSO_REJECTS = ("floor", "ceil", "degrees", "radians", "arctan2", "trapz",
+                      "isposinf", "isneginf",
+                      # the step-3a shims numpy itself refuses complex for
+                      "unwrap", "copysign", "digitize", "floor_divide", "fmod", "mod",
+                      "remainder", "percentile", "signbit", "trunc", "fix", "cbrt",
+                      # numpy's names added 28 Nov 2026 that numpy refuses complex
+                      # for, in every form (checked against numpy 2.5.5)
+                      "frexp", "i0", "modf", "spacing", "atan2", "divmod", "heaviside",
+                      "ldexp", "logaddexp", "logaddexp2", "nanpercentile", "nextafter",
+                      "unravel_index",
+                      # hypot since 29 Nov 2026 (the ufunc sweep): it took complex
+                      # by magnitude, where numpy raises TypeError; deg2rad,
+                      # rad2deg and fabs the same day, which scaled it or took
+                      # its magnitude
+                      "hypot", "deg2rad", "rad2deg", "fabs")
+# a name numpy refuses complex for in ONE form only, as (name, number of
+# arguments): real_if_close(z) is its purpose, real_if_close(z1, z2) -- a
+# complex tolerance -- raises in numpy too
+NUMPY_REJECTS_FORM = (("real_if_close", 2),)
 
 SKIP = ("ndinfo", "set_printoptions", "get_printoptions", "save", "savetxt",
         "load", "loadtxt", "frombuffer", "array", "asarray", "ndarray",
@@ -189,6 +204,8 @@ def sweep(ns, nsname, real_args, cplx_args):
     global worked, narity
     for name in sorted(dir(ns)):
         if name.startswith("_") or name in SKIP or name in NUMPY_ALSO_REJECTS:
+            continue
+        if (name, len(cplx_args)) in NUMPY_REJECTS_FORM:
             continue
         try:
             fn = getattr(ns, name)

@@ -299,7 +299,7 @@ void register_curr_editor_py(CurrDocument *doc) {
     });
 
     // ---- Problem info (length scale computed from units) ----
-    m.def("ci_getprobleminfo", []() -> std::tuple<double, double, double> {
+    m.def("ci_getprobleminfo", []() -> std::tuple<int, double, double> {
         check_doc(s_doc, CIERR);
         double scale;
         switch (s_doc->LengthUnits) {
@@ -310,7 +310,7 @@ void register_curr_editor_py(CurrDocument *doc) {
             case 5: scale = 1.0e-06;  break;  // um
             default: scale = 0.0254;  break;  // inches
         }
-        return std::make_tuple((double)s_doc->ProblemType, s_doc->Depth, scale);
+        return std::make_tuple(s_doc->ProblemType, s_doc->Depth, scale);
     });
 
     // ---- Load solution (.anc) ----

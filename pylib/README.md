@@ -105,6 +105,119 @@ behaviour too -- which is exactly why `open(path, "w", newline="")` exists, and
 it used to raise `TypeError` here. Now it does what CPython does, and a file
 written this way is byte-identical to one CPython writes.
 
+## re
+
+`re/__init__.py` is femm-qt's over the built-in engine (re1.5, reached as `ure`).
+Since 1 Dec 2026 it translates each pattern to a bytes pattern that works on
+whole UTF-8 characters, matched against the text's UTF-8: the engine is
+byte-level, so `.` took one byte of an `Ä` and `\w` matched no accented
+letter. A set of characters (a class, `.`, `\w`) becomes an alternation of the
+byte ranges its UTF-8 occupies; `\w` and `\s` are CPython's sets for U+0080 to
+U+07FF exactly (from CPython 3.15's Unicode data) and the CJK, kana and Hangul
+blocks. Translated too: the escapes, `.` not matching a newline, `$` before a
+final newline, `{m,n}`, IGNORECASE, DOTALL, VERBOSE, ASCII. Refused at compile
+time: `\b \B \A \Z`, back-references, named groups, lookaround, MULTILINE.
+Patch 24 widened the engine's jumps so the translated patterns fit.
+`re.error` is also a ValueError (the vendored fnmatch catches that).
+`testing/ReTest.py` replays 1958 CPython answers.
+
+Known differences: `\d` is ASCII; after an empty match a lazy pattern (`a??`)
+moves on instead of trying for a longer match there.
+
+## time
+
+`time.py` is **written here**, like `os` and `json`, and shadows the built-in,
+which is MicroPython's with patch 06 and femm-qt's strftime, still there as
+`utime`. It works through `utime` for the local calendar -- any year, where
+the C library on Windows stops at 1970 and 3000 (CPython's localtime and
+mktime fail there on Windows; here they do not) -- and through `_femm_time`
+(`libfemm/py_time.cpp`) for the clocks: QueryPerformanceCounter and
+GetProcessTimes on Windows, clock_gettime elsewhere, as CPython uses.
+`gmtime` is arithmetic, for any year. `testing/TimeTest.py` holds 282
+recorded CPython answers and checks local time against itself, and
+`testing/CPythonTimeTest.py` replays the 2801 calls CPython's own
+test_strptime and test_time make (cpython_time/record_calls.py recorded them).
+
+`strptime` is `_strptime.py`, also **written here**, and datetime's
+`strptime` (on datetime, date and time) is the same parser. CPython builds a
+regular expression with a named group per directive; this interpreter's re
+has no named groups, so the format becomes a list of tokens, each taking what
+CPython's expression takes for that directive with the alternatives in the
+same order, and a small backtracking matcher finds the match CPython's would.
+The C locale only (English names); digits are 0-9 only. Until 1 Dec 2026 it
+was a hand-written scanner without %U %W %G %V %u %w %c %x %X %D %T, whose
+%Z set nothing and which took %d without a year.
+
+Until 1 Dec 2026 time was the built-in: localtime gave an 8-tuple, there was
+no struct_time, strptime, asctime, ctime, timezone or tzname, and no clock but
+the wall clock. MicroPython's own names (ticks_ms, sleep_ms, ...) are kept.
+
+## json
+
+`json/` (`__init__.py`, `decoder.py`, `encoder.py`) is **written here**, like
+`os`: not CPython's files, nothing copied from them. It shadows the
+interpreter's built-in json, which is still there as `ujson` and which
+pybridge uses for its own wire protocol (megabytes of its own data, needing
+no option). `testing/JsonTest.py` replays 709 dumps/loads calls against
+CPython 3.15's recorded answers, error messages and positions included, and
+`testing/CPythonJsonTest.py` the 1924 calls CPython's own test_json makes
+(JSON_checker's documents among them; cpython_json/record_calls.py).
+
+Until 1 Dec 2026 json was the built-in: four functions and no options, and it
+wrote what it could not encode as its repr() (a set as `{2, 1}`, NaN as
+`nan`) and read `[1,]` and `01` without complaint.
+
+The decoder scans the document's UTF-8 **bytes**, not the str: this
+interpreter finds a str's i-th character by walking from the start, so a
+scanner indexing a str is quadratic (a 2 MB document took minutes). On bytes
+it reads 2.2 MB in about half a second -- eight times the C parser's time,
+which is why pybridge keeps that.
+
+Not json's: dicts here do not keep insertion order, so `dumps` writes keys in
+the dict's own order. `sort_keys=True` fixes one; `object_pairs_hook` sees
+the document's.
+
+## os and os.path
+
+`os.py`, `ntpath.py`, `posixpath.py` and `genericpath.py` are **written
+here**, like `csv` and `glob` -- they are not CPython's files, and nothing in
+them is copied from CPython. They do what CPython 3.15's do, and that is
+tested rather than claimed: `testing/OsPathTest.py` replays 2,374 calls of
+the pure path functions against CPython's recorded answers, and
+`testing/OsCPythonTest.py` checks the file-system behaviour (it also runs
+under CPython itself, which is how its expectations were confirmed).
+
+`os.py` sits on a native module, `_femm_os` (`libfemm/py_os.cpp`), which
+holds the system calls and takes positional `str` arguments only. On
+Windows each is the Win32 call CPython makes, so the error codes -- and the
+OSError subclass a script catches -- are the same. `os.py` adds what CPython
+writes in Python: keyword arguments, `os.PathLike` and bytes paths,
+`makedirs`, `walk`, `scandir`, `environ`, `stat_result`.
+
+Until 1 Dec 2026 `os` was thirteen native functions and `os.path` eleven,
+with `/` as the separator on Windows.
+
+Left out on purpose: file-descriptor I/O (`os.open`, `read`, `write`,
+`pipe`), process control (`exec*`, `spawn*`, `kill`, `popen`), links and
+permissions (`symlink`, `readlink`, `chmod`, `umask`, `environb`).
+`os.path.realpath` follows links everywhere: on Windows it asks the file
+system for the path's final name, on POSIX `posixpath` walks the path with a
+private `_femm_os.readlink`, as CPython's does (`testing/RealpathTest.py`
+replays it on a simulated tree). `os.ilistdir` is MicroPython's, kept because
+the vendored `pathlib` and `shutil` call it.
+
+POSIX file names are bytes and need not be UTF-8. As in CPython, a byte that
+does not decode is carried in the str as a lone surrogate
+(surrogateescape: the bytes `caf\xe9` are `"caf\udce9"`) and turned back on
+the way to the system -- in `_femm_os` (`femm_fs_escape`/`_unescape`, in
+`micropython/femm_port_hooks.c`), in `os.fsencode`/`fsdecode`, and in
+`open()`. Before (an Ubuntu pass, 1 Dec 2026), one such name made a whole
+directory unreadable. The interpreter keeps a lone surrogate in a str as its
+three UTF-8-style bytes, which is what makes this possible.
+
+`ntpath` lowers case itself for `normcase` and drive comparison
+(`_lower`): the interpreter's `str.lower()` changes ASCII letters only.
+
 ## Licensing, and why the shapes above exist
 
 The shapes are not stylistic. **No vendored file is ever modified**, which is
@@ -235,9 +348,14 @@ class of bug this module removes. Lookaround, named groups and inline flags
 are likewise left to fail at compile, which they already do clearly.
 
 `glob` is written here because micropython-lib's only glob is in `unix-ffi`
-and calls libc. It supports `*`, `?`, `[seq]`, `[!seq]` and recursive `**`,
-and matches CPython's two surprising rules: a wildcard does not match a leading
-dot, and the results are unsorted.
+and calls libc. It was rewritten on 1 Dec 2026 to answer as CPython 3.15's
+does (no CPython code copied): paths joined with os.path.join (so backslashes
+on Windows after a wildcard part), a trailing separator matching directories
+only, `**` listing files as well as directories, `root_dir`,
+`include_hidden`, bytes patterns, CPython's reading of odd bracket
+expressions, and case-blind matching on Windows. `testing/GlobTest.py`
+compares 454 answers with CPython's on a fixture. `translate()` is left out:
+its result is a regular expression with lookahead, which this re refuses.
 
 ## Testing
 

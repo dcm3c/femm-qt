@@ -367,12 +367,29 @@ int Chsolvdoc::AnalyzeProblem(CBigLinProb &L)
 				L.b[k]=K*circproplist[i].V;
 			}
 
+			// A floating conductor (a given total heat flow). Its diagonal used to be
+			// taken as minus the sum of the row's other entries, and its right-hand
+			// side set to the given total. Both are right only while every
+			// neighbour of the conductor is a free node: where an element ties it
+			// straight to a node of prescribed value (a fixed-temperature conductor, a
+			// Dirichlet boundary), that coupling has already gone to the right-hand
+			// side, so the sum missed it and the assignment threw it away, and the
+			// conductor floated as if that neighbour were not there (a femm group
+			// report, 27 Nov 2026: a foil meshed no finer than its gap to a 1 V
+			// conductor).
+			// The diagonal is instead twice what the element loop assembled there.
+			// That loop runs over the upper triangle, so it has put each of the
+			// conductor's nodes' self terms on the diagonal once and each mutual
+			// term between two of its nodes once; the row needs the mutual terms
+			// twice (the matrix is symmetric) and the self terms twice (once for
+			// the row, once to balance the entry that ties each node to it).
+			// And the total is added to what the right-hand side already holds.
 			if(circproplist[i].CircType==0)
 			{
-				for(j=0,K=0;j<L.n;j++) if(j!=k) K+=L.Get(k,j);
+				K=2.*L.Get(k,k);
 				if(K!=0){
-					L.Put(-K,k,k);
-					L.b[k]=circproplist[i].q;
+					L.Put(K,k,k);
+					L.b[k]+=circproplist[i].q;
 				}
 				else L.Put(L.Get(0,0),k,k);
 
@@ -454,7 +471,17 @@ int Chsolvdoc::WriteResults(CBigLinProb &L)
 		}
 	}
 
-	while(fgets(c,1024,fz)!=NULL) fputs(c,fp);
+	// A model file whose last line has no newline (hand-written, or written by
+	// another program) used to get the marker below glued onto that line, and
+	// the postprocessor then found no solution in the file at all: zero nodes,
+	// no error. End the echo on a line boundary whatever the input did.
+	bool echoEndsLine=true;
+	while(fgets(c,1024,fz)!=NULL){
+		fputs(c,fp);
+		size_t ecl=strlen(c);
+		if(ecl>0) echoEndsLine=(c[ecl-1]=='\n');
+	}
+	if(!echoEndsLine) fputc('\n',fp);
 	fclose(fz);
 	
 	// then print out node, line, and element information

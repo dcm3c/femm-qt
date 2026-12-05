@@ -188,7 +188,16 @@ mp_obj_t create_arange(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_arg
     if((stop - start)/step <= 0) {
         ndarray = ndarray_new_linear_array(0, dtype);
     } else {
-        size_t len = (size_t)(MICROPY_FLOAT_C_FUN(ceil)((stop - start) / step));
+        // femm-qt (FEMM-MODIFICATIONS.md item 54): the length is refused while
+        // it is still a float, as numpy refuses it ("Maximum allowed size
+        // exceeded"). Converting a float past SIZE_MAX to size_t is undefined
+        // in C; on x86 it gave a garbage length, and np.arange(2**64)
+        // segfaulted the engine.
+        mp_float_t flen = MICROPY_FLOAT_C_FUN(ceil)((stop - start) / step);
+        if(flen >= (mp_float_t)(SIZE_MAX / 16)) {
+            mp_raise_ValueError(MP_ERROR_TEXT("Maximum allowed size exceeded"));
+        }
+        size_t len = (size_t)flen;
         stop = start + (len - 1) * step;
         ndarray = create_linspace_arange(start, step, stop, len, dtype);
     }
@@ -319,7 +328,16 @@ mp_obj_t create_concatenate(size_t n_args, const mp_obj_t *pos_args, mp_map_t *k
         }
     }
 
-    ndarray_obj_t *target = ndarray_new_dense_ndarray(ndim, shape, dtype);
+    // femm-qt: a Boolean array's dtype is uint8, so upstream returned two
+    // masks joined as a uint8 array; the result is a mask when every input is
+    // (one uint8 array among them makes it uint8, as in numpy)
+    bool all_boolean = true;
+    for(uint8_t i = 0; i < ndarrays->len; i++) {
+        if(!((ndarray_obj_t *)MP_OBJ_TO_PTR(ndarrays->items[i]))->boolean) {
+            all_boolean = false;
+        }
+    }
+    ndarray_obj_t *target = ndarray_new_dense_ndarray(ndim, shape, all_boolean ? NDARRAY_BOOL : dtype);
     uint8_t *tpos = (uint8_t *)target->array;
     uint8_t *tarray;
 
@@ -548,13 +566,24 @@ mp_obj_t create_full(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args)
     static const mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, { .u_obj = MP_OBJ_NULL } },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, { .u_obj = MP_OBJ_NULL } },
-        { MP_QSTR_dtype, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = NDARRAY_FLOAT } },
+        { MP_QSTR_dtype, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = -1 } },
     };
 
     mp_arg_val_t args[MP_ARRAY_SIZE(allowed_args)];
     mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed_args), allowed_args, args);
 
-    uint8_t dtype = args[2].u_int;
+    // femm-qt (FEMM-MODIFICATIONS.md item 45): with no dtype, a complex fill value makes a complex array, as
+    // numpy's full takes its dtype from the value (upstream always made float
+    // and then refused the complex value). Any other value keeps float.
+    uint8_t dtype = NDARRAY_FLOAT;
+    if(args[2].u_int >= 0) {
+        dtype = (uint8_t)args[2].u_int;
+    }
+    #if ULAB_SUPPORTS_COMPLEX
+    else if(mp_obj_is_type(args[1].u_obj, &mp_type_complex)) {
+        dtype = NDARRAY_COMPLEX;
+    }
+    #endif
 
     return create_zeros_ones_full(args[0].u_obj, dtype, args[1].u_obj);
 }
@@ -1025,7 +1054,15 @@ mp_obj_t create_take(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args)
         }
     }
 
-    size_t indices_len = (size_t)mp_obj_get_int(mp_obj_len_maybe(args[1].u_obj));
+    // femm-qt (FEMM-MODIFICATIONS.md item 21): a scalar index has no length,
+    // mp_obj_len_maybe() returns NULL for it, and converting that NULL was an
+    // access violation that killed the program. Refuse it here; the proxy
+    // (np.take in libfemm/py_init_script.cpp) serves a scalar as numpy does.
+    mp_obj_t indices_len_obj = mp_obj_len_maybe(args[1].u_obj);
+    if(indices_len_obj == MP_OBJ_NULL) {
+        mp_raise_TypeError(MP_ERROR_TEXT("indices must be a sequence or an ndarray"));
+    }
+    size_t indices_len = (size_t)mp_obj_get_int(indices_len_obj);
 
     size_t *indices = m_new(size_t, indices_len);
 

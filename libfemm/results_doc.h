@@ -289,7 +289,6 @@ public:
     // A member rather than a constant so the GUI can hand over the user's
     // preference without libfemm having to know what a preference is -- the
     // three scalar results documents have carried the same field all along.
-    int d_LineIntegralPoints = 400;
     bool bHasMask = false;
     int WeightingScheme = 0;
 

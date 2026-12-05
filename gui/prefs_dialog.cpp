@@ -1,43 +1,23 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 David Meeker and contributors
 
-// prefs_dialog.cpp — View preferences dialog matching original FEMM
-// Ported from femm42src/femm/viewpref.cpp
-// Color picker, display toggles, numeric settings, mode selectors.
+// prefs_dialog.cpp — see prefs_dialog.h.
 
 #include "prefs_dialog.h"
-#include "view_colors.h"
 #include "py_line_edit.h"
+#include "femm_prefs.h"
 
-#include <QVBoxLayout>
-#include <QHBoxLayout>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QFormLayout>
-#include <QDialogButtonBox>
 #include <QGroupBox>
-#include <QColorDialog>
-#include <QMessageBox>
-#include <QSettings>
+#include <QHBoxLayout>
+#include <QVBoxLayout>
+#include <QtGlobal>
 
-PrefsDialog::PrefsDialog(QWidget *parent) : QDialog(parent)
+MagPostPrefsPage::MagPostPrefsPage(QWidget *parent) : QWidget(parent)
 {
-    setWindowTitle(tr("Preferences"));
-
     auto *mainLayout = new QVBoxLayout(this);
-
-    // --- Color picker ---
-    auto *colorBox = new QGroupBox(tr("Colors"));
-    auto *colorLayout = new QHBoxLayout(colorBox);
-    m_colorList = new QComboBox;
-    for (int i = 0; i < CI_COUNT; i++)
-        m_colorList->addItem(colorName(i));
-    m_modifyBtn = new QPushButton(tr("Modify..."));
-    auto *resetBtn = new QPushButton(tr("Reset All"));
-    colorLayout->addWidget(m_colorList, 1);
-    colorLayout->addWidget(m_modifyBtn);
-    colorLayout->addWidget(resetBtn);
-    connect(m_modifyBtn, &QPushButton::clicked, this, &PrefsDialog::onModifyColor);
-    connect(resetBtn, &QPushButton::clicked, this, &PrefsDialog::onResetColors);
-    mainLayout->addWidget(colorBox);
 
     // --- Display options ---
     auto *displayBox = new QGroupBox(tr("Display"));
@@ -75,8 +55,6 @@ PrefsDialog::PrefsDialog(QWidget *parent) : QDialog(parent)
     auto *numForm = new QFormLayout(numBox);
     m_numContours = new PyLineEdit;
     numForm->addRow(tr("Number of contours:"), m_numContours);
-    m_liPoints = new PyLineEdit;
-    numForm->addRow(tr("Line integral points:"), m_liPoints);
     m_plotPoints = new PyLineEdit;
     numForm->addRow(tr("Plot points:"), m_plotPoints);
     mainLayout->addWidget(numBox);
@@ -102,118 +80,53 @@ PrefsDialog::PrefsDialog(QWidget *parent) : QDialog(parent)
     m_vectorType->addItem(tr("Field Intensity (H)"));
     modeForm->addRow(tr("Vector plot:"), m_vectorType);
     mainLayout->addWidget(modeBox);
+    mainLayout->addStretch(1);
 
-    // --- OK / Cancel ---
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    connect(buttons, &QDialogButtonBox::accepted, this, &PrefsDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    mainLayout->addWidget(buttons);
-
-    // Load current settings
-    QSettings settings;
-    m_smooth->setChecked(settings.value("pp/smooth", true).toBool());
-    m_legend->setChecked(settings.value("pp/legend", true).toBool());
-    m_grey->setChecked(settings.value("pp/greyscale", false).toBool());
-    m_grid->setChecked(settings.value("pp/grid", false).toBool());
-    m_snap->setChecked(settings.value("pp/snap", false).toBool());
-    m_mesh->setChecked(settings.value("pp/mesh", false).toBool());
-    m_pts->setChecked(settings.value("pp/points", true).toBool());
-    m_names->setChecked(settings.value("pp/names", false).toBool());
-    m_showAr->setChecked(settings.value("pp/showAr", true).toBool());
-    m_showAi->setChecked(settings.value("pp/showAi", false).toBool());
-    m_showMask->setChecked(settings.value("pp/showMask", false).toBool());
-    m_shiftH->setChecked(settings.value("pp/shiftH", true).toBool());
-    m_numContours->setText(settings.value("pp/numContours", "19").toString());
-    m_liPoints->setText(settings.value("pp/liPoints", "400").toString());
-    m_plotPoints->setText(settings.value("pp/plotPoints", "1500").toString());
-    m_densityType->setCurrentIndex(settings.value("pp/densityType", 1).toInt());
-    m_editActionType->setCurrentIndex(settings.value("pp/editAction", 0).toInt());
-    m_vectorType->setCurrentIndex(settings.value("pp/vectorType", 0).toInt());
+    load();
 }
 
-void PrefsDialog::onModifyColor()
+void MagPostPrefsPage::load()
 {
-    int idx = m_colorList->currentIndex();
-    if (idx < 0 || idx >= CI_COUNT) return;
-
-    QColor current = viewColors().c[idx];
-    QColor chosen = QColorDialog::getColor(current, this,
-        tr("Choose color for: %1").arg(colorName(idx)));
-    if (chosen.isValid())
-        viewColors().c[idx] = chosen;
+    using namespace femmprefs;
+    const std::string s = postSection(0);
+    m_smooth->setChecked(getBool(s, "Smooth", kSmooth));
+    m_legend->setChecked(getBool(s, "ShowLegend", true));
+    m_grey->setChecked(getBool(s, "Greyscale", false));
+    m_grid->setChecked(getBool(s, "ShowGrid", false));
+    m_snap->setChecked(getBool(s, "SnapToGrid", false));
+    m_mesh->setChecked(getBool(s, "ShowMesh", false));
+    m_pts->setChecked(getBool(s, "ShowPoints", true));
+    m_names->setChecked(getBool(s, "ShowNames", false));
+    m_showAr->setChecked(getBool(s, "ShowRealContours", true));
+    m_showAi->setChecked(getBool(s, "ShowImagContours", false));
+    m_showMask->setChecked(getBool(s, "ShowMask", false));
+    m_shiftH->setChecked(getBool(s, "ShiftH", kShiftH));
+    m_numContours->setText(QString::number(getInt(s, "NumContours", 19)));
+    m_plotPoints->setText(QString::number(getInt(s, "PlotPoints", 1500)));
+    m_densityType->setCurrentIndex(getInt(s, "DensityPlot", 1));
+    m_editActionType->setCurrentIndex(getInt(s, "EditAction", 0));
+    m_vectorType->setCurrentIndex(getInt(s, "VectorPlot", 0));
 }
 
-void PrefsDialog::onResetColors()
+void MagPostPrefsPage::save()
 {
-    if (QMessageBox::question(this, tr("Reset Colors"),
-        tr("Reset all color preferences to defaults?"),
-        QMessageBox::Ok | QMessageBox::Cancel) == QMessageBox::Ok)
-    {
-        viewColors().resetDefaults();
-    }
+    using namespace femmprefs;
+    const std::string s = postSection(0);
+    setBool(s, "Smooth", m_smooth->isChecked());
+    setBool(s, "ShowLegend", m_legend->isChecked());
+    setBool(s, "Greyscale", m_grey->isChecked());
+    setBool(s, "ShowGrid", m_grid->isChecked());
+    setBool(s, "SnapToGrid", m_snap->isChecked());
+    setBool(s, "ShowMesh", m_mesh->isChecked());
+    setBool(s, "ShowPoints", m_pts->isChecked());
+    setBool(s, "ShowNames", m_names->isChecked());
+    setBool(s, "ShowRealContours", m_showAr->isChecked());
+    setBool(s, "ShowImagContours", m_showAi->isChecked());
+    setBool(s, "ShowMask", m_showMask->isChecked());
+    setBool(s, "ShiftH", m_shiftH->isChecked());
+    setInt(s, "NumContours", qBound(4, (int)m_numContours->evaluateAsDouble(19), 999));
+    setInt(s, "PlotPoints", qBound(10, (int)m_plotPoints->evaluateAsDouble(1500), 100000));
+    setInt(s, "DensityPlot", m_densityType->currentIndex());
+    setInt(s, "EditAction", m_editActionType->currentIndex());
+    setInt(s, "VectorPlot", m_vectorType->currentIndex());
 }
-
-void PrefsDialog::accept()
-{
-    // Save all settings
-    QSettings settings;
-    settings.setValue("pp/smooth", m_smooth->isChecked());
-    settings.setValue("pp/legend", m_legend->isChecked());
-    settings.setValue("pp/greyscale", m_grey->isChecked());
-    settings.setValue("pp/grid", m_grid->isChecked());
-    settings.setValue("pp/snap", m_snap->isChecked());
-    settings.setValue("pp/mesh", m_mesh->isChecked());
-    settings.setValue("pp/points", m_pts->isChecked());
-    settings.setValue("pp/names", m_names->isChecked());
-    settings.setValue("pp/showAr", m_showAr->isChecked());
-    settings.setValue("pp/showAi", m_showAi->isChecked());
-    settings.setValue("pp/showMask", m_showMask->isChecked());
-    settings.setValue("pp/shiftH", m_shiftH->isChecked());
-    settings.setValue("pp/numContours", numContours());
-    settings.setValue("pp/liPoints", lineIntegralPoints());
-    settings.setValue("pp/plotPoints", plotPoints());
-    settings.setValue("pp/densityType", m_densityType->currentIndex());
-    settings.setValue("pp/editAction", m_editActionType->currentIndex());
-    settings.setValue("pp/vectorType", m_vectorType->currentIndex());
-
-    // Save colors
-    viewColors().save();
-
-    QDialog::accept();
-}
-
-// Accessors
-bool PrefsDialog::smooth() const { return m_smooth->isChecked(); }
-bool PrefsDialog::showLegend() const { return m_legend->isChecked(); }
-bool PrefsDialog::greyscale() const { return m_grey->isChecked(); }
-bool PrefsDialog::showGrid() const { return m_grid->isChecked(); }
-bool PrefsDialog::snapGrid() const { return m_snap->isChecked(); }
-bool PrefsDialog::showMesh() const { return m_mesh->isChecked(); }
-bool PrefsDialog::showPoints() const { return m_pts->isChecked(); }
-bool PrefsDialog::showNames() const { return m_names->isChecked(); }
-bool PrefsDialog::showRealContours() const { return m_showAr->isChecked(); }
-bool PrefsDialog::showImagContours() const { return m_showAi->isChecked(); }
-bool PrefsDialog::shiftH() const { return m_shiftH->isChecked(); }
-bool PrefsDialog::showMask() const { return m_showMask->isChecked(); }
-int PrefsDialog::densityPlotType() const { return m_densityType->currentIndex(); }
-int PrefsDialog::editAction() const { return m_editActionType->currentIndex(); }
-
-int PrefsDialog::numContours() const {
-    int n = (int)m_numContours->evaluateAsDouble(19);
-    return qBound(4, n, 999);
-}
-int PrefsDialog::lineIntegralPoints() const {
-    int n = (int)m_liPoints->evaluateAsDouble(400);
-    return qBound(10, n, 100000);
-}
-int PrefsDialog::plotPoints() const {
-    int n = (int)m_plotPoints->evaluateAsDouble(1500);
-    return qBound(10, n, 100000);
-}
-
-void PrefsDialog::setSmooth(bool on) { m_smooth->setChecked(on); }
-void PrefsDialog::setShowLegend(bool on) { m_legend->setChecked(on); }
-void PrefsDialog::setShowMesh(bool on) { m_mesh->setChecked(on); }
-void PrefsDialog::setNumContours(int n) { m_numContours->setText(QString::number(n)); }
-void PrefsDialog::setDensityPlotType(int t) { m_densityType->setCurrentIndex(t); }
-void PrefsDialog::setEditAction(int a) { m_editActionType->setCurrentIndex(a); }

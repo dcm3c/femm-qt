@@ -184,6 +184,103 @@ def _strftime(fmt, Y, M, D, hh, mi, ss, us, off, tzn):
     return "".join(out)
 
 
+def _strftime_struct(fmt, t=None):
+    """The built-in time module's strftime (utime.strftime, femm_modtime.c)
+    calls this. Since 1 Dec 2026 time.strftime is pylib/time.py's own; this
+    stays for utime.
+
+    t is a time tuple as time.localtime() returns one (year, month, day,
+    hour, minute, second, ...), the present local time when omitted. The
+    weekday and the day of the year are worked out from the date rather than
+    read from the tuple.
+
+    %Z and %z are the local timezone's, as CPython gives them: daylight or
+    standard time as the date falls, unless a ninth item, the daylight flag,
+    says which (0 or 1; -1 leaves it to the date). time.localtime() here
+    returns eight items, so the date decides unless the caller adds a flag.
+
+    One difference: CPython on Windows reads a flag of -1 as daylight time,
+    in January too, because the C library there takes any nonzero flag for
+    daylight. Here -1 means what it means to mktime(), "not known": the date
+    decides. CPython elsewhere does not have that quirk.
+    """
+    if not isinstance(fmt, str):
+        raise TypeError("time.strftime(): the format must be a string")
+    if t is None:
+        t = _t.localtime()
+    if not isinstance(t, (tuple, list)) or len(t) < 6:
+        raise TypeError("time.strftime(): the time must be a tuple of at least "
+                        "six items, as time.localtime() returns")
+    Y, M, D, hh, mi, ss = [int(v) for v in t[:6]]
+    if not 1 <= M <= 12:
+        raise ValueError("month out of range")
+    if not 1 <= D <= _dim(Y, M):
+        raise ValueError("day of month out of range")
+    if not 0 <= hh <= 23:
+        raise ValueError("hour out of range")
+    if not 0 <= mi <= 59:
+        raise ValueError("minute out of range")
+    if not 0 <= ss <= 61:
+        raise ValueError("seconds out of range")
+    off = tzn = None
+    if "%z" in fmt or "%Z" in fmt:
+        flag = int(t[8]) if len(t) > 8 else -1
+        off, tzn = _localzone(Y, M, D, hh, mi, ss, flag)
+    return _strftime(fmt, Y, M, D, hh, mi, ss, 0, off, tzn)
+
+
+def _localzone(Y, M, D, hh, mi, ss, flag):
+    """The local timezone at a local time: (offset as a timedelta, name).
+
+    The standard and daylight offsets are measured on 1 January and 1 July
+    of the year (which of the two is daylight time is the C library's word,
+    so a southern-hemisphere zone comes out right), and the time itself is
+    in one or the other: the flag's if it is 0 or 1, else the C library's
+    verdict for that instant. Measuring both, rather than the instant alone,
+    is what lets a flag that disagrees with the date be honoured, as CPython
+    honours it.
+    """
+    info = getattr(_t, "_tzinfo", None)
+    if info is None:
+        return None, None
+
+    def offset_at(ts):
+        lt = _t.localtime(ts)
+        gt = _t.gmtime(ts)
+        return ((_date(lt[0], lt[1], lt[2]) - _date(gt[0], gt[1], gt[2])) * 86400
+                + (lt[3] - gt[3]) * 3600 + (lt[4] - gt[4]) * 60 + (lt[5] - gt[5]))
+
+    # (a year the C library converts on every platform; Windows' stops at
+    # 1970 and 3000, and before 1970 applies today's rules anyway)
+    yp = min(max(Y, 1971), 2999)
+    offs = {}
+    for m in (1, 7):
+        ts = _t.mktime((yp, m, 1, 12, 0, 0, 0, 0, -1))
+        offs[info(ts)[0]] = offset_at(ts)
+    std = offs.get(0, offs.get(1, 0))
+    dst = offs.get(1, std)
+    if flag in (0, 1):
+        state = flag
+    else:
+        state = info(_t.mktime((Y, M, D, hh, mi, ss, 0, 0, -1)))[0]
+        if state < 0:
+            # A date the C library cannot convert (before 1970 on Windows).
+            # Ask about the same date 28 years on, which falls on the same
+            # weekday, so a rule like "the second Sunday in March" lands the
+            # same way. The rules are today's, which is all the C library
+            # knows on Windows in any case.
+            y2 = Y
+            while y2 < 1971:
+                y2 += 28
+            if M == 2 and D == 29 and y2 % 4:
+                y2 += 28
+            state = info(_t.mktime((y2, M, D, hh, mi, ss, 0, 0, -1)))[0]
+        if state < 0:
+            state = 0
+    names = info(0)[1:]
+    return timedelta(seconds=dst if state else std), names[state]
+
+
 def _date_strftime(self, fmt):
     Y, M, D = self.tuple()
     return _strftime(fmt, Y, M, D, 0, 0, 0, 0, None, None)
@@ -228,164 +325,22 @@ def _datetime_ctime(self):
 
 
 # ---------------------------------------------------------------------------
-# strptime
+# strptime: CPython's parser, in pylib/_strptime.py (time.strptime's too)
 # ---------------------------------------------------------------------------
 
-def _digits(s, i, maxn):
-    """Read up to maxn digits at s[i:]; return (value, ndigits, newpos)."""
-    j = i
-    while j < len(s) and j - i < maxn and "0" <= s[j] <= "9":
-        j += 1
-    if j == i:
-        raise ValueError
-    return int(s[i:j]), j - i, j
-
-
-def _name(s, i, names, abbr):
-    """Match one of `names` (or its 3-letter abbreviation) case-blind."""
-    low = s[i:].lower()
-    if abbr:
-        for k, nm in enumerate(names):
-            if low.startswith(nm[:3].lower()):
-                return k, i + 3
-        raise ValueError
-    # Longest first, so "June" is not shadowed by a prefix match on "Jun".
-    best = -1
-    for k, nm in enumerate(names):
-        if low.startswith(nm.lower()) and (best < 0 or len(nm) > len(names[best])):
-            best = k
-    if best < 0:
-        raise ValueError
-    return best, i + len(names[best])
-
-
-def _strptime(s, fmt):
-    Y, M, D, hh, mi, ss, us = 1900, 1, 1, 0, 0, 0, 0
-    yday = None
-    pm = None
-    tz = None
-    # Only the month/day directives count here, not %Y/%y: "%Y %j" must still
-    # resolve the day of the year, and would not if the year suppressed it.
-    have_md = False
-    i = j = 0
-    ls, lf = len(s), len(fmt)
-    while j < lf:
-        c = fmt[j]
-        if c != "%":
-            if c in " \t\n\r":
-                # Whitespace in the format matches any run of it in the data,
-                # including none -- the same latitude CPython allows.
-                j += 1
-                while i < ls and s[i] in " \t\n\r":
-                    i += 1
-                continue
-            if i >= ls or s[i] != c:
-                raise ValueError
-            i += 1
-            j += 1
-            continue
-        if j + 1 >= lf:
-            raise ValueError("stray %% in format string")
-        d = fmt[j + 1]
-        j += 2
-        if d == "%":
-            if i >= ls or s[i] != "%":
-                raise ValueError
-            i += 1
-        elif d == "Y":
-            Y, _, i = _digits(s, i, 4)
-        elif d == "y":
-            v, _, i = _digits(s, i, 2)
-            Y = v + (2000 if v < 69 else 1900)   # CPython's POSIX pivot
-        elif d == "m":
-            M, _, i = _digits(s, i, 2)
-            have_md = True
-        elif d == "d":
-            D, _, i = _digits(s, i, 2)
-            have_md = True
-        elif d in "HI":
-            hh, _, i = _digits(s, i, 2)
-        elif d == "M":
-            mi, _, i = _digits(s, i, 2)
-        elif d == "S":
-            ss, _, i = _digits(s, i, 2)
-        elif d == "f":
-            v, k, i = _digits(s, i, 6)
-            us = v * 10 ** (6 - k)           # "25" means 250000, not 25
-        elif d == "j":
-            yday, _, i = _digits(s, i, 3)
-        elif d == "p":
-            k, i = _name(s, i, ("AM", "PM"), False)
-            pm = bool(k)
-        elif d in "bB":
-            k, i = _name(s, i, _MONTHS, d == "b")
-            M = k + 1
-            have_md = True
-        elif d in "aA":
-            # Parsed and discarded, as CPython does: the weekday is implied by
-            # the date, and honouring a contradictory one would be worse.
-            _, i = _name(s, i, _DAYS, d == "a")
-        elif d == "z":
-            if i < ls and s[i] in "zZ":
-                tz = timezone.utc
-                i += 1
-            else:
-                if i >= ls or s[i] not in "+-":
-                    raise ValueError
-                sign = -1 if s[i] == "-" else 1
-                i += 1
-                v, k, i = _digits(s, i, 2)
-                secs = v * 3600
-                if i < ls and s[i] == ":":
-                    i += 1
-                v, k, i = _digits(s, i, 2)
-                secs += v * 60
-                if i < ls and s[i] == ":":
-                    i += 1
-                    v, k, i = _digits(s, i, 2)
-                    secs += v
-                micro = 0
-                if i < ls and s[i] == ".":
-                    i += 1
-                    v, k, i = _digits(s, i, 6)
-                    micro = v * 10 ** (6 - k)
-                # The sign goes on the components, not on the timedelta:
-                # upstream defines __mul__ but no __rmul__, so `sign * td`
-                # would depend on MICROPY_PY_REVERSE_SPECIAL_METHODS.
-                tz = timezone(timedelta(seconds=sign * secs,
-                                        microseconds=sign * micro))
-        elif d == "Z":
-            k = i
-            while k < ls and (s[k].isalpha() or s[k] in "+-/_"):
-                k += 1
-            if k == i:
-                raise ValueError
-            i = k                            # recorded nowhere: no tz database
-        else:
-            raise ValueError("unsupported directive '%%%s'" % d)
-    if i != ls:
-        raise ValueError("unconverted data remains: %s" % s[i:])
-    if yday is not None and not have_md:
-        M = 1
-        while M < 12 and yday > _dim(Y, M):
-            yday -= _dim(Y, M)
-            M += 1
-        D = yday
-    if pm is not None:
-        hh = hh % 12 + (12 if pm else 0)
-    return Y, M, D, hh, mi, ss, us, tz
-
-
 def _datetime_strptime(cls, s, fmt):
-    try:
-        Y, M, D, hh, mi, ss, us, tz = _strptime(s, fmt)
-    except ValueError as e:
-        # Re-raised with the inputs attached: the inner failures know what
-        # they could not read, but not what the user actually passed.
-        msg = str(e)
-        raise ValueError("time data %r does not match format %r%s"
-                         % (s, fmt, " (%s)" % msg if msg else ""))
-    return cls(Y, M, D, hh, mi, ss, us, tz)
+    import _strptime
+    return _strptime._strptime_datetime_datetime(cls, s, fmt)
+
+
+def _date_strptime(cls, s, fmt):
+    import _strptime
+    return _strptime._strptime_datetime_date(cls, s, fmt)
+
+
+def _time_strptime(cls, s, fmt):
+    import _strptime
+    return _strptime._strptime_datetime_time(cls, s, fmt)
 
 
 # ---------------------------------------------------------------------------
@@ -451,6 +406,8 @@ datetime.isocalendar = _datetime_isocalendar
 datetime.timetuple = _datetime_timetuple
 datetime.ctime = _datetime_ctime
 datetime.strptime = classmethod(_datetime_strptime)
+date.strptime = classmethod(_date_strptime)
+time.strptime = classmethod(_time_strptime)
 datetime.utcnow = classmethod(_utcnow)
 datetime.utcfromtimestamp = classmethod(_utcfromtimestamp)
 

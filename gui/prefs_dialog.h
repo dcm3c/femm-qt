@@ -1,69 +1,34 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 David Meeker and contributors
 
-// prefs_dialog.h — View preferences dialog matching original FEMM
-// Color picker with dropdown of all 55 colors, display/numeric settings.
+// prefs_dialog.h — the magnetics postprocessor page of the Preferences dialog
+// (preferences_dialog.h). Ported from femm42src/femm/viewpref.cpp. The values
+// live in libfemm/femm_prefs.h's file, section "magnetics postprocessor",
+// where femm_headless reads the ones that change computed numbers too
+// (smoothing, shift of H in magnets).
 #ifndef PREFS_DIALOG_H
 #define PREFS_DIALOG_H
 
-#include <QDialog>
-#include <QCheckBox>
-#include <QComboBox>
-#include <QPushButton>
+#include <QWidget>
 
+class QCheckBox;
+class QComboBox;
 class PyLineEdit;
 
-class PrefsDialog : public QDialog {
+class MagPostPrefsPage : public QWidget {
     Q_OBJECT
 public:
-    PrefsDialog(QWidget *parent = nullptr);
+    explicit MagPostPrefsPage(QWidget *parent = nullptr);
 
-    // Display toggles
-    bool smooth() const;
-    bool showLegend() const;
-    bool greyscale() const;
-    bool showGrid() const;
-    bool snapGrid() const;
-    bool showMesh() const;
-    bool showPoints() const;
-    bool showNames() const;
-    bool showRealContours() const;
-    bool showImagContours() const;
-    bool shiftH() const;
-    bool showMask() const;
-    int numContours() const;
-    int lineIntegralPoints() const;
-    int plotPoints() const;
-    int densityPlotType() const;
-    int editAction() const;
-
-    void setSmooth(bool on);
-    void setShowLegend(bool on);
-    void setShowMesh(bool on);
-    void setNumContours(int n);
-    void setDensityPlotType(int t);
-    void setEditAction(int a);
-
-private slots:
-    void onModifyColor();
-    void onResetColors();
-    void accept() override;
+    void load();   // widgets <- preferences store
+    void save();   // preferences store <- widgets (the caller writes the file)
 
 private:
-    // Color picker
-    QComboBox *m_colorList;
-    QPushButton *m_modifyBtn;
-
-    // Display toggles
     QCheckBox *m_smooth, *m_legend, *m_grey;
     QCheckBox *m_grid, *m_snap, *m_mesh, *m_pts, *m_names;
     QCheckBox *m_showAr, *m_showAi, *m_showMask;
     QCheckBox *m_shiftH;
-
-    // Numeric
-    PyLineEdit *m_numContours, *m_liPoints, *m_plotPoints;
-
-    // Mode combos
+    PyLineEdit *m_numContours, *m_plotPoints;
     QComboBox *m_densityType, *m_editActionType, *m_vectorType;
 };
 

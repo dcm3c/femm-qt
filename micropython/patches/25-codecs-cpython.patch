@@ -1,0 +1,252 @@
+diff --git a/femm-qt/micropython/micropython_embed/extmod/vfs_posix.c b/femm-qt/micropython/micropython_embed/extmod/vfs_posix.c
+index 7362a52..67a6b68 100644
+--- a/femm-qt/micropython/micropython_embed/extmod/vfs_posix.c
++++ b/femm-qt/micropython/micropython_embed/extmod/vfs_posix.c
+@@ -108,6 +108,14 @@ static mp_import_stat_t mp_vfs_posix_import_stat(void *self_in, const char *path
+         default: return MP_IMPORT_STAT_NO_EXIST;
+     }
+     #else
++    // FEMM patch 25: the name's escaped bytes back to the system's first (a
++    // directory on sys.path whose name is not UTF-8); femm_port_hooks.c
++    extern int femm_stat_kind_posix(const char *path);
++    switch (femm_stat_kind_posix(path)) {
++        case 2:  return MP_IMPORT_STAT_DIR;
++        case 1:  return MP_IMPORT_STAT_FILE;
++        default: return MP_IMPORT_STAT_NO_EXIST;
++    }
+     struct stat st;
+     if (stat(path, &st) == 0) {
+         if (S_ISDIR(st.st_mode)) {
+diff --git a/femm-qt/micropython/micropython_embed/py/modbuiltins.c b/femm-qt/micropython/micropython_embed/py/modbuiltins.c
+index a253e06..bd4584e 100644
+--- a/femm-qt/micropython/micropython_embed/py/modbuiltins.c
++++ b/femm-qt/micropython/micropython_embed/py/modbuiltins.c
+@@ -1084,6 +1084,9 @@ static const mp_rom_map_elem_t mp_module_builtins_globals_table[] = {
+     { MP_ROM_QSTR(MP_QSTR_TypeError), MP_ROM_PTR(&mp_type_TypeError) },
+     #if MICROPY_PY_BUILTINS_STR_UNICODE
+     { MP_ROM_QSTR(MP_QSTR_UnicodeError), MP_ROM_PTR(&mp_type_UnicodeError) },
++    // FEMM patch 25
++    { MP_ROM_QSTR(MP_QSTR_UnicodeDecodeError), MP_ROM_PTR(&mp_type_UnicodeDecodeError) },
++    { MP_ROM_QSTR(MP_QSTR_UnicodeEncodeError), MP_ROM_PTR(&mp_type_UnicodeEncodeError) },
+     #endif
+     { MP_ROM_QSTR(MP_QSTR_ValueError), MP_ROM_PTR(&mp_type_ValueError) },
+     #if MICROPY_EMIT_NATIVE
+diff --git a/femm-qt/micropython/micropython_embed/py/obj.h b/femm-qt/micropython/micropython_embed/py/obj.h
+index be1c109..e198b36 100644
+--- a/femm-qt/micropython/micropython_embed/py/obj.h
++++ b/femm-qt/micropython/micropython_embed/py/obj.h
+@@ -906,6 +906,9 @@ extern const mp_obj_type_t mp_type_SyntaxError;
+ extern const mp_obj_type_t mp_type_SystemExit;
+ extern const mp_obj_type_t mp_type_TypeError;
+ extern const mp_obj_type_t mp_type_UnicodeError;
++// FEMM patch 25: UnicodeError's two subclasses
++extern const mp_obj_type_t mp_type_UnicodeDecodeError;
++extern const mp_obj_type_t mp_type_UnicodeEncodeError;
+ extern const mp_obj_type_t mp_type_ValueError;
+ extern const mp_obj_type_t mp_type_ViperTypeError;
+ extern const mp_obj_type_t mp_type_ZeroDivisionError;
+diff --git a/femm-qt/micropython/micropython_embed/py/objexcept.c b/femm-qt/micropython/micropython_embed/py/objexcept.c
+index f4d4799..63c15be 100644
+--- a/femm-qt/micropython/micropython_embed/py/objexcept.c
++++ b/femm-qt/micropython/micropython_embed/py/objexcept.c
+@@ -113,6 +113,10 @@ mp_obj_t mp_alloc_emergency_exception_buf(mp_obj_t size_in) {
+ #endif
+ #endif  // MICROPY_ENABLE_EMERGENCY_EXCEPTION_BUF
+ 
++// FEMM patch 25: CPython's text and attributes for UnicodeDecodeError and
++// UnicodeEncodeError (femm_port_hooks.c).
++extern bool femm_unicode_exc_print(const mp_print_t *print, const mp_obj_type_t *type, size_t n, const mp_obj_t *it);
++
+ // FEMM patch 23: OSError as CPython has it.
+ //
+ // OSError(errno, strerror[, filename[, winerror[, filename2]]]) keeps
+@@ -249,6 +253,11 @@ void mp_obj_exception_print(const mp_print_t *print, mp_obj_t o_in, mp_print_kin
+         // directory: 'x'" -- or "[WinError 2] ..." when there is a Windows
+         // code, and "'a' -> 'b'" when there are two names. (This replaced
+         // upstream's "[Errno 2] ENOENT", which named the code and said no more.)
++        // FEMM patch 25
++        if ((o->base.type == &mp_type_UnicodeDecodeError || o->base.type == &mp_type_UnicodeEncodeError)
++            && femm_unicode_exc_print(print, o->base.type, o->args->len, o->args->items)) {
++            return;
++        }
+         if (o->args->len >= 2 && o->args->len <= 5 && femm_exc_is_oserror(o->base.type)) {
+             const mp_obj_t *it = o->args->items;
+             bool winerr = false;
+@@ -400,6 +409,15 @@ void mp_obj_exception_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
+         // An alias for args[0], for StopIteration.
+         // For efficiency let this attribute apply to all exception instances.
+         dest[0] = mp_obj_exception_get_value(self_in);
++    } else if ((self->base.type == &mp_type_UnicodeDecodeError || self->base.type == &mp_type_UnicodeEncodeError)
++               && self->args->len == 5) {
++        // FEMM patch 25: encoding, object, start, end, reason
++        static const qstr names[5] = { MP_QSTR_encoding, MP_QSTR_object, MP_QSTR_start, MP_QSTR_end, MP_QSTR_reason };
++        for (size_t i = 0; i < 5; i++) {
++            if (attr == names[i]) {
++                dest[0] = self->args->items[i];
++            }
++        }
+     } else if (femm_exc_is_oserror(self->base.type)) {
+         // FEMM patch 23: errno, strerror, filename, filename2 (and winerror
+         // on Windows), None where the exception was not given them. A lone
+@@ -498,7 +516,10 @@ MP_DEFINE_EXCEPTION(Exception, BaseException)
+   MP_DEFINE_EXCEPTION(ValueError, Exception)
+ #if MICROPY_PY_BUILTINS_STR_UNICODE
+     MP_DEFINE_EXCEPTION(UnicodeError, ValueError)
+-    //TODO: Implement more UnicodeError subclasses which take arguments
++      // FEMM patch 25: made by femm_codec_decode/encode (femm_port_hooks.c)
++      // with CPython's arguments (encoding, object, start, end, reason)
++      MP_DEFINE_EXCEPTION(UnicodeDecodeError, UnicodeError)
++      MP_DEFINE_EXCEPTION(UnicodeEncodeError, UnicodeError)
+ #endif
+   /*
+   MP_DEFINE_EXCEPTION(Warning, Exception)
+diff --git a/femm-qt/micropython/micropython_embed/py/objstr.c b/femm-qt/micropython/micropython_embed/py/objstr.c
+index 804777b..81bf20e 100644
+--- a/femm-qt/micropython/micropython_embed/py/objstr.c
++++ b/femm-qt/micropython/micropython_embed/py/objstr.c
+@@ -189,6 +189,35 @@ static void str_print(const mp_print_t *print, mp_obj_t self_in, mp_print_kind_t
+ }
+ 
+ mp_obj_t mp_obj_str_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
++    // FEMM patch 25: str(object, encoding, errors), by keyword too, decoded by
++    // femm_codec_decode (femm_port_hooks.c) with CPython's codecs and handlers
++    if (n_args + n_kw >= 2 || (n_kw == 1 && n_args == 0)) {
++        enum { ARG_object, ARG_encoding, ARG_errors };
++        static const mp_arg_t allowed[] = {
++            { MP_QSTR_object, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
++            { MP_QSTR_encoding, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
++            { MP_QSTR_errors, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
++        };
++        mp_arg_val_t a[3];
++        mp_arg_parse_all_kw_array(n_args, n_kw, args, 3, allowed, a);
++        if (a[ARG_object].u_obj == MP_OBJ_NULL) {
++            return MP_OBJ_NEW_QSTR(MP_QSTR_);
++        }
++        if (a[ARG_encoding].u_obj == MP_OBJ_NULL && a[ARG_errors].u_obj == MP_OBJ_NULL) {
++            return mp_obj_str_make_new(type, 1, 0, &a[ARG_object].u_obj);
++        }
++        if (mp_obj_is_str(a[ARG_object].u_obj)) {
++            mp_raise_TypeError(MP_ERROR_TEXT("decoding str is not supported"));
++        }
++        mp_buffer_info_t bufinfo;
++        if (!mp_get_buffer(a[ARG_object].u_obj, &bufinfo, MP_BUFFER_READ)) {
++            mp_raise_msg_varg(&mp_type_TypeError,
++                MP_ERROR_TEXT("decoding to str: need a bytes-like object, %s found"),
++                mp_obj_get_type_str(a[ARG_object].u_obj));
++        }
++        return femm_codec_decode(a[ARG_object].u_obj, bufinfo.buf, bufinfo.len,
++            a[ARG_encoding].u_obj, a[ARG_errors].u_obj);
++    }
+     #if MICROPY_CPYTHON_COMPAT
+     if (n_kw != 0) {
+         mp_arg_error_unimpl_kw();
+@@ -245,13 +274,37 @@ mp_obj_t mp_obj_str_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
+ static mp_obj_t bytes_make_new(const mp_obj_type_t *type_in, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+     (void)type_in;
+ 
+-    #if MICROPY_CPYTHON_COMPAT
+-    if (n_kw != 0) {
+-        mp_arg_error_unimpl_kw();
++    // FEMM patch 25: bytes(source, encoding, errors), by keyword too; a str
++    // is encoded by femm_codec_encode (femm_port_hooks.c)
++    if (n_kw != 0 || n_args >= 2) {
++        enum { ARG_source, ARG_encoding, ARG_errors };
++        static const mp_arg_t allowed[] = {
++            { MP_QSTR_source, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
++            { MP_QSTR_encoding, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
++            { MP_QSTR_errors, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
++        };
++        mp_arg_val_t a[3];
++        mp_arg_parse_all_kw_array(n_args, n_kw, args, 3, allowed, a);
++        mp_obj_t src = a[ARG_source].u_obj;
++        if (mp_obj_is_str(src)) {
++            if (a[ARG_encoding].u_obj == MP_OBJ_NULL) {
++                mp_raise_TypeError(MP_ERROR_TEXT("string argument without an encoding"));
++            }
++            size_t len;
++            const char *data = mp_obj_str_get_data(src, &len);
++            return femm_codec_encode(src, (const byte *)data, len, a[ARG_encoding].u_obj, a[ARG_errors].u_obj);
++        }
++        if (a[ARG_encoding].u_obj != MP_OBJ_NULL) {
++            mp_raise_TypeError(MP_ERROR_TEXT("encoding without a string argument"));
++        }
++        if (a[ARG_errors].u_obj != MP_OBJ_NULL) {
++            mp_raise_TypeError(MP_ERROR_TEXT("errors without a string argument"));
++        }
++        if (src == MP_OBJ_NULL) {
++            return mp_const_empty_bytes;
++        }
++        return bytes_make_new(type_in, 1, 0, &src);
+     }
+-    #else
+-    (void)n_kw;
+-    #endif
+ 
+     if (n_args == 0) {
+         return mp_const_empty_bytes;
+@@ -2363,31 +2416,30 @@ MP_DEFINE_CONST_FUN_OBJ_1(str_islower_obj, str_islower);
+ #if MICROPY_CPYTHON_COMPAT
+ // These methods are superfluous in the presence of str() and bytes()
+ // constructors.
+-// TODO: should accept kwargs too
+-static mp_obj_t bytes_decode(size_t n_args, const mp_obj_t *args) {
+-    mp_obj_t new_args[2];
+-    if (n_args == 1) {
+-        new_args[0] = args[0];
+-        new_args[1] = MP_OBJ_NEW_QSTR(MP_QSTR_utf_hyphen_8);
+-        args = new_args;
+-        n_args++;
+-    }
+-    return mp_obj_str_make_new(&mp_type_str, n_args, 0, args);
++// FEMM patch 25: encoding and errors honoured, by keyword too (upstream
++// took every encoding for utf-8 and every failure as a bare UnicodeError)
++static const mp_arg_t femm_codec_args[] = {
++    { MP_QSTR_encoding, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
++    { MP_QSTR_errors, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
++};
++
++static mp_obj_t bytes_decode(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
++    mp_arg_val_t a[2];
++    mp_arg_parse_all(n_args - 1, pos_args + 1, kw_args, 2, femm_codec_args, a);
++    mp_buffer_info_t bufinfo;
++    mp_get_buffer_raise(pos_args[0], &bufinfo, MP_BUFFER_READ);
++    return femm_codec_decode(pos_args[0], bufinfo.buf, bufinfo.len, a[0].u_obj, a[1].u_obj);
+ }
+-MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(bytes_decode_obj, 1, 3, bytes_decode);
++MP_DEFINE_CONST_FUN_OBJ_KW(bytes_decode_obj, 1, bytes_decode);
+ 
+-// TODO: should accept kwargs too
+-static mp_obj_t str_encode(size_t n_args, const mp_obj_t *args) {
+-    mp_obj_t new_args[2];
+-    if (n_args == 1) {
+-        new_args[0] = args[0];
+-        new_args[1] = MP_OBJ_NEW_QSTR(MP_QSTR_utf_hyphen_8);
+-        args = new_args;
+-        n_args++;
+-    }
+-    return bytes_make_new(NULL, n_args, 0, args);
++static mp_obj_t str_encode(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
++    mp_arg_val_t a[2];
++    mp_arg_parse_all(n_args - 1, pos_args + 1, kw_args, 2, femm_codec_args, a);
++    size_t len;
++    const char *data = mp_obj_str_get_data(pos_args[0], &len);
++    return femm_codec_encode(pos_args[0], (const byte *)data, len, a[0].u_obj, a[1].u_obj);
+ }
+-MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(str_encode_obj, 1, 3, str_encode);
++MP_DEFINE_CONST_FUN_OBJ_KW(str_encode_obj, 1, str_encode);
+ #endif
+ 
+ #if MICROPY_PY_BUILTINS_BYTES_HEX
+diff --git a/femm-qt/micropython/micropython_embed/py/objstr.h b/femm-qt/micropython/micropython_embed/py/objstr.h
+index 028fc95..649f3c9 100644
+--- a/femm-qt/micropython/micropython_embed/py/objstr.h
++++ b/femm-qt/micropython/micropython_embed/py/objstr.h
+@@ -119,4 +119,8 @@ extern const mp_obj_dict_t mp_obj_bytearray_locals_dict;
+ extern const mp_obj_dict_t mp_obj_array_locals_dict;
+ #endif
+ 
++// FEMM patch 25: the codecs (femm_port_hooks.c)
++mp_obj_t femm_codec_decode(mp_obj_t obj, const byte *data, size_t len, mp_obj_t encoding, mp_obj_t errors);
++mp_obj_t femm_codec_encode(mp_obj_t obj, const byte *data, size_t len, mp_obj_t encoding, mp_obj_t errors);
++
+ #endif // MICROPY_INCLUDED_PY_OBJSTR_H

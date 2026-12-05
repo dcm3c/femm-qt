@@ -22,6 +22,7 @@
 #include "py_heat_postproc.h"
 #include "py_curr_postproc.h"
 #include "mag_document.h"
+#include "femm_prefs.h"
 #include "elec_document.h"
 #include "heat_document.h"
 #include "curr_document.h"
@@ -128,23 +129,32 @@ void register_global_femm_funcs()
     m.def("newdocument", [](std::optional<int> dtype) {
         int doctype = dtype.value_or(0);
         auto docCb = get_doc_opened_callback();
+        // The user's defaults for a new document, from the shared preferences
+        // file: GUI File > New comes through here too, so a new document
+        // starts the same in the GUI and headless.
         if (doctype == 0) {
             auto *doc = new MagDocument();
+            femmprefs::applyToNewDocument(*doc, 0);
+            doc->Frequency = femmprefs::getDouble(femmprefs::preSection(0), "Frequency", doc->Frequency);
             doc_registry_add(doc);
             register_mag_editor_py(doc);
             if (docCb) docCb(doc, "Untitled.fem");
         } else if (doctype == 1) {
             auto *doc = new ElecDocument();
+            femmprefs::applyToNewDocument(*doc, 1);
             doc_registry_add(doc);
             register_elec_editor_py(doc);
             if (docCb) docCb(doc, "Untitled.fee");
         } else if (doctype == 2) {
             auto *doc = new HeatDocument();
+            femmprefs::applyToNewDocument(*doc, 2);
             doc_registry_add(doc);
             register_heat_editor_py(doc);
             if (docCb) docCb(doc, "Untitled.feh");
         } else if (doctype == 3) {
             auto *doc = new CurrDocument();
+            femmprefs::applyToNewDocument(*doc, 3);
+            doc->Frequency = femmprefs::getDouble(femmprefs::preSection(3), "Frequency", doc->Frequency);
             doc_registry_add(doc);
             register_curr_editor_py(doc);
             if (docCb) docCb(doc, "Untitled.fec");

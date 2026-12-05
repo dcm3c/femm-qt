@@ -9,15 +9,30 @@
 
 #define INSERT_CODE(at, num, pc) \
     ((code ? memmove(code + at + num, code + at, pc - at) : 0), pc += num)
-#define REL(at, to) (to - at - 2)
+// FEMM patch 24: a jump's offset is two bytes (little-endian), not one, so a
+// group may compile to more than 127 bytes. Upstream's one byte made any
+// larger repeated or alternated group "too complex", and femm-qt's re
+// (pylib/re) translates a pattern to whole-UTF-8-character form, which is
+// longer. A jump instruction is now 3 bytes: the opcode and the offset.
+#define REL(at, to) ((to) - (at) - 3)
 #define EMIT(at, byte) (code ? (code[at] = byte) : (at))
 #define EMIT_CHECKED(at, byte) (_emit_checked(at, code, byte, &err))
+#define EMIT_REL(at, val) (_emit_rel(at, code, val, &err))
 #define PC (prog->bytelen)
 
 static void _emit_checked(int at, char *code, int val, bool *err) {
     *err |= val != (int8_t)val;
     if (code) {
         code[at] = val;
+    }
+}
+
+// FEMM patch 24: a jump offset, two bytes
+static void _emit_rel(int at, char *code, int val, bool *err) {
+    *err |= val != (int16_t)val;
+    if (code) {
+        code[at] = (char)(val & 0xff);
+        code[at + 1] = (char)((val >> 8) & 0xff);
     }
 }
 
@@ -113,30 +128,30 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode)
         }
         case '?':
             if (PC == term) return NULL; // nothing to repeat
-            INSERT_CODE(term, 2, PC);
+            INSERT_CODE(term, 3, PC);
             if (re[1] == '?') {
                 EMIT(term, RSplit);
                 re++;
             } else {
                 EMIT(term, Split);
             }
-            EMIT_CHECKED(term + 1, REL(term, PC));
+            EMIT_REL(term + 1, REL(term, PC));
             prog->len++;
             term = PC;
             break;
         case '*':
             if (PC == term) return NULL; // nothing to repeat
-            INSERT_CODE(term, 2, PC);
+            INSERT_CODE(term, 3, PC);
             EMIT(PC, Jmp);
-            EMIT_CHECKED(PC + 1, REL(PC, term));
-            PC += 2;
+            EMIT_REL(PC + 1, REL(PC, term));
+            PC += 3;
             if (re[1] == '?') {
                 EMIT(term, RSplit);
                 re++;
             } else {
                 EMIT(term, Split);
             }
-            EMIT_CHECKED(term + 1, REL(term, PC));
+            EMIT_REL(term + 1, REL(term, PC));
             prog->len += 2;
             term = PC;
             break;
@@ -148,20 +163,21 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode)
             } else {
                 EMIT(PC, RSplit);
             }
-            EMIT_CHECKED(PC + 1, REL(PC, term));
-            PC += 2;
+            EMIT_REL(PC + 1, REL(PC, term));
+            PC += 3;
             prog->len++;
             term = PC;
             break;
         case '|':
             if (alt_label) {
-                EMIT_CHECKED(alt_label, REL(alt_label, PC) + 1);
+                EMIT_REL(alt_label, REL(alt_label - 1, PC));
             }
-            INSERT_CODE(start, 2, PC);
+            INSERT_CODE(start, 3, PC);
             EMIT(PC++, Jmp);
-            alt_label = PC++;
+            alt_label = PC;
+            PC += 2;
             EMIT(start, Split);
-            EMIT_CHECKED(start + 1, REL(start, PC));
+            EMIT_REL(start + 1, REL(start, PC));
             prog->len += 2;
             term = PC;
             break;
@@ -179,7 +195,7 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode)
     }
 
     if (alt_label) {
-        EMIT_CHECKED(alt_label, REL(alt_label, PC) + 1);
+        EMIT_REL(alt_label, REL(alt_label - 1, PC));
     }
     return err ? NULL : re;
 }
@@ -205,11 +221,14 @@ int re1_5_compilecode(ByteProg *prog, const char *re)
     // Add code to implement non-anchored operation ("search"),
     // for anchored operation ("match"), this code will be just skipped.
     // TODO: Implement search in much more efficient manner
+    // (FEMM patch 24: two-byte offsets, little-endian)
     prog->insts[prog->bytelen++] = RSplit;
-    prog->insts[prog->bytelen++] = 3;
+    prog->insts[prog->bytelen++] = 4;
+    prog->insts[prog->bytelen++] = 0;
     prog->insts[prog->bytelen++] = Any;
     prog->insts[prog->bytelen++] = Jmp;
-    prog->insts[prog->bytelen++] = -5;
+    prog->insts[prog->bytelen++] = (char)-7;
+    prog->insts[prog->bytelen++] = (char)0xff;
     prog->len += 3;
 
     prog->insts[prog->bytelen++] = Save;

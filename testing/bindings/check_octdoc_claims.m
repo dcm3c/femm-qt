@@ -4,7 +4,17 @@
 %
 % The manual predates femm-qt and has never been re-verified against it. Each
 % claim below is quoted from octavefemm/manual/octavefemm.tex.
-addpath(fullfile(fileparts(mfilename('fullpath')), '..', '..', 'octavefemm'));
+% Only THIS checkout's octavefemm (29 Nov 2026). A saved path can hold another
+% checkout's folder -- MATLAB's here held master's -- and a file missing from
+% this checkout was then taken from that one, silently: a release-tree run
+% passed on master's callfemm_text.m. So every octavefemm folder comes off the
+% path first. Session-only: the saved path is not touched.
+femm_p_ = strsplit(path, pathsep);
+for femm_k_ = 1:numel(femm_p_)
+    if ~isempty(strfind(lower(femm_p_{femm_k_}), 'octavefemm')), rmpath(femm_p_{femm_k_}); end
+end
+clear femm_p_ femm_k_
+addpath(fullfile(fileparts(mfilename('fullpath')), '..', '..', 'octavefemm'), '-begin');
 
 fails = {};
 function_handle_unused = 1;

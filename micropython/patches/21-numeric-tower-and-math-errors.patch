@@ -1,0 +1,1402 @@
+diff --git a/femm-qt/micropython/micropython_embed/py/modmath.c b/femm-qt/micropython/micropython_embed/py/modmath.c
+index e0c04d0..7f7a748 100644
+--- a/femm-qt/micropython/micropython_embed/py/modmath.c
++++ b/femm-qt/micropython/micropython_embed/py/modmath.c
+@@ -37,15 +37,60 @@
+ #define MP_PI_4 MICROPY_FLOAT_CONST(0.78539816339744830962)
+ #define MP_3_PI_4 MICROPY_FLOAT_CONST(2.35619449019234492885)
+ 
++#include <limits.h>  // FEMM patch 21: INT_MAX and INT_MIN, for ldexp
++#include "py/objint.h"  // FEMM patch 21: mp_obj_int_sign, femm_int_bit_length
++
+ static MP_NORETURN void math_error(void) {
+     mp_raise_ValueError(MP_ERROR_TEXT("math domain error"));
+ }
+ 
+-static mp_obj_t math_generic_1(mp_obj_t x_obj, mp_float_t (*f)(mp_float_t)) {
++// FEMM patch 21: every argument of these functions as CPython converts it:
++// an int too big for a float is an OverflowError ("int too large to convert
++// to float"), where MicroPython took it as inf -- so math.dist, hypot, fsum
++// and sumprod with 10**400 gave inf. (log, log2 and log10 take such an int
++// exactly, before converting.)
++static mp_float_t femm_math_get_float(mp_obj_t o) {
++    mp_float_t f = mp_obj_get_float(o);
++    if (isinf(f) && mp_obj_is_int(o)) {
++        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("int too large to convert to float"));
++    }
++    return f;
++}
++#define mp_obj_get_float femm_math_get_float
++
++// FEMM patch 21: CPython's error rules (Modules/mathmodule.c, math_1 and
++// math_2). A nan from a number is a ValueError; an infinity from a finite
++// number is an OverflowError where the function can overflow (exp, expm1,
++// cosh, sinh, pow, ...) and a ValueError where it is a singularity (log(0),
++// atanh(1)). MicroPython raised ValueError "math domain error" for both, so
++// math.exp(1000) was a domain error. The ValueError carries CPython's message
++// naming the argument where CPython's has one.
++static MP_NORETURN void femm_math_overflow(void) {
++    mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("math range error"));
++}
++
++static MP_NORETURN void femm_math_domain(mp_rom_error_text_t fmt, mp_float_t x) {
++    if (fmt == NULL) {
++        math_error();
++    }
++    vstr_t vstr;
++    mp_print_t print;
++    vstr_init_print(&vstr, 16, &print);
++    mp_obj_print_helper(&print, mp_obj_new_float(x), PRINT_REPR);
++    mp_raise_msg_varg(&mp_type_ValueError, fmt, vstr_null_terminated_str(&vstr));
++}
++
++static mp_obj_t math_generic_1(mp_obj_t x_obj, mp_float_t (*f)(mp_float_t), bool can_overflow, mp_rom_error_text_t err) {
+     mp_float_t x = mp_obj_get_float(x_obj);
+     mp_float_t ans = f(x);
+-    if ((isnan(ans) && !isnan(x)) || (isinf(ans) && !isinf(x))) {
+-        math_error();
++    if (isnan(ans) && !isnan(x)) {
++        femm_math_domain(err, x);
++    }
++    if (isinf(ans) && isfinite(x)) {
++        if (can_overflow) {
++            femm_math_overflow();
++        }
++        femm_math_domain(err, x);
+     }
+     return mp_obj_new_float(ans);
+ }
+@@ -54,15 +99,26 @@ static mp_obj_t math_generic_2(mp_obj_t x_obj, mp_obj_t y_obj, mp_float_t (*f)(m
+     mp_float_t x = mp_obj_get_float(x_obj);
+     mp_float_t y = mp_obj_get_float(y_obj);
+     mp_float_t ans = f(x, y);
+-    if ((isnan(ans) && !isnan(x) && !isnan(y)) || (isinf(ans) && !isinf(x) && !isinf(y))) {
++    if (isnan(ans) && !isnan(x) && !isnan(y)) {
+         math_error();
+     }
++    if (isinf(ans) && isfinite(x) && isfinite(y)) {
++        femm_math_overflow();
++    }
+     return mp_obj_new_float(ans);
+ }
+ 
+ #define MATH_FUN_1(py_name, c_name) \
+     static mp_obj_t mp_math_##py_name(mp_obj_t x_obj) { \
+-        return math_generic_1(x_obj, MICROPY_FLOAT_C_FUN(c_name)); \
++        return math_generic_1(x_obj, MICROPY_FLOAT_C_FUN(c_name), false, NULL); \
++    } \
++    static MP_DEFINE_CONST_FUN_OBJ_1(mp_math_##py_name##_obj, mp_math_##py_name);
++
++// FEMM patch 21: one that can overflow, or whose domain error names its
++// argument as CPython's does
++#define MATH_FUN_1_EX(py_name, c_name, can_overflow, err) \
++    static mp_obj_t mp_math_##py_name(mp_obj_t x_obj) { \
++        return math_generic_1(x_obj, MICROPY_FLOAT_C_FUN(c_name), can_overflow, err); \
+     } \
+     static MP_DEFINE_CONST_FUN_OBJ_1(mp_math_##py_name##_obj, mp_math_##py_name);
+ 
+@@ -96,57 +152,86 @@ mp_float_t MICROPY_FLOAT_C_FUN(log2)(mp_float_t x) {
+ #endif
+ 
+ // sqrt(x): returns the square root of x
+-MATH_FUN_1(sqrt, sqrt)
++// FEMM patch 21: CPython's overflow flags and messages on each of these
++MATH_FUN_1_EX(sqrt, sqrt, false, MP_ERROR_TEXT("expected a nonnegative input, got %s"))
+ // pow(x, y): returns x to the power of y
+-#if MICROPY_PY_MATH_POW_FIX_NAN
+-mp_float_t MICROPY_FLOAT_C_FUN(pow_func)(mp_float_t x, mp_float_t y) {
+-    // pow(base, 0) returns 1 for any base, even when base is NaN
+-    // pow(+1, exponent) returns 1 for any exponent, even when exponent is NaN
+-    if (x == MICROPY_FLOAT_CONST(1.0) || y == MICROPY_FLOAT_CONST(0.0)) {
+-        return MICROPY_FLOAT_CONST(1.0);
+-    }
+-    // pow(base, NaN) returns NaN for any other value of base
+-    if (isnan(y)) {
+-        return y;
++// FEMM patch 21: CPython's math.pow (math_pow_impl): its IEEE specials, and
++// for finite operands a nan is a ValueError (a negative base to a
++// non-integer power), an infinity from a zero base a ValueError (division by
++// zero) and any other infinity an OverflowError. MicroPython raised
++// ValueError for an overflow.
++static mp_obj_t mp_math_pow(mp_obj_t x_obj, mp_obj_t y_obj) {
++    mp_float_t x = mp_obj_get_float(x_obj), y = mp_obj_get_float(y_obj), r;
++    if (!isfinite(x) || !isfinite(y)) {
++        if (isnan(x)) {
++            r = y == 0 ? MICROPY_FLOAT_CONST(1.0) : x;
++        } else if (isnan(y)) {
++            r = x == 1 ? MICROPY_FLOAT_CONST(1.0) : y;
++        } else if (isinf(x)) {
++            bool odd_y = isfinite(y) && MICROPY_FLOAT_C_FUN(fmod)(MICROPY_FLOAT_C_FUN(fabs)(y), 2) == 1;
++            if (y > 0) {
++                r = odd_y ? x : MICROPY_FLOAT_C_FUN(fabs)(x);
++            } else if (y == 0) {
++                r = MICROPY_FLOAT_CONST(1.0);
++            } else {
++                r = odd_y ? MICROPY_FLOAT_C_FUN(copysign)(0, x) : MICROPY_FLOAT_CONST(0.0);
++            }
++        } else {
++            mp_float_t ax = MICROPY_FLOAT_C_FUN(fabs)(x);
++            if (ax == 1) {
++                r = MICROPY_FLOAT_CONST(1.0);
++            } else if (y > 0 && ax > 1) {
++                r = y;
++            } else if (y < 0 && ax < 1) {
++                r = -y;
++            } else {
++                r = MICROPY_FLOAT_CONST(0.0);
++            }
++        }
++        return mp_obj_new_float(r);
++    }
++    r = MICROPY_FLOAT_C_FUN(pow)(x, y);
++    if (isnan(r)) {
++        math_error();
++    }
++    if (isinf(r)) {
++        if (x == 0) {
++            math_error();
++        }
++        femm_math_overflow();
+     }
+-    return MICROPY_FLOAT_C_FUN(pow)(x, y);
++    return mp_obj_new_float(r);
+ }
+-MATH_FUN_2(pow, pow_func)
+-#else
+-MATH_FUN_2(pow, pow)
+-#endif
++static MP_DEFINE_CONST_FUN_OBJ_2(mp_math_pow_obj, mp_math_pow);
+ // exp(x)
+-MATH_FUN_1(exp, exp)
++MATH_FUN_1_EX(exp, exp, true, NULL)
+ #if MICROPY_PY_MATH_SPECIAL_FUNCTIONS
+ // expm1(x)
+-MATH_FUN_1(expm1, expm1)
+-// log2(x)
+-MATH_FUN_1(log2, log2)
+-// log10(x)
+-MATH_FUN_1(log10, log10)
++MATH_FUN_1_EX(expm1, expm1, true, NULL)
++// (log2 and log10 are below with log: FEMM patch 21)
+ // cosh(x)
+-MATH_FUN_1(cosh, cosh)
++MATH_FUN_1_EX(cosh, cosh, true, NULL)
+ // sinh(x)
+-MATH_FUN_1(sinh, sinh)
++MATH_FUN_1_EX(sinh, sinh, true, NULL)
+ // tanh(x)
+ MATH_FUN_1(tanh, tanh)
+ // acosh(x)
+-MATH_FUN_1(acosh, acosh)
++MATH_FUN_1_EX(acosh, acosh, false, MP_ERROR_TEXT("expected argument value not less than 1, got %s"))
+ // asinh(x)
+ MATH_FUN_1(asinh, asinh)
+ // atanh(x)
+-MATH_FUN_1(atanh, atanh)
++MATH_FUN_1_EX(atanh, atanh, false, MP_ERROR_TEXT("expected a number between -1 and 1, got %s"))
+ #endif
+ // cos(x)
+-MATH_FUN_1(cos, cos)
++MATH_FUN_1_EX(cos, cos, false, MP_ERROR_TEXT("expected a finite input, got %s"))
+ // sin(x)
+-MATH_FUN_1(sin, sin)
++MATH_FUN_1_EX(sin, sin, false, MP_ERROR_TEXT("expected a finite input, got %s"))
+ // tan(x)
+-MATH_FUN_1(tan, tan)
++MATH_FUN_1_EX(tan, tan, false, MP_ERROR_TEXT("expected a finite input, got %s"))
+ // acos(x)
+-MATH_FUN_1(acos, acos)
++MATH_FUN_1_EX(acos, acos, false, MP_ERROR_TEXT("expected a number in range from -1 up to 1, got %s"))
+ // asin(x)
+-MATH_FUN_1(asin, asin)
++MATH_FUN_1_EX(asin, asin, false, MP_ERROR_TEXT("expected a number in range from -1 up to 1, got %s"))
+ // atan(x)
+ MATH_FUN_1(atan, atan)
+ // atan2(y, x)
+@@ -198,26 +283,258 @@ MATH_FUN_1_TO_BOOL(isnan, isnan)
+ // trunc(x)
+ MATH_FUN_1_TO_INT(trunc, trunc)
+ // ldexp(x, exp)
+-MATH_FUN_2_FLT_INT(ldexp, ldexp)
++// FEMM patch 21: CPython's (math_ldexp_impl). The exponent is any int, a
++// huge one clamped (so ldexp(inf, -10**20) is inf, where converting it to a C
++// int raised OverflowError); zeros, infinities and nans come back unchanged;
++// an infinite result from a finite x is an OverflowError (it was inf); and a
++// float exponent is a TypeError, as CPython's.
++static mp_obj_t mp_math_ldexp(mp_obj_t x_obj, mp_obj_t i_obj) {
++    mp_float_t x = mp_obj_get_float(x_obj);
++    if (!mp_obj_is_int(i_obj) && !mp_obj_is_bool(i_obj)) {
++        mp_raise_TypeError(MP_ERROR_TEXT("Expected an int as second argument to ldexp."));
++    }
++    mp_int_t e;
++    if (mp_obj_is_bool(i_obj)) {
++        e = i_obj == mp_const_true;
++    } else if (mp_obj_is_small_int(i_obj)) {
++        e = MP_OBJ_SMALL_INT_VALUE(i_obj);
++    } else {
++        e = mp_obj_int_sign(i_obj) < 0 ? -(mp_int_t)INT_MAX - 2 : (mp_int_t)INT_MAX + 1;
++    }
++    if (x == 0 || !isfinite(x)) {
++        return mp_obj_new_float(x);
++    }
++    if (e > INT_MAX) {
++        femm_math_overflow();
++    }
++    if (e < INT_MIN) {
++        return mp_obj_new_float(MICROPY_FLOAT_C_FUN(copysign)(0, x));
++    }
++    mp_float_t r = MICROPY_FLOAT_C_FUN(ldexp)(x, (int)e);
++    if (isinf(r)) {
++        femm_math_overflow();
++    }
++    return mp_obj_new_float(r);
++}
++static MP_DEFINE_CONST_FUN_OBJ_2(mp_math_ldexp_obj, mp_math_ldexp);
+ #if MICROPY_PY_MATH_SPECIAL_FUNCTIONS
+ // erf(x): return the error function of x
+ MATH_FUN_1(erf, erf)
+ // erfc(x): return the complementary error function of x
+ MATH_FUN_1(erfc, erfc)
+-// gamma(x): return the gamma function of x
+-#if MICROPY_PY_MATH_GAMMA_FIX_NEGINF
+-static mp_float_t MICROPY_FLOAT_C_FUN(tgamma_func)(mp_float_t x) {
+-    if (isinf(x) && x < 0) {
+-        math_error();
++// FEMM patch 21: gamma and lgamma are CPython's (Modules/mathmodule.c,
++// m_tgamma and m_lgamma: Lanczos' approximation, with N = 13 and g =
++// 6.024680040776729583740234375, and CPython's error cases), not the C
++// library's. MinGW's lgamma was 6144 ulp from the true value near its zeros
++// and refused a subnormal argument; its gamma refused a large negative
++// non-integer (CPython: -0.0, an underflow) and lost several ulp. CPython's
++// code, so its answers to the bit wherever exp, log, pow, sin and cos agree;
++// the Python Software Foundation License, as patch 18's other ports.
++static int femm_gamma_errno;   // 0, or the EDOM / ERANGE of CPython's code
++#define FEMM_EDOM 1
++#define FEMM_ERANGE 2
++#define FEMM_LANCZOS_N 13
++static const double femm_lanczos_g = 6.024680040776729583740234375;
++static const double femm_lanczos_g_minus_half = 5.524680040776729583740234375;
++static const double femm_lanczos_num_coeffs[FEMM_LANCZOS_N] = {
++    23531376880.410759688572007674451636754734846804940,
++    42919803642.649098768957899047001988850926355848959,
++    35711959237.355668049440185451547166705960488635843,
++    17921034426.037209699919755754458931112671403265390,
++    6039542586.3520280050642916443072979210699388420708,
++    1439720407.3117216736632230727949123939715485786772,
++    248874557.86205415651146038641322942321632125127801,
++    31426415.585400194380614231628318205362874684987640,
++    2876370.6289353724412254090516208496135991145378768,
++    186056.26539522349504029498971604569928220784236328,
++    8071.6720023658162106380029022722506138218516325024,
++    210.82427775157934587250973392071336271166969580291,
++    2.5066282746310002701649081771338373386264310793408
++};
++static const double femm_lanczos_den_coeffs[FEMM_LANCZOS_N] = {
++    0.0, 39916800.0, 120543840.0, 150917976.0, 105258076.0, 45995730.0,
++    13339535.0, 2637558.0, 357423.0, 32670.0, 1925.0, 66.0, 1.0};
++#define FEMM_NGAMMA_INTEGRAL 23
++static const double femm_gamma_integral[FEMM_NGAMMA_INTEGRAL] = {
++    1.0, 1.0, 2.0, 6.0, 24.0, 120.0, 720.0, 5040.0, 40320.0, 362880.0,
++    3628800.0, 39916800.0, 479001600.0, 6227020800.0, 87178291200.0,
++    1307674368000.0, 20922789888000.0, 355687428096000.0,
++    6402373705728000.0, 121645100408832000.0, 2432902008176640000.0,
++    51090942171709440000.0, 1124000727777607680000.0,
++};
++static const double femm_pi = 3.141592653589793238462643383279502884197;
++static const double femm_logpi = 1.144729885849400174143427351353058711647;
++
++static double femm_sinpi(double x) {
++    double y, r;
++    int n;
++    y = fmod(fabs(x), 2.0);
++    n = (int)round(2.0 * y);
++    switch (n) {
++        case 0:
++            r = sin(femm_pi * y);
++            break;
++        case 1:
++            r = cos(femm_pi * (y - 0.5));
++            break;
++        case 2:
++            r = sin(femm_pi * (1.0 - y));
++            break;
++        case 3:
++            r = -cos(femm_pi * (y - 1.5));
++            break;
++        default:
++            r = sin(femm_pi * (y - 2.0));
++            break;
+     }
+-    return MICROPY_FLOAT_C_FUN(tgamma)(x);
++    return copysign(1.0, x) * r;
+ }
+-MATH_FUN_1(gamma, tgamma_func)
+-#else
+-MATH_FUN_1(gamma, tgamma)
+-#endif
++
++static double femm_lanczos_sum(double x) {
++    double num = 0.0, den = 0.0;
++    int i;
++    if (x < 5.0) {
++        for (i = FEMM_LANCZOS_N; --i >= 0;) {
++            num = num * x + femm_lanczos_num_coeffs[i];
++            den = den * x + femm_lanczos_den_coeffs[i];
++        }
++    } else {
++        for (i = 0; i < FEMM_LANCZOS_N; i++) {
++            num = num / x + femm_lanczos_num_coeffs[i];
++            den = den / x + femm_lanczos_den_coeffs[i];
++        }
++    }
++    return num / den;
++}
++
++static double femm_tgamma(double x) {
++    double absx, r, y, z, sqrtpow;
++    if (!isfinite(x)) {
++        if (isnan(x) || x > 0.0) {
++            return x;
++        }
++        femm_gamma_errno = FEMM_EDOM;
++        return NAN;
++    }
++    if (x == 0.0) {
++        femm_gamma_errno = FEMM_EDOM;
++        return copysign(INFINITY, x);
++    }
++    if (x == floor(x)) {
++        if (x < 0.0) {
++            femm_gamma_errno = FEMM_EDOM;
++            return NAN;
++        }
++        if (x <= FEMM_NGAMMA_INTEGRAL) {
++            return femm_gamma_integral[(int)x - 1];
++        }
++    }
++    absx = fabs(x);
++    if (absx < 1e-20) {
++        r = 1.0 / x;
++        if (isinf(r)) {
++            femm_gamma_errno = FEMM_ERANGE;
++        }
++        return r;
++    }
++    if (absx > 200.0) {
++        if (x < 0.0) {
++            return 0.0 / femm_sinpi(x);
++        }
++        femm_gamma_errno = FEMM_ERANGE;
++        return INFINITY;
++    }
++    y = absx + femm_lanczos_g_minus_half;
++    if (absx > femm_lanczos_g_minus_half) {
++        double q = y - absx;
++        z = q - femm_lanczos_g_minus_half;
++    } else {
++        double q = y - femm_lanczos_g_minus_half;
++        z = q - absx;
++    }
++    z = z * femm_lanczos_g / y;
++    if (x < 0.0) {
++        r = -femm_pi / femm_sinpi(absx) / absx * exp(y) / femm_lanczos_sum(absx);
++        r -= z * r;
++        if (absx < 140.0) {
++            r /= pow(y, absx - 0.5);
++        } else {
++            sqrtpow = pow(y, absx / 2.0 - 0.25);
++            r /= sqrtpow;
++            r /= sqrtpow;
++        }
++    } else {
++        r = femm_lanczos_sum(absx) / exp(y);
++        r += z * r;
++        if (absx < 140.0) {
++            r *= pow(y, absx - 0.5);
++        } else {
++            sqrtpow = pow(y, absx / 2.0 - 0.25);
++            r *= sqrtpow;
++            r *= sqrtpow;
++        }
++    }
++    if (isinf(r)) {
++        femm_gamma_errno = FEMM_ERANGE;
++    }
++    return r;
++}
++
++static double femm_lgamma(double x) {
++    double r, absx;
++    if (!isfinite(x)) {
++        if (isnan(x)) {
++            return x;
++        }
++        return INFINITY;
++    }
++    if (x == floor(x) && x <= 2.0) {
++        if (x <= 0.0) {
++            femm_gamma_errno = FEMM_EDOM;
++            return INFINITY;
++        }
++        return 0.0;
++    }
++    absx = fabs(x);
++    if (absx < 1e-20) {
++        return -log(absx);
++    }
++    r = log(femm_lanczos_sum(absx)) - femm_lanczos_g;
++    r += (absx - 0.5) * (log(absx + femm_lanczos_g - 0.5) - 1);
++    if (x < 0.0) {
++        r = femm_logpi - log(fabs(femm_sinpi(absx))) - log(absx) - r;
++    }
++    if (isinf(r)) {
++        femm_gamma_errno = FEMM_ERANGE;
++    }
++    return r;
++}
++
++// CPython's math_1a with is_error: EDOM is a ValueError naming the argument;
++// ERANGE an OverflowError unless the result is small (an underflow, which is
++// not an error)
++static mp_obj_t femm_gamma_call(mp_obj_t x_obj, double (*f)(double)) {
++    mp_float_t x = mp_obj_get_float(x_obj);
++    femm_gamma_errno = 0;
++    mp_float_t r = f(x);
++    if (femm_gamma_errno == FEMM_EDOM) {
++        femm_math_domain(MP_ERROR_TEXT("expected a noninteger or positive integer, got %s"), x);
++    }
++    if (femm_gamma_errno == FEMM_ERANGE && MICROPY_FLOAT_C_FUN(fabs)(r) >= MICROPY_FLOAT_CONST(1.5)) {
++        femm_math_overflow();
++    }
++    return mp_obj_new_float(r);
++}
++// gamma(x): return the gamma function of x
++static mp_obj_t mp_math_gamma(mp_obj_t x_obj) {
++    return femm_gamma_call(x_obj, femm_tgamma);
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(mp_math_gamma_obj, mp_math_gamma);
+ // lgamma(x): return the natural logarithm of the gamma function of x
+-MATH_FUN_1(lgamma, lgamma)
++static mp_obj_t mp_math_lgamma(mp_obj_t x_obj) {
++    return femm_gamma_call(x_obj, femm_lgamma);
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(mp_math_lgamma_obj, mp_math_lgamma);
+ #endif
+ // TODO: fsum
+ 
+@@ -257,27 +574,101 @@ MP_DEFINE_CONST_FUN_OBJ_KW(mp_math_isclose_obj, 2, mp_math_isclose);
+ 
+ // Function that takes a variable number of arguments
+ 
++// FEMM patch 21: log, log2 and log10 as CPython's (loghelper, m_log): an int
++// is taken as itself, not as a float -- one too big for a float (10**400) has
++// its logarithm computed from its top bits and its length (CPython's
++// _PyLong_Frexp, then fma(log(2), e, log(m))), where it gave inf or nan; a
++// zero or negative int is a ValueError. For a float, a zero or negative is a
++// ValueError naming the argument, log(inf) is inf and log(nan) nan.
++// log(x, base) is log(x) / log(base) by float division (base 1: a
++// ZeroDivisionError, CPython's "division by zero").
++
++// x, a positive int, as m * 2**e with 0.5 <= m < 1 rounded to nearest-even
++// from all of x's bits (the low bits folded into a sticky bit before the one
++// rounding, as _PyLong_Frexp does)
++static mp_float_t femm_int_frexp(mp_obj_t x, mp_int_t *e) {
++    size_t n = femm_int_bit_length(x);
++    if (n <= 53) {
++        int k;
++        mp_float_t m = MICROPY_FLOAT_C_FUN(frexp)(mp_obj_get_float(x), &k);
++        *e = k;
++        return m;
++    }
++    mp_int_t shift = (mp_int_t)n - 55;
++    mp_obj_t sh = MP_OBJ_NEW_SMALL_INT(shift);
++    mp_obj_t top = mp_binary_op(MP_BINARY_OP_RSHIFT, x, sh);
++    if (mp_obj_is_true(mp_binary_op(MP_BINARY_OP_NOT_EQUAL, mp_binary_op(MP_BINARY_OP_LSHIFT, top, sh), x))) {
++        top = mp_binary_op(MP_BINARY_OP_OR, top, MP_OBJ_NEW_SMALL_INT(1));
++    }
++    int k;
++    mp_float_t m = MICROPY_FLOAT_C_FUN(frexp)((mp_float_t)mp_obj_get_int(top), &k);
++    *e = k + shift;
++    return m;
++}
++
++enum { FEMM_LOG_E, FEMM_LOG_2, FEMM_LOG_10 };
++
++// patch 18's correctly rounded fma, defined below
++#if defined(__MINGW32__) && defined(__SIZEOF_FLOAT128__)
++static double femm_fma(double x, double y, double z);
++#else
++#define femm_fma(x, y, z) MICROPY_FLOAT_C_FUN(fma)(x, y, z)
++#endif
++
++static mp_float_t femm_log_of(mp_float_t x, int kind) {
++    return kind == FEMM_LOG_2 ? MICROPY_FLOAT_C_FUN(log2)(x)
++         : kind == FEMM_LOG_10 ? MICROPY_FLOAT_C_FUN(log10)(x) : MICROPY_FLOAT_C_FUN(log)(x);
++}
++
++static mp_float_t femm_loghelper(mp_obj_t arg, int kind) {
++    if (mp_obj_is_int(arg) || mp_obj_is_bool(arg)) {
++        if (mp_obj_is_bool(arg) ? arg != mp_const_true : mp_obj_int_sign(arg) <= 0) {
++            mp_raise_ValueError(MP_ERROR_TEXT("expected a positive input"));
++        }
++        if (mp_obj_is_int(arg) && !mp_obj_is_small_int(arg) && femm_int_bit_length(arg) > 1000) {
++            mp_int_t e;
++            mp_float_t m = femm_int_frexp(arg, &e);
++            return femm_fma(femm_log_of(2, kind), (mp_float_t)e, femm_log_of(m, kind));
++        }
++        return femm_log_of(mp_obj_get_float(arg), kind);
++    }
++    mp_float_t x = mp_obj_get_float(arg);
++    if (isnan(x) || (isinf(x) && x > 0)) {
++        return x;
++    }
++    if (!(x > 0)) {
++        femm_math_domain(MP_ERROR_TEXT("expected a positive input, got %s"), x);
++    }
++    return femm_log_of(x, kind);
++}
++
+ // log(x[, base])
+ static mp_obj_t mp_math_log(size_t n_args, const mp_obj_t *args) {
+-    mp_float_t x = mp_obj_get_float(args[0]);
+-    if (x <= (mp_float_t)0.0) {
+-        math_error();
+-    }
+-    mp_float_t l = MICROPY_FLOAT_C_FUN(log)(x);
++    mp_float_t l = femm_loghelper(args[0], FEMM_LOG_E);
+     if (n_args == 1) {
+         return mp_obj_new_float(l);
+-    } else {
+-        mp_float_t base = mp_obj_get_float(args[1]);
+-        if (base <= (mp_float_t)0.0) {
+-            math_error();
+-        } else if (base == (mp_float_t)1.0) {
+-            mp_raise_msg(&mp_type_ZeroDivisionError, MP_ERROR_TEXT("divide by zero"));
+-        }
+-        return mp_obj_new_float(l / MICROPY_FLOAT_C_FUN(log)(base));
+     }
++    mp_float_t d = femm_loghelper(args[1], FEMM_LOG_E);
++    if (d == 0) {
++        mp_raise_msg(&mp_type_ZeroDivisionError, MP_ERROR_TEXT("division by zero"));
++    }
++    return mp_obj_new_float(l / d);
+ }
+ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mp_math_log_obj, 1, 2, mp_math_log);
+ 
++#if MICROPY_PY_MATH_SPECIAL_FUNCTIONS
++// log2(x)
++static mp_obj_t mp_math_log2(mp_obj_t x_obj) {
++    return mp_obj_new_float(femm_loghelper(x_obj, FEMM_LOG_2));
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(mp_math_log2_obj, mp_math_log2);
++// log10(x)
++static mp_obj_t mp_math_log10(mp_obj_t x_obj) {
++    return mp_obj_new_float(femm_loghelper(x_obj, FEMM_LOG_10));
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(mp_math_log10_obj, mp_math_log10);
++#endif
++
+ // Functions that return a tuple
+ 
+ // frexp(x): converts a floating-point number to fractional and integral components
+@@ -296,11 +687,12 @@ static mp_obj_t mp_math_modf(mp_obj_t x_obj) {
+     mp_float_t int_part = 0.0;
+     mp_float_t x = mp_obj_get_float(x_obj);
+     mp_float_t fractional_part = MICROPY_FLOAT_C_FUN(modf)(x, &int_part);
+-    #if MICROPY_PY_MATH_MODF_FIX_NEGZERO
++    // FEMM patch 21: always (MICROPY_PY_MATH_MODF_FIX_NEGZERO was off): a zero
++    // fraction has x's sign, as C's and CPython's -- modf(-1.0) and
++    // modf(-inf) are (-0.0, -1.0) and (-0.0, -inf); MinGW's gives 0.0
+     if (fractional_part == MICROPY_FLOAT_CONST(0.0)) {
+         fractional_part = copysign(fractional_part, x);
+     }
+-    #endif
+     mp_obj_t tuple[2];
+     tuple[0] = mp_obj_new_float(fractional_part);
+     tuple[1] = mp_obj_new_float(int_part);
+@@ -413,6 +805,13 @@ static MP_NORETURN void femm_math_range_error(void) {
+ #if defined(__MINGW32__) && defined(__SIZEOF_FLOAT128__)
+ static double femm_fma(double x, double y, double z) {
+     if (!isfinite(x) || !isfinite(y) || !isfinite(z)) {
++        // FEMM patch 21: x and y finite, z infinite (or a nan): the exact
++        // product is finite, so the result is z, even where x * y in doubles
++        // overflows -- fma(1e300, 1e300, -inf) is -inf, which the plain
++        // expression made inf - inf, a nan, and so a ValueError
++        if (isfinite(x) && isfinite(y)) {
++            return z;
++        }
+         return x * y + z;                   // the infinities and nans of the plain expression
+     }
+     __float128 p = (__float128)x * (__float128)y;
+@@ -707,6 +1106,11 @@ static MP_DEFINE_CONST_FUN_OBJ_2(mp_math_dist_obj, mp_math_dist);
+ 
+ // prod(iterable, *, start=1)
+ static mp_obj_t mp_math_prod(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
++    // FEMM patch 21: start is keyword-only, as CPython's (prod([10, 20], 1)
++    // was taken as start=1)
++    if (n_args != 1) {
++        mp_raise_msg_varg(&mp_type_TypeError, MP_ERROR_TEXT("prod() takes exactly 1 positional argument (%d given)"), (int)n_args);
++    }
+     mp_obj_t result = MP_OBJ_NEW_SMALL_INT(1);
+     mp_map_elem_t *start = mp_map_lookup(kw_args, MP_OBJ_NEW_QSTR(MP_QSTR_start), MP_MAP_LOOKUP);
+     if (start) {
+@@ -728,44 +1132,105 @@ static bool femm_is_int(mp_obj_t o) {
+     return mp_obj_is_int(o) || mp_obj_is_bool(o);
+ }
+ 
+-// sumprod(p, q): the sum of the products, the floats' accurately (each
+-// product split exactly by fma, the parts summed exactly), the ints' exactly
++// sumprod(p, q): the sum of the products, as CPython's (math_sumprod_impl)
++// FEMM patch 21: CPython's order of evaluation, which its own test fixes
++// (sumprod((-5, -5, 10), (1.5, 2**62, 2**61)) is 0.0 there). The pairs are
++// taken left to right through three paths, each closed for good -- its
++// running total added to the result -- the first time a pair does not fit
++// it: ints whose products and running sum fit a C long; floats (and
++// float-int pairs), each product split exactly by fma and the parts summed
++// exactly, while that total stays finite; then everything else by plain *
++// and +. Patch 18 summed every float pair and every int pair separately and
++// exactly, which is more exact (that example is -7.5) but not CPython's.
++// an int or bool as a C long long, false when it does not fit
++static bool femm_int_ll(mp_obj_t o, long long *v) {
++    if (mp_obj_is_bool(o)) {
++        *v = o == mp_const_true;
++        return true;
++    }
++    if (mp_obj_is_small_int(o)) {
++        *v = MP_OBJ_SMALL_INT_VALUE(o);
++        return true;
++    }
++    if (femm_int_bit_length(o) > 63) {
++        return false;
++    }
++    *v = mp_obj_get_int(o);
++    return true;
++}
++
+ static mp_obj_t mp_math_sumprod(mp_obj_t p_in, mp_obj_t q_in) {
+     mp_obj_t pi = mp_getiter(p_in, NULL), qi = mp_getiter(q_in, NULL);
+-    mp_obj_t int_total = MP_OBJ_NEW_SMALL_INT(0), other = MP_OBJ_NULL;
++    mp_obj_t total = MP_OBJ_NEW_SMALL_INT(0);
++    bool int_path = true, flt_path = true;
++    long long int_total = 0;
++    bool int_in_use = false;
+     femm_msum_t s;
+     femm_msum_init(&s);
+-    bool floats = false;
++    bool flt_in_use = false;
++    mp_float_t approx = 0;
+     for (;;) {
+         mp_obj_t a = mp_iternext(pi), b = mp_iternext(qi);
+-        if (a == MP_OBJ_STOP_ITERATION || b == MP_OBJ_STOP_ITERATION) {
+-            if (a != b) {
+-                mp_raise_ValueError(MP_ERROR_TEXT("Inputs are not the same length"));
++        bool finished = a == MP_OBJ_STOP_ITERATION || b == MP_OBJ_STOP_ITERATION;
++        if (finished && a != b) {
++            mp_raise_ValueError(MP_ERROR_TEXT("Inputs are not the same length"));
++        }
++        if (int_path) {
++            if (!finished && femm_is_int(a) && femm_is_int(b)) {
++                // each must fit a C long (CPython: PyLong_AsLongAndOverflow),
++                // and so must the product and the running sum
++                long long x = 0, y = 0, prod, sum;
++                bool fits = femm_int_ll(a, &x) && femm_int_ll(b, &y);
++                if (fits) {
++                    fits = !__builtin_mul_overflow(x, y, &prod) && !__builtin_add_overflow(int_total, prod, &sum);
++                }
++                if (fits) {
++                    int_total = sum;
++                    int_in_use = true;
++                    continue;
++                }
++            }
++            int_path = false;
++            if (int_in_use) {
++                total = mp_binary_op(MP_BINARY_OP_ADD, total, mp_obj_new_int_from_ll(int_total));
+             }
+-            break;
+         }
+-        if (femm_is_int(a) && femm_is_int(b)) {
+-            int_total = mp_binary_op(MP_BINARY_OP_ADD, int_total, mp_binary_op(MP_BINARY_OP_MULTIPLY, a, b));
+-        } else if ((mp_obj_is_float(a) || femm_is_int(a)) && (mp_obj_is_float(b) || femm_is_int(b))) {
+-            mp_float_t x = mp_obj_get_float(a), y = mp_obj_get_float(b), hi, lo;
+-            femm_dl_mul(x, y, &hi, &lo);
+-            femm_msum_add(&s, hi);
+-            if (isfinite(hi)) {
+-                femm_msum_add(&s, lo);
++        if (flt_path) {
++            // (at the end a and b are MP_OBJ_STOP_ITERATION, no object to test)
++            bool af = !finished && mp_obj_is_float(a), bf = !finished && mp_obj_is_float(b);
++            if (!finished && ((af && bf) || (af && femm_is_int(b)) || (bf && femm_is_int(a)))) {
++                // an int too big for a float closes the path (CPython: its
++                // conversion error, cleared), as does a nonfinite total
++                mp_float_t x = af ? mp_obj_float_get(a) : MICROPY_FLOAT_CONST(0.0);
++                mp_float_t y = bf ? mp_obj_float_get(b) : MICROPY_FLOAT_CONST(0.0);
++                bool ok = true;
++                if (!af) {
++                    x = mp_obj_is_bool(a) ? (a == mp_const_true) : mp_obj_get_float_maybe(a, &x) ? x : INFINITY;
++                    ok = isfinite(x);
++                }
++                if (!bf) {
++                    y = mp_obj_is_bool(b) ? (b == mp_const_true) : mp_obj_get_float_maybe(b, &y) ? y : INFINITY;
++                    ok = ok && isfinite(y);
++                }
++                if (ok && isfinite(x * y) && isfinite(approx + x * y)) {
++                    mp_float_t hi, lo;
++                    femm_dl_mul(x, y, &hi, &lo);
++                    femm_msum_add(&s, hi);
++                    femm_msum_add(&s, lo);
++                    approx += x * y;
++                    flt_in_use = true;
++                    continue;
++                }
++            }
++            flt_path = false;
++            if (flt_in_use) {
++                total = mp_binary_op(MP_BINARY_OP_ADD, total, mp_obj_new_float(femm_msum_result(&s)));
+             }
+-            floats = true;
+-        } else {
+-            mp_obj_t t = mp_binary_op(MP_BINARY_OP_MULTIPLY, a, b);
+-            other = (other == MP_OBJ_NULL) ? t : mp_binary_op(MP_BINARY_OP_ADD, other, t);
+         }
+-    }
+-    mp_obj_t total = int_total;
+-    if (floats) {
+-        femm_msum_add(&s, mp_obj_get_float(int_total));
+-        total = mp_obj_new_float(femm_msum_result(&s));
+-    }
+-    if (other != MP_OBJ_NULL) {
+-        total = mp_binary_op(MP_BINARY_OP_ADD, total, other);
++        if (finished) {
++            break;
++        }
++        total = mp_binary_op(MP_BINARY_OP_ADD, total, mp_binary_op(MP_BINARY_OP_MULTIPLY, a, b));
+     }
+     return total;
+ }
+diff --git a/femm-qt/micropython/micropython_embed/py/objbool.c b/femm-qt/micropython/micropython_embed/py/objbool.c
+index 5b3e366..1b2067f 100644
+--- a/femm-qt/micropython/micropython_embed/py/objbool.c
++++ b/femm-qt/micropython/micropython_embed/py/objbool.c
+@@ -84,6 +84,18 @@ static mp_obj_t bool_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t rhs_
+     return mp_binary_op(op, MP_OBJ_NEW_SMALL_INT(value), rhs_in);
+ }
+ 
++// FEMM patch 21: a bool's attributes are its int's, as in CPython where bool
++// is a subclass of int -- True.real, True.bit_length(), True.to_bytes(...),
++// True.numerator. MicroPython's bool is not an int subclass and had none of
++// them. (Loads only; the methods come bound to the int 0 or 1, which is what
++// CPython's return: True.conjugate() is 1.)
++static void bool_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
++    if (dest[0] != MP_OBJ_NULL) {
++        return;
++    }
++    mp_load_method_maybe(MP_OBJ_NEW_SMALL_INT(BOOL_VALUE(self_in)), attr, dest);
++}
++
+ MP_DEFINE_CONST_OBJ_TYPE(
+     // can match all numeric types
+     mp_type_bool,
+@@ -92,7 +104,8 @@ MP_DEFINE_CONST_OBJ_TYPE(
+     make_new, bool_make_new,
+     print, bool_print,
+     unary_op, bool_unary_op,
+-    binary_op, bool_binary_op
++    binary_op, bool_binary_op,
++    attr, bool_attr
+     );
+ 
+ #if !MICROPY_OBJ_IMMEDIATE_OBJS
+diff --git a/femm-qt/micropython/micropython_embed/py/objcomplex.c b/femm-qt/micropython/micropython_embed/py/objcomplex.c
+index aa430cd..2cb61ec 100644
+--- a/femm-qt/micropython/micropython_embed/py/objcomplex.c
++++ b/femm-qt/micropython/micropython_embed/py/objcomplex.c
+@@ -30,6 +30,7 @@
+ 
+ #include "py/parsenum.h"
+ #include "py/runtime.h"
++#include "py/objstr.h"  // FEMM patch 21: mp_obj_is_str_or_bytes, for from_number
+ 
+ #if MICROPY_PY_BUILTINS_COMPLEX
+ 
+@@ -175,8 +176,36 @@ static void complex_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
+     } else if (attr == MP_QSTR_conjugate) {
+         dest[0] = MP_OBJ_FROM_PTR(&complex_conjugate_obj);
+         dest[1] = self_in;
++    } else {
++        dest[1] = MP_OBJ_SENTINEL;   // FEMM patch 21: on to locals_dict
++    }
++}
++
++// FEMM patch 21: complex.from_number(x), CPython 3.14's: a number as a
++// complex; a string or None is refused
++static mp_obj_t complex_from_number(mp_obj_t type_in, mp_obj_t x) {
++    (void)type_in;
++    if (mp_obj_is_type(x, &mp_type_complex)) {
++        mp_float_t re, im;
++        mp_obj_get_complex(x, &re, &im);
++        return mp_obj_new_complex(re, im);
++    }
++    if (mp_obj_is_str_or_bytes(x) || x == mp_const_none) {
++        mp_raise_msg_varg(&mp_type_TypeError, MP_ERROR_TEXT("must be real number, not %s"), mp_obj_get_type_str(x));
+     }
++    mp_float_t f = mp_obj_get_float(x);
++    if (isinf(f) && mp_obj_is_int(x)) {
++        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("int too large to convert to float"));
++    }
++    return mp_obj_new_complex(f, 0);
+ }
++static MP_DEFINE_CONST_FUN_OBJ_2(complex_from_number_fun_obj, complex_from_number);
++static MP_DEFINE_CONST_CLASSMETHOD_OBJ(complex_from_number_obj, MP_ROM_PTR(&complex_from_number_fun_obj));
++
++static const mp_rom_map_elem_t complex_locals_dict_table[] = {
++    { MP_ROM_QSTR(MP_QSTR_from_number), MP_ROM_PTR(&complex_from_number_obj) },
++};
++static MP_DEFINE_CONST_DICT(complex_locals_dict, complex_locals_dict_table);
+ 
+ MP_DEFINE_CONST_OBJ_TYPE(
+     mp_type_complex, MP_QSTR_complex, MP_TYPE_FLAG_EQ_NOT_REFLEXIVE | MP_TYPE_FLAG_EQ_CHECKS_OTHER_TYPE,
+@@ -184,7 +213,8 @@ MP_DEFINE_CONST_OBJ_TYPE(
+     print, complex_print,
+     unary_op, complex_unary_op,
+     binary_op, complex_binary_op,
+-    attr, complex_attr
++    attr, complex_attr,
++    locals_dict, &complex_locals_dict
+     );
+ 
+ mp_obj_t mp_obj_new_complex(mp_float_t real, mp_float_t imag) {
+diff --git a/femm-qt/micropython/micropython_embed/py/objfloat.c b/femm-qt/micropython/micropython_embed/py/objfloat.c
+index cc8a94c..65e3a78 100644
+--- a/femm-qt/micropython/micropython_embed/py/objfloat.c
++++ b/femm-qt/micropython/micropython_embed/py/objfloat.c
+@@ -31,6 +31,7 @@
+ 
+ #include "py/parsenum.h"
+ #include "py/runtime.h"
++#include "py/objstr.h"  // FEMM patch 21: mp_obj_is_str_or_bytes, for from_number
+ 
+ #if MICROPY_PY_BUILTINS_FLOAT
+ 
+@@ -40,6 +41,8 @@
+ #endif
+ 
+ #include <math.h>
++#include <float.h>   // FEMM patch 21: DBL_MIN_EXP and friends, for hex and fromhex
++#include <limits.h>  // FEMM patch 21: LONG_MIN and LONG_MAX, for fromhex
+ #include "py/formatfloat.h"
+ 
+ #if MICROPY_OBJ_REPR != MICROPY_OBJ_REPR_C && MICROPY_OBJ_REPR != MICROPY_OBJ_REPR_D
+@@ -132,7 +135,12 @@ static mp_obj_t float_make_new(const mp_obj_type_t *type_in, size_t n_args, size
+                 return args[0];
+             } else {
+                 // something else, try to cast it to a float
+-                return mp_obj_new_float(mp_obj_get_float(args[0]));
++                mp_float_t f = mp_obj_get_float(args[0]);
++                // FEMM patch 21: float(10**400) is CPython's OverflowError (it was inf)
++                if (isinf(f) && mp_obj_is_int(args[0])) {
++                    mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("int too large to convert to float"));
++                }
++                return mp_obj_new_float(f);
+             }
+         }
+     }
+@@ -193,8 +201,337 @@ static void float_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
+     } else if (attr == MP_QSTR_conjugate) {
+         dest[0] = MP_OBJ_FROM_PTR(&float_conjugate_obj);
+         dest[1] = self_in;                  // bound method
++    } else {
++        dest[1] = MP_OBJ_SENTINEL;          // FEMM patch 21: on to locals_dict
++    }
++}
++
++// FEMM patch 21: the rest of CPython's float methods -- hex, fromhex,
++// as_integer_ratio, is_integer and from_number -- which MicroPython omits.
++// hex and fromhex are CPython's (Objects/floatobject.c, float_hex_impl and
++// float_fromhex_impl: the same digits, and fromhex's single correct rounding,
++// subnormals and overflow included), so a float round-trips exactly through
++// text in either direction.
++
++static mp_obj_t float_is_integer(mp_obj_t self_in) {
++    mp_float_t x = mp_obj_float_get(self_in);
++    return mp_obj_new_bool(isfinite(x) && MICROPY_FLOAT_C_FUN(floor)(x) == x);
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(float_is_integer_obj, float_is_integer);
++
++static mp_obj_t float_as_integer_ratio(mp_obj_t self_in) {
++    mp_float_t x = mp_obj_float_get(self_in);
++    if (isinf(x)) {
++        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("cannot convert Infinity to integer ratio"));
++    }
++    if (isnan(x)) {
++        mp_raise_ValueError(MP_ERROR_TEXT("cannot convert NaN to integer ratio"));
++    }
++    int e;
++    mp_float_t m = MICROPY_FLOAT_C_FUN(frexp)(x, &e);
++    for (int i = 0; i < 300 && m != MICROPY_FLOAT_C_FUN(floor)(m); i++) {
++        m *= 2;
++        e--;
++    }
++    mp_obj_t num = mp_obj_new_int_from_float(m), den = MP_OBJ_NEW_SMALL_INT(1);
++    if (e > 0) {
++        num = mp_binary_op(MP_BINARY_OP_LSHIFT, num, MP_OBJ_NEW_SMALL_INT(e));
++    } else {
++        den = mp_binary_op(MP_BINARY_OP_LSHIFT, den, MP_OBJ_NEW_SMALL_INT(-e));
++    }
++    mp_obj_t t[2] = { num, den };
++    return mp_obj_new_tuple(2, t);
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(float_as_integer_ratio_obj, float_as_integer_ratio);
++
++static char femm_hex_char(int d) {
++    return "0123456789abcdef"[d & 15];
++}
++
++static mp_obj_t float_hex(mp_obj_t self_in) {
++    mp_float_t x = mp_obj_float_get(self_in);
++    if (isnan(x)) {
++        return mp_obj_new_str("nan", 3);
++    }
++    if (isinf(x)) {
++        return x > 0 ? mp_obj_new_str("inf", 3) : mp_obj_new_str("-inf", 4);
++    }
++    if (x == 0) {
++        return MICROPY_FLOAT_C_FUN(copysign)(1, x) < 0 ? mp_obj_new_str("-0x0.0p+0", 9) : mp_obj_new_str("0x0.0p+0", 8);
++    }
++    int e, shift;
++    mp_float_t m = MICROPY_FLOAT_C_FUN(frexp)(MICROPY_FLOAT_C_FUN(fabs)(x), &e);
++    shift = 1 - ((DBL_MIN_EXP - e) > 0 ? (DBL_MIN_EXP - e) : 0);
++    m = MICROPY_FLOAT_C_FUN(ldexp)(m, shift);
++    e -= shift;
++    char s[32];
++    int si = 0;
++    s[si++] = femm_hex_char((int)m);
++    m -= (int)m;
++    s[si++] = '.';
++    for (int i = 0; i < 13; i++) {
++        m *= 16;
++        s[si++] = femm_hex_char((int)m);
++        m -= (int)m;
++    }
++    s[si] = 0;
++    vstr_t vstr;
++    vstr_init(&vstr, 32);
++    vstr_printf(&vstr, "%s0x%sp%c%d", x < 0 ? "-" : "", s, e < 0 ? '-' : '+', e < 0 ? -e : e);
++    return mp_obj_new_str_from_vstr(&vstr);
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(float_hex_obj, float_hex);
++
++static int femm_hex_from_char(char c) {
++    if (c >= '0' && c <= '9') {
++        return c - '0';
++    }
++    if (c >= 'a' && c <= 'f') {
++        return c - 'a' + 10;
++    }
++    if (c >= 'A' && c <= 'F') {
++        return c - 'A' + 10;
++    }
++    return -1;
++}
++
++static bool femm_isspace(char c) {
++    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
++}
++
++static bool femm_casecmp(const char *p, const char *w, size_t n) {
++    for (size_t k = 0; k < n; k++) {
++        char c = p[k];
++        if (c >= 'A' && c <= 'Z') {
++            c = (char)(c - 'A' + 'a');
++        }
++        if (c != w[k]) {
++            return false;
++        }
++    }
++    return true;
++}
++
++// CPython's _Py_parse_inf_or_nan: an optional sign and inf, infinity or nan
++// in any case; *end is s when there is none
++static double femm_parse_inf_or_nan(const char *s, const char *s_end, const char **end) {
++    const char *p = s;
++    bool neg = false;
++    if (p < s_end && (*p == '-' || *p == '+')) {
++        neg = *p == '-';
++        p++;
++    }
++    size_t left = (size_t)(s_end - p);
++    if (left >= 8 && femm_casecmp(p, "infinity", 8)) {
++        *end = p + 8;
++        return neg ? -INFINITY : INFINITY;
++    }
++    if (left >= 3 && femm_casecmp(p, "inf", 3)) {
++        *end = p + 3;
++        return neg ? -INFINITY : INFINITY;
++    }
++    if (left >= 3 && femm_casecmp(p, "nan", 3)) {
++        *end = p + 3;
++        return neg ? -NAN : NAN;
++    }
++    *end = s;
++    return 0;
++}
++
++static mp_obj_t float_fromhex(mp_obj_t type_in, mp_obj_t string) {
++    (void)type_in;
++    size_t length;
++    const char *s = mp_obj_str_get_data(string, &length);
++    const char *s_end = s + length, *coeff_start, *s_store, *coeff_end, *exp_start;
++    double x;
++    long exp, top_exp, lsb, key_digit;
++    int half_eps, digit, round_up, negate = 0;
++    long ndigits, fdigits, i;
++
++    while (s < s_end && femm_isspace(*s)) {
++        s++;
++    }
++    x = femm_parse_inf_or_nan(s, s_end, &coeff_end);
++    if (coeff_end != s) {
++        s = coeff_end;
++        goto finished;
++    }
++    if (s < s_end && *s == '-') {
++        s++;
++        negate = 1;
++    } else if (s < s_end && *s == '+') {
++        s++;
++    }
++    s_store = s;
++    if (s < s_end && *s == '0') {
++        s++;
++        if (s < s_end && (*s == 'x' || *s == 'X')) {
++            s++;
++        } else {
++            s = s_store;
++        }
++    }
++    coeff_start = s;
++    while (s < s_end && femm_hex_from_char(*s) >= 0) {
++        s++;
++    }
++    s_store = s;
++    if (s < s_end && *s == '.') {
++        s++;
++        while (s < s_end && femm_hex_from_char(*s) >= 0) {
++            s++;
++        }
++        coeff_end = s - 1;
++    } else {
++        coeff_end = s;
++    }
++    ndigits = coeff_end - coeff_start;
++    fdigits = coeff_end - s_store;
++    if (ndigits == 0) {
++        goto parse_error;
++    }
++    {
++        long lim1 = DBL_MIN_EXP - DBL_MANT_DIG - LONG_MIN / 2, lim2 = LONG_MAX / 2 + 1 - DBL_MAX_EXP;
++        if (ndigits > (lim1 < lim2 ? lim1 : lim2) / 4) {
++            mp_raise_ValueError(MP_ERROR_TEXT("hexadecimal string too long to convert"));
++        }
++    }
++    if (s < s_end && (*s == 'p' || *s == 'P')) {
++        s++;
++        exp_start = s;
++        if (s < s_end && (*s == '-' || *s == '+')) {
++            s++;
++        }
++        if (!(s < s_end && '0' <= *s && *s <= '9')) {
++            goto parse_error;
++        }
++        s++;
++        while (s < s_end && '0' <= *s && *s <= '9') {
++            s++;
++        }
++        // strtol of the digits, saturating as strtol does
++        bool eneg = *exp_start == '-';
++        const char *q = (*exp_start == '-' || *exp_start == '+') ? exp_start + 1 : exp_start;
++        exp = 0;
++        for (; q < s; q++) {
++            if (exp > (LONG_MAX - 9) / 10) {
++                exp = LONG_MAX;
++                break;
++            }
++            exp = exp * 10 + (*q - '0');
++        }
++        if (eneg) {
++            exp = exp == LONG_MAX ? LONG_MIN : -exp;
++        }
++    } else {
++        exp = 0;
++    }
++
++    #define HEX_DIGIT(j) femm_hex_from_char(*((j) < fdigits ? coeff_end - (j) : coeff_end - 1 - (j)))
++
++    while (ndigits > 0 && HEX_DIGIT(ndigits - 1) == 0) {
++        ndigits--;
++    }
++    if (ndigits == 0 || exp < LONG_MIN / 2) {
++        x = 0.0;
++        goto finished;
++    }
++    if (exp > LONG_MAX / 2) {
++        goto overflow_error;
++    }
++    exp = exp - 4 * fdigits;
++    top_exp = exp + 4 * (ndigits - 1);
++    for (digit = HEX_DIGIT(ndigits - 1); digit != 0; digit /= 2) {
++        top_exp++;
+     }
++    if (top_exp < DBL_MIN_EXP - DBL_MANT_DIG) {
++        x = 0.0;
++        goto finished;
++    }
++    if (top_exp > DBL_MAX_EXP) {
++        goto overflow_error;
++    }
++    lsb = (top_exp > DBL_MIN_EXP ? top_exp : (long)DBL_MIN_EXP) - DBL_MANT_DIG;
++    x = 0.0;
++    if (exp >= lsb) {
++        for (i = ndigits - 1; i >= 0; i--) {
++            x = 16.0 * x + HEX_DIGIT(i);
++        }
++        x = ldexp(x, (int)exp);
++        goto finished;
++    }
++    half_eps = 1 << (int)((lsb - exp - 1) % 4);
++    key_digit = (lsb - exp - 1) / 4;
++    for (i = ndigits - 1; i > key_digit; i--) {
++        x = 16.0 * x + HEX_DIGIT(i);
++    }
++    digit = HEX_DIGIT(key_digit);
++    x = 16.0 * x + (double)(digit & (16 - 2 * half_eps));
++    if ((digit & half_eps) != 0) {
++        round_up = 0;
++        if ((digit & (3 * half_eps - 1)) != 0 || (half_eps == 8 &&
++                                                  key_digit + 1 < ndigits && (HEX_DIGIT(key_digit + 1) & 1) != 0)) {
++            round_up = 1;
++        } else {
++            for (i = key_digit - 1; i >= 0; i--) {
++                if (HEX_DIGIT(i) != 0) {
++                    round_up = 1;
++                    break;
++                }
++            }
++        }
++        if (round_up) {
++            x += 2 * half_eps;
++            if (top_exp == DBL_MAX_EXP && x == ldexp((double)(2 * half_eps), DBL_MANT_DIG)) {
++                goto overflow_error;
++            }
++        }
++    }
++    x = ldexp(x, (int)(exp + 4 * key_digit));
++    #undef HEX_DIGIT
++
++finished:
++    while (s < s_end && femm_isspace(*s)) {
++        s++;
++    }
++    if (s != s_end) {
++        goto parse_error;
++    }
++    return mp_obj_new_float(negate ? -x : x);
++
++overflow_error:
++    mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("hexadecimal value too large to represent as a float"));
++
++parse_error:
++    mp_raise_ValueError(MP_ERROR_TEXT("invalid hexadecimal floating-point string"));
+ }
++static MP_DEFINE_CONST_FUN_OBJ_2(float_fromhex_fun_obj, float_fromhex);
++static MP_DEFINE_CONST_CLASSMETHOD_OBJ(float_fromhex_obj, MP_ROM_PTR(&float_fromhex_fun_obj));
++
++// float.from_number(x): a real number as a float; a string, complex or None
++// is refused, as CPython's
++static mp_obj_t float_from_number(mp_obj_t type_in, mp_obj_t x) {
++    (void)type_in;
++    if (mp_obj_is_str_or_bytes(x) || mp_obj_is_type(x, &mp_type_complex) || x == mp_const_none) {
++        mp_raise_msg_varg(&mp_type_TypeError, MP_ERROR_TEXT("must be real number, not %s"), mp_obj_get_type_str(x));
++    }
++    mp_float_t f = mp_obj_get_float(x);
++    if (isinf(f) && mp_obj_is_int(x)) {
++        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("int too large to convert to float"));
++    }
++    return mp_obj_new_float(f);
++}
++static MP_DEFINE_CONST_FUN_OBJ_2(float_from_number_fun_obj, float_from_number);
++static MP_DEFINE_CONST_CLASSMETHOD_OBJ(float_from_number_obj, MP_ROM_PTR(&float_from_number_fun_obj));
++
++static const mp_rom_map_elem_t float_locals_dict_table[] = {
++    { MP_ROM_QSTR(MP_QSTR_hex), MP_ROM_PTR(&float_hex_obj) },
++    { MP_ROM_QSTR(MP_QSTR_fromhex), MP_ROM_PTR(&float_fromhex_obj) },
++    { MP_ROM_QSTR(MP_QSTR_as_integer_ratio), MP_ROM_PTR(&float_as_integer_ratio_obj) },
++    { MP_ROM_QSTR(MP_QSTR_is_integer), MP_ROM_PTR(&float_is_integer_obj) },
++    { MP_ROM_QSTR(MP_QSTR_from_number), MP_ROM_PTR(&float_from_number_obj) },
++};
++static MP_DEFINE_CONST_DICT(float_locals_dict, float_locals_dict_table);
+ 
+ MP_DEFINE_CONST_OBJ_TYPE(
+     mp_type_float, MP_QSTR_float, MP_TYPE_FLAG_EQ_NOT_REFLEXIVE | MP_TYPE_FLAG_EQ_CHECKS_OTHER_TYPE,
+@@ -202,7 +539,8 @@ MP_DEFINE_CONST_OBJ_TYPE(
+     print, float_print,
+     unary_op, float_unary_op,
+     binary_op, float_binary_op,
+-    attr, float_attr
++    attr, float_attr,
++    locals_dict, &float_locals_dict
+     );
+ 
+ #if MICROPY_OBJ_REPR != MICROPY_OBJ_REPR_C && MICROPY_OBJ_REPR != MICROPY_OBJ_REPR_D
+@@ -263,6 +601,13 @@ mp_obj_t mp_obj_float_binary_op(mp_binary_op_t op, mp_float_t lhs_val, mp_obj_t
+     if (!mp_obj_get_float_maybe(rhs_in, &rhs_val)) {
+         return MP_OBJ_NULL; // op not supported
+     }
++    // FEMM patch 21: an int too big for a float, in arithmetic with a float,
++    // is CPython's OverflowError ("int too large to convert to float"; it was
++    // inf). Not in a comparison, which takes it as inf and so orders it
++    // correctly against every finite float.
++    if (isinf(rhs_val) && mp_obj_is_int(rhs_in) && op > MP_BINARY_OP_EXCEPTION_MATCH) {
++        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("int too large to convert to float"));
++    }
+ 
+     switch (op) {
+         case MP_BINARY_OP_ADD:
+diff --git a/femm-qt/micropython/micropython_embed/py/objint.c b/femm-qt/micropython/micropython_embed/py/objint.c
+index 20211c5..21df8f4 100644
+--- a/femm-qt/micropython/micropython_embed/py/objint.c
++++ b/femm-qt/micropython/micropython_embed/py/objint.c
+@@ -477,9 +477,88 @@ static mp_obj_t int_to_bytes(size_t n_args, const mp_obj_t *args) {
+ }
+ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(int_to_bytes_obj, 1, 4, int_to_bytes);
+ 
++// FEMM patch 21: the rest of CPython's int methods -- bit_length,
++// bit_count, as_integer_ratio and is_integer (and numerator and denominator
++// in int_attr below) -- which MicroPython omits. bit_length and bit_count are
++// of abs(x), on MicroPython's arbitrary-precision ints too.
++static size_t femm_bits_of(mp_uint_t v) {
++    size_t n = 0;
++    while (v) {
++        n++;
++        v >>= 1;
++    }
++    return n;
++}
++
++size_t femm_int_bit_length(mp_obj_t self_in) {
++    if (mp_obj_is_small_int(self_in)) {
++        mp_int_t v = MP_OBJ_SMALL_INT_VALUE(self_in);
++        return femm_bits_of(v < 0 ? (mp_uint_t)0 - (mp_uint_t)v : (mp_uint_t)v);
++    }
++    #if MICROPY_LONGINT_IMPL == MICROPY_LONGINT_IMPL_MPZ
++    const mpz_t *z = &((mp_obj_int_t *)MP_OBJ_TO_PTR(self_in))->mpz;
++    if (z->len == 0) {
++        return 0;
++    }
++    return (z->len - 1) * MPZ_DIG_SIZE + femm_bits_of(z->dig[z->len - 1]);
++    #else
++    long long v = mp_obj_int_get_checked(self_in);
++    return femm_bits_of(v < 0 ? (mp_uint_t)0 - (mp_uint_t)v : (mp_uint_t)v);
++    #endif
++}
++
++static mp_obj_t int_bit_length(mp_obj_t self_in) {
++    return MP_OBJ_NEW_SMALL_INT(femm_int_bit_length(self_in));
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(int_bit_length_obj, int_bit_length);
++
++static size_t femm_popcount(mp_uint_t v) {
++    size_t n = 0;
++    while (v) {
++        n += v & 1;
++        v >>= 1;
++    }
++    return n;
++}
++
++static mp_obj_t int_bit_count(mp_obj_t self_in) {
++    if (mp_obj_is_small_int(self_in)) {
++        mp_int_t v = MP_OBJ_SMALL_INT_VALUE(self_in);
++        return MP_OBJ_NEW_SMALL_INT(femm_popcount(v < 0 ? (mp_uint_t)0 - (mp_uint_t)v : (mp_uint_t)v));
++    }
++    #if MICROPY_LONGINT_IMPL == MICROPY_LONGINT_IMPL_MPZ
++    const mpz_t *z = &((mp_obj_int_t *)MP_OBJ_TO_PTR(self_in))->mpz;
++    size_t n = 0;
++    for (size_t k = 0; k < z->len; k++) {
++        n += femm_popcount(z->dig[k]);
++    }
++    return MP_OBJ_NEW_SMALL_INT(n);
++    #else
++    long long v = mp_obj_int_get_checked(self_in);
++    return MP_OBJ_NEW_SMALL_INT(femm_popcount(v < 0 ? (mp_uint_t)0 - (mp_uint_t)v : (mp_uint_t)v));
++    #endif
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(int_bit_count_obj, int_bit_count);
++
++static mp_obj_t int_as_integer_ratio(mp_obj_t self_in) {
++    mp_obj_t t[2] = { self_in, MP_OBJ_NEW_SMALL_INT(1) };
++    return mp_obj_new_tuple(2, t);
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(int_as_integer_ratio_obj, int_as_integer_ratio);
++
++static mp_obj_t int_is_integer(mp_obj_t self_in) {
++    (void)self_in;
++    return mp_const_true;
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(int_is_integer_obj, int_is_integer);
++
+ static const mp_rom_map_elem_t int_locals_dict_table[] = {
+     { MP_ROM_QSTR(MP_QSTR_from_bytes), MP_ROM_PTR(&int_from_bytes_obj) },
+     { MP_ROM_QSTR(MP_QSTR_to_bytes), MP_ROM_PTR(&int_to_bytes_obj) },
++    { MP_ROM_QSTR(MP_QSTR_bit_length), MP_ROM_PTR(&int_bit_length_obj) },
++    { MP_ROM_QSTR(MP_QSTR_bit_count), MP_ROM_PTR(&int_bit_count_obj) },
++    { MP_ROM_QSTR(MP_QSTR_as_integer_ratio), MP_ROM_PTR(&int_as_integer_ratio_obj) },
++    { MP_ROM_QSTR(MP_QSTR_is_integer), MP_ROM_PTR(&int_is_integer_obj) },
+ };
+ 
+ static MP_DEFINE_CONST_DICT(int_locals_dict, int_locals_dict_table);
+@@ -505,6 +584,10 @@ static void int_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
+     } else if (attr == MP_QSTR_conjugate) {
+         dest[0] = MP_OBJ_FROM_PTR(&int_conjugate_obj);
+         dest[1] = self_in;                     // bound method
++    } else if (attr == MP_QSTR_numerator) {
++        dest[0] = self_in;                     // FEMM patch 21: an int is its own numerator
++    } else if (attr == MP_QSTR_denominator) {
++        dest[0] = MP_OBJ_NEW_SMALL_INT(1);     // FEMM patch 21: over 1
+     } else {
+         dest[1] = MP_OBJ_SENTINEL;             // fall through to locals_dict
+     }
+diff --git a/femm-qt/micropython/micropython_embed/py/objint.h b/femm-qt/micropython/micropython_embed/py/objint.h
+index 28930e3..eee82d8 100644
+--- a/femm-qt/micropython/micropython_embed/py/objint.h
++++ b/femm-qt/micropython/micropython_embed/py/objint.h
+@@ -58,6 +58,8 @@ mp_obj_t mp_obj_int_from_bytes_impl(bool big_endian, size_t len, const byte *buf
+ // Returns true if 'self_in' fit into 'len' bytes of 'buf' without overflowing, 'buf' is truncated otherwise.
+ bool mp_obj_int_to_bytes_impl(mp_obj_t self_in, bool big_endian, size_t len, byte *buf);
+ int mp_obj_int_sign(mp_obj_t self_in);
++// FEMM patch 21: the number of bits in abs(x), as int.bit_length() (math.log of a huge int uses it)
++size_t femm_int_bit_length(mp_obj_t self_in);
+ mp_obj_t mp_obj_int_unary_op(mp_unary_op_t op, mp_obj_t o_in);
+ mp_obj_t mp_obj_int_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t rhs_in);
+ mp_obj_t mp_obj_int_binary_op_extra_cases(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t rhs_in);
+diff --git a/femm-qt/micropython/micropython_embed/py/objint_mpz.c b/femm-qt/micropython/micropython_embed/py/objint_mpz.c
+index 399356f..456c925 100644
+--- a/femm-qt/micropython/micropython_embed/py/objint_mpz.c
++++ b/femm-qt/micropython/micropython_embed/py/objint_mpz.c
+@@ -195,7 +195,14 @@ mp_obj_t mp_obj_int_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t rhs_i
+         zrhs = &((mp_obj_int_t *)MP_OBJ_TO_PTR(rhs_in))->mpz;
+     #if MICROPY_PY_BUILTINS_FLOAT
+     } else if (mp_obj_is_float(rhs_in)) {
+-        return mp_obj_float_binary_op(op, mpz_as_float(zlhs), rhs_in);
++        // FEMM patch 21: an int too big for a float, in arithmetic with a
++        // float, is CPython's OverflowError (it was inf); a comparison still
++        // takes it as inf, which orders it correctly against every finite float
++        mp_float_t flhs = mpz_as_float(zlhs);
++        if (isinf(flhs) && op > MP_BINARY_OP_EXCEPTION_MATCH) {
++            mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("int too large to convert to float"));
++        }
++        return mp_obj_float_binary_op(op, flhs, rhs_in);
+     #endif
+     #if MICROPY_PY_BUILTINS_COMPLEX
+     } else if (mp_obj_is_type(rhs_in, &mp_type_complex)) {

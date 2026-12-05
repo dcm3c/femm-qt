@@ -1,44 +1,30 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 David Meeker and contributors
 
-// scalar_prefs_dialog.cpp — Postprocessor preferences for scalar potential problems
+// scalar_prefs_dialog.cpp — see scalar_prefs_dialog.h.
 // Ported from femm42src/femm/bv_Pref.cpp
 
 #include "scalar_prefs_dialog.h"
-#include "view_colors.h"
 #include "py_line_edit.h"
-#include "vector_choice.h"
+#include "femm_prefs.h"
 
-#include <QVBoxLayout>
-#include <QHBoxLayout>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QFormLayout>
-#include <QDialogButtonBox>
 #include <QGroupBox>
-#include <QColorDialog>
-#include <QMessageBox>
-#include <QSettings>
+#include <QVBoxLayout>
+#include <QtGlobal>
 
-ScalarPrefsDialog::ScalarPrefsDialog(QWidget *parent, int physicsType) : QDialog(parent)
+int ScalarPostPrefsPage::defaultDensityPlot(int physicsType)
 {
-    m_prefix = (physicsType == 3) ? "co" : (physicsType == 2) ? "ho" : "eo";
-    setWindowTitle(tr("Postprocessor Preferences"));
+    // current flow |V|, heat flow T, electrostatics V
+    return (physicsType == 3) ? 1 : (physicsType == 2) ? 1 : 3;
+}
 
+ScalarPostPrefsPage::ScalarPostPrefsPage(int physicsType, QWidget *parent)
+    : QWidget(parent), m_physics(physicsType)
+{
     auto *mainLayout = new QVBoxLayout(this);
-
-    // Colors
-    auto *colorBox = new QGroupBox(tr("Colors"));
-    auto *colorLayout = new QHBoxLayout(colorBox);
-    m_colorList = new QComboBox;
-    for (int i = 0; i < CI_COUNT; i++)
-        m_colorList->addItem(colorName(i));
-    auto *modifyBtn = new QPushButton(tr("Modify..."));
-    auto *resetBtn = new QPushButton(tr("Reset All"));
-    colorLayout->addWidget(m_colorList, 1);
-    colorLayout->addWidget(modifyBtn);
-    colorLayout->addWidget(resetBtn);
-    connect(modifyBtn, &QPushButton::clicked, this, &ScalarPrefsDialog::onModifyColor);
-    connect(resetBtn, &QPushButton::clicked, this, &ScalarPrefsDialog::onResetColors);
-    mainLayout->addWidget(colorBox);
 
     // Display options
     auto *displayBox = new QGroupBox(tr("Display"));
@@ -64,20 +50,18 @@ ScalarPrefsDialog::ScalarPrefsDialog(QWidget *parent, int physicsType) : QDialog
     dLayout->addRow(m_pts);
     dLayout->addRow(m_names);
     dLayout->addRow(m_showContours);
-    dLayout->addRow(m_showMask);
+    // Heat flow has no stress-tensor integrals, so no mask to show: the box
+    // exists (load/save use it) but is not offered.
+    if (physicsType != 2) dLayout->addRow(m_showMask);
+    else m_showMask->hide();
     mainLayout->addWidget(displayBox);
 
     // Numeric
     auto *numBox = new QGroupBox(tr("Numeric"));
     auto *nLayout = new QFormLayout(numBox);
-
-    m_numContours = new PyLineEdit; m_numContours->setText("19");
+    m_numContours = new PyLineEdit;
     nLayout->addRow(tr("Number of contours:"), m_numContours);
-
-    m_liPoints = new PyLineEdit; m_liPoints->setText("400");
-    nLayout->addRow(tr("Line integral points:"), m_liPoints);
-
-    m_plotPoints = new PyLineEdit; m_plotPoints->setText("1500");
+    m_plotPoints = new PyLineEdit;
     nLayout->addRow(tr("Plot points:"), m_plotPoints);
     mainLayout->addWidget(numBox);
 
@@ -134,96 +118,50 @@ ScalarPrefsDialog::ScalarPrefsDialog(QWidget *parent, int physicsType) : QDialog
     }
     mLayout->addRow(tr("Vector plot:"), m_vectorType);
     mainLayout->addWidget(modeBox);
+    mainLayout->addStretch(1);
 
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    connect(buttons, &QDialogButtonBox::accepted, this, &ScalarPrefsDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    mainLayout->addWidget(buttons);
-
-    // Load current settings
-    QSettings settings;
-    int defaultDensity = (physicsType == 3) ? 1 : (physicsType == 2) ? 1 : 3; // curr: |V|, heat: T, elec: V
-    m_smooth->setChecked(settings.value(m_prefix + "/smooth", true).toBool());
-    m_legend->setChecked(settings.value(m_prefix + "/legend", true).toBool());
-    m_grey->setChecked(settings.value(m_prefix + "/greyscale", false).toBool());
-    m_grid->setChecked(settings.value(m_prefix + "/grid", false).toBool());
-    m_snap->setChecked(settings.value(m_prefix + "/snap", false).toBool());
-    m_mesh->setChecked(settings.value(m_prefix + "/mesh", false).toBool());
-    m_pts->setChecked(settings.value(m_prefix + "/points", true).toBool());
-    m_names->setChecked(settings.value(m_prefix + "/names", false).toBool());
-    m_showContours->setChecked(settings.value(m_prefix + "/showContours", true).toBool());
-    m_showMask->setChecked(settings.value(m_prefix + "/showMask", false).toBool());
-    m_numContours->setText(settings.value(m_prefix + "/numContours", "19").toString());
-    m_liPoints->setText(settings.value(m_prefix + "/liPoints", "400").toString());
-    m_plotPoints->setText(settings.value(m_prefix + "/plotPoints", "1500").toString());
-    m_densityType->setCurrentIndex(settings.value(m_prefix + "/densityType", defaultDensity).toInt());
-    m_editActionType->setCurrentIndex(settings.value(m_prefix + "/editAction", 0).toInt());
-    // A current-flow value saved from the old six-entry list (Re(J), Re(E),
-    // Im(J), ...) lands on its field.
-    int vt = settings.value(m_prefix + "/vectorType", 0).toInt();
-    m_vectorType->setCurrentIndex(vt > 0 ? vectorFieldOf(vt) + 1 : 0);
+    load();
 }
 
-void ScalarPrefsDialog::onModifyColor()
+void ScalarPostPrefsPage::load()
 {
-    int idx = m_colorList->currentIndex();
-    if (idx < 0 || idx >= CI_COUNT) return;
-    QColor current = viewColors().c[idx];
-    QColor chosen = QColorDialog::getColor(current, this,
-        tr("Choose color for: %1").arg(colorName(idx)));
-    if (chosen.isValid()) viewColors().c[idx] = chosen;
+    using namespace femmprefs;
+    const std::string s = postSection(m_physics);
+    m_smooth->setChecked(getBool(s, "Smooth", kSmooth));
+    m_legend->setChecked(getBool(s, "ShowLegend", true));
+    m_grey->setChecked(getBool(s, "Greyscale", false));
+    m_grid->setChecked(getBool(s, "ShowGrid", false));
+    m_snap->setChecked(getBool(s, "SnapToGrid", false));
+    m_mesh->setChecked(getBool(s, "ShowMesh", false));
+    m_pts->setChecked(getBool(s, "ShowPoints", true));
+    m_names->setChecked(getBool(s, "ShowNames", false));
+    m_showContours->setChecked(getBool(s, "ShowContours", true));
+    m_showMask->setChecked(getBool(s, "ShowMask", false));
+    m_numContours->setText(QString::number(getInt(s, "NumContours", 19)));
+    m_plotPoints->setText(QString::number(getInt(s, "PlotPoints", 1500)));
+    m_densityType->setCurrentIndex(getInt(s, "DensityPlot", defaultDensityPlot(m_physics)));
+    m_editActionType->setCurrentIndex(getInt(s, "EditAction", 0));
+    const int vt = getInt(s, "VectorPlot", 0);
+    m_vectorType->setCurrentIndex((vt >= 0 && vt < m_vectorType->count()) ? vt : 0);
 }
 
-void ScalarPrefsDialog::onResetColors()
+void ScalarPostPrefsPage::save()
 {
-    if (QMessageBox::question(this, tr("Reset Colors"),
-        tr("Reset all colors to defaults?"),
-        QMessageBox::Ok | QMessageBox::Cancel) == QMessageBox::Ok)
-        viewColors().resetDefaults();
+    using namespace femmprefs;
+    const std::string s = postSection(m_physics);
+    setBool(s, "Smooth", m_smooth->isChecked());
+    setBool(s, "ShowLegend", m_legend->isChecked());
+    setBool(s, "Greyscale", m_grey->isChecked());
+    setBool(s, "ShowGrid", m_grid->isChecked());
+    setBool(s, "SnapToGrid", m_snap->isChecked());
+    setBool(s, "ShowMesh", m_mesh->isChecked());
+    setBool(s, "ShowPoints", m_pts->isChecked());
+    setBool(s, "ShowNames", m_names->isChecked());
+    setBool(s, "ShowContours", m_showContours->isChecked());
+    setBool(s, "ShowMask", m_showMask->isChecked());
+    setInt(s, "NumContours", qBound(4, (int)m_numContours->evaluateAsDouble(19), 999));
+    setInt(s, "PlotPoints", qBound(10, (int)m_plotPoints->evaluateAsDouble(1500), 100000));
+    setInt(s, "DensityPlot", m_densityType->currentIndex());
+    setInt(s, "EditAction", m_editActionType->currentIndex());
+    setInt(s, "VectorPlot", m_vectorType->currentIndex());
 }
-
-void ScalarPrefsDialog::accept()
-{
-    QSettings settings;
-    settings.setValue(m_prefix + "/smooth", m_smooth->isChecked());
-    settings.setValue(m_prefix + "/legend", m_legend->isChecked());
-    settings.setValue(m_prefix + "/greyscale", m_grey->isChecked());
-    settings.setValue(m_prefix + "/grid", m_grid->isChecked());
-    settings.setValue(m_prefix + "/snap", m_snap->isChecked());
-    settings.setValue(m_prefix + "/mesh", m_mesh->isChecked());
-    settings.setValue(m_prefix + "/points", m_pts->isChecked());
-    settings.setValue(m_prefix + "/names", m_names->isChecked());
-    settings.setValue(m_prefix + "/showContours", m_showContours->isChecked());
-    settings.setValue(m_prefix + "/showMask", m_showMask->isChecked());
-    settings.setValue(m_prefix + "/numContours", numContours());
-    settings.setValue(m_prefix + "/liPoints", lineIntegralPoints());
-    settings.setValue(m_prefix + "/plotPoints", plotPoints());
-    settings.setValue(m_prefix + "/densityType", m_densityType->currentIndex());
-    settings.setValue(m_prefix + "/editAction", m_editActionType->currentIndex());
-    settings.setValue(m_prefix + "/vectorType", m_vectorType->currentIndex());
-    viewColors().save();
-    QDialog::accept();
-}
-
-bool ScalarPrefsDialog::smooth() const { return m_smooth->isChecked(); }
-bool ScalarPrefsDialog::showLegend() const { return m_legend->isChecked(); }
-bool ScalarPrefsDialog::greyscale() const { return m_grey->isChecked(); }
-bool ScalarPrefsDialog::showGrid() const { return m_grid->isChecked(); }
-bool ScalarPrefsDialog::snapGrid() const { return m_snap->isChecked(); }
-bool ScalarPrefsDialog::showMesh() const { return m_mesh->isChecked(); }
-bool ScalarPrefsDialog::showPoints() const { return m_pts->isChecked(); }
-bool ScalarPrefsDialog::showNames() const { return m_names->isChecked(); }
-bool ScalarPrefsDialog::showContours() const { return m_showContours->isChecked(); }
-bool ScalarPrefsDialog::showMask() const { return m_showMask->isChecked(); }
-int ScalarPrefsDialog::numContours() const { return (int)m_numContours->evaluateAsDouble(19); }
-int ScalarPrefsDialog::lineIntegralPoints() const { return (int)m_liPoints->evaluateAsDouble(400); }
-int ScalarPrefsDialog::plotPoints() const { return (int)m_plotPoints->evaluateAsDouble(150); }
-int ScalarPrefsDialog::densityPlotType() const { return m_densityType->currentIndex(); }
-int ScalarPrefsDialog::editAction() const { return m_editActionType->currentIndex(); }
-void ScalarPrefsDialog::setSmooth(bool on) { m_smooth->setChecked(on); }
-void ScalarPrefsDialog::setShowLegend(bool on) { m_legend->setChecked(on); }
-void ScalarPrefsDialog::setShowMesh(bool on) { m_mesh->setChecked(on); }
-void ScalarPrefsDialog::setShowPoints(bool on) { m_pts->setChecked(on); }
-void ScalarPrefsDialog::setNumContours(int n) { m_numContours->setText(QString::number(n)); }
-void ScalarPrefsDialog::setDensityPlotType(int t) { m_densityType->setCurrentIndex(t); }
-void ScalarPrefsDialog::setEditAction(int a) { m_editActionType->setCurrentIndex(a); }

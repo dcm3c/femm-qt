@@ -8,8 +8,9 @@
 #include "femm_resource.h"
 #include "build_info.h"
 #include "py_console.h"
-#include "pre_prefs_dialog.h"
-#include "script_prefs_dialog.h"
+#include "preferences_dialog.h"
+#include "scalar_prefs_dialog.h"
+#include "femm_prefs.h"
 #include "coord_display.h"
 #include "editor_widget.h"
 #include "results_widget.h"
@@ -310,30 +311,17 @@ EditorWidget *MainWindow::addEditorTab(DocumentBase *doc, const QString &title)
     connect(editor, &EditorWidget::statusMessage, this, &MainWindow::updateStatus);
     connect(editor, &EditorWidget::editActionChanged, this, &MainWindow::onEditActionChanged);
 
-    // Apply saved preferences
-    QSettings settings;
-    editor->setShowGrid(settings.value("editor/showGrid", true).toBool());
-    editor->setSnapToGrid(settings.value("editor/snapToGrid", false).toBool());
-    editor->setShowNames(settings.value("editor/showNames", true).toBool());
-
-    // Apply default problem settings for new documents
-    if (doc->filePath.empty()) {
-        doc->LengthUnits = settings.value("defaults/lengthUnits", 1).toInt();
-        doc->ProblemType = settings.value("defaults/problemType", 0).toInt();
-        doc->Precision = settings.value("defaults/precision", 1e-8).toDouble();
-        doc->MinAngle = settings.value("defaults/minAngle", 30.0).toDouble();
-        doc->Depth = settings.value("defaults/depth", 1.0).toDouble();
-        // SmartMesh is per-document-type
-        int sm = settings.value("defaults/smartMesh", true).toBool() ? 1 : 0;
-        auto *mag = dynamic_cast<MagDocument*>(doc);
-        auto *elec = dynamic_cast<ElecDocument*>(doc);
-        auto *heat = dynamic_cast<HeatDocument*>(doc);
-        auto *curr = dynamic_cast<CurrDocument*>(doc);
-        if (mag) mag->SmartMesh = sm;
-        if (elec) elec->SmartMesh = sm;
-        if (heat) heat->SmartMesh = sm;
-        if (curr) curr->SmartMesh = sm;
+    // This physics' preprocessor display preferences. (The defaults a new
+    // document starts from are applied where documents are made, by
+    // newdocument() in libfemm, so headless gets them too.)
+    {
+        const std::string sec = femmprefs::preSection(doc->physicsType() < 0 ? 0 : doc->physicsType());
+        editor->setShowGrid(femmprefs::getBool(sec, "ShowGrid", true));
+        editor->setSnapToGrid(femmprefs::getBool(sec, "SnapToGrid", false));
+        editor->setShowNames(femmprefs::getBool(sec, "ShowNames", true));
+        editor->setShowBCs(femmprefs::getBool(sec, "ShowBCs", false));
     }
+
 
     // Auto-set grid size based on model extent (matching original FEMM)
     double xmin, ymin, xmax, ymax;
@@ -482,7 +470,6 @@ void MainWindow::openResultsFile(const QString &ansPath, void *scriptDoc)
         }
     }
 
-    QSettings settings;
 
     if (isScalar) {
         bool isHeat = ansPath.endsWith(".anh", Qt::CaseInsensitive);
@@ -510,21 +497,20 @@ void MainWindow::openResultsFile(const QString &ansPath, void *scriptDoc)
             bMultiLabel = ppMarkMultiplyDefinedLabels(doc);
 
             // Apply heat postprocessor preferences
-            doc->Smooth = settings.value("ho/smooth", true).toBool();
-            int hdt = settings.value("ho/densityType", 1).toInt();
+            int hdt = femmprefs::getInt(femmprefs::postSection(2), "DensityPlot", 1);
             if (hdt < 0 || hdt > 3) hdt = 1;
             sw->m_densityPlotType = hdt;
             sw->setShowDensity(sw->m_densityPlotType > 0);
-            sw->setShowContours(settings.value("ho/showContours", true).toBool());
-            sw->setShowMesh(settings.value("ho/mesh", false).toBool());
-            sw->setNumContours(settings.value("ho/numContours", 19).toInt());
-            sw->m_showLegend = settings.value("ho/legend", true).toBool();
-            sw->m_greyScale = settings.value("ho/greyscale", false).toBool();
-            sw->m_showPoints = settings.value("ho/points", true).toBool();
-            sw->m_showNames = settings.value("ho/names", false).toBool();
-            sw->m_showMask = settings.value("ho/showMask", false).toBool();
-            sw->setShowGrid(settings.value("ho/grid", false).toBool());
-            sw->setSnapToGrid(settings.value("ho/snap", false).toBool());
+            sw->setShowContours(femmprefs::getBool(femmprefs::postSection(2), "ShowContours", true));
+            sw->setShowMesh(femmprefs::getBool(femmprefs::postSection(2), "ShowMesh", false));
+            sw->setNumContours(femmprefs::getInt(femmprefs::postSection(2), "NumContours", 19));
+            sw->m_showLegend = femmprefs::getBool(femmprefs::postSection(2), "ShowLegend", true);
+            sw->m_greyScale = femmprefs::getBool(femmprefs::postSection(2), "Greyscale", false);
+            sw->m_showPoints = femmprefs::getBool(femmprefs::postSection(2), "ShowPoints", true);
+            sw->m_showNames = femmprefs::getBool(femmprefs::postSection(2), "ShowNames", false);
+            sw->m_showMask = femmprefs::getBool(femmprefs::postSection(2), "ShowMask", false);
+            sw->setShowGrid(femmprefs::getBool(femmprefs::postSection(2), "ShowGrid", false));
+            sw->setSnapToGrid(femmprefs::getBool(femmprefs::postSection(2), "SnapToGrid", false));
 
             // Auto-set grid size
             if (!doc->meshnode.empty()) {
@@ -558,24 +544,23 @@ void MainWindow::openResultsFile(const QString &ansPath, void *scriptDoc)
             elemCount = doc->meshelem.size();
             bMultiLabel = ppMarkMultiplyDefinedLabels(doc);
 
-            doc->Smooth = settings.value("co/smooth", true).toBool();
             // 0=off, 1..13 = |V| .. |Jd|, ScalarPrefsDialog's list and the
             // widget's own numbering. Not heat's 0..3: copying that clamp
             // here turned every choice past Im(V) back into |V|.
-            int cdt = settings.value("co/densityType", 1).toInt();
+            int cdt = femmprefs::getInt(femmprefs::postSection(3), "DensityPlot", 1);
             if (cdt < 0 || cdt > 13) cdt = 1;
             sw->m_densityPlotType = cdt;
             sw->setShowDensity(sw->m_densityPlotType > 0);
-            sw->setShowContours(settings.value("co/showContours", true).toBool());
-            sw->setShowMesh(settings.value("co/mesh", false).toBool());
-            sw->setNumContours(settings.value("co/numContours", 19).toInt());
-            sw->m_showLegend = settings.value("co/legend", true).toBool();
-            sw->m_greyScale = settings.value("co/greyscale", false).toBool();
-            sw->m_showPoints = settings.value("co/points", true).toBool();
-            sw->m_showNames = settings.value("co/names", false).toBool();
-            sw->m_showMask = settings.value("co/showMask", false).toBool();
-            sw->setShowGrid(settings.value("co/grid", false).toBool());
-            sw->setSnapToGrid(settings.value("co/snap", false).toBool());
+            sw->setShowContours(femmprefs::getBool(femmprefs::postSection(3), "ShowContours", true));
+            sw->setShowMesh(femmprefs::getBool(femmprefs::postSection(3), "ShowMesh", false));
+            sw->setNumContours(femmprefs::getInt(femmprefs::postSection(3), "NumContours", 19));
+            sw->m_showLegend = femmprefs::getBool(femmprefs::postSection(3), "ShowLegend", true);
+            sw->m_greyScale = femmprefs::getBool(femmprefs::postSection(3), "Greyscale", false);
+            sw->m_showPoints = femmprefs::getBool(femmprefs::postSection(3), "ShowPoints", true);
+            sw->m_showNames = femmprefs::getBool(femmprefs::postSection(3), "ShowNames", false);
+            sw->m_showMask = femmprefs::getBool(femmprefs::postSection(3), "ShowMask", false);
+            sw->setShowGrid(femmprefs::getBool(femmprefs::postSection(3), "ShowGrid", false));
+            sw->setSnapToGrid(femmprefs::getBool(femmprefs::postSection(3), "SnapToGrid", false));
 
             // Auto-set grid size
             if (!doc->meshnode.empty()) {
@@ -608,7 +593,6 @@ void MainWindow::openResultsFile(const QString &ansPath, void *scriptDoc)
             elemCount = doc->meshelem.size();
             bMultiLabel = ppMarkMultiplyDefinedLabels(doc);
 
-            doc->Smooth = settings.value("eo/smooth", true).toBool();
 
             // Auto-set grid size
             if (!doc->meshnode.empty()) {
@@ -626,8 +610,7 @@ void MainWindow::openResultsFile(const QString &ansPath, void *scriptDoc)
         }
 
         {
-            QString pfx = (sw->physicsType() == 2) ? "ho" : (sw->physicsType() == 3) ? "co" : "eo";
-            int sMode = settings.value(pfx + "/editAction", 0).toInt();
+            int sMode = femmprefs::getInt(femmprefs::postSection(sw->physicsType()), "EditAction", 0);
             sw->setMode(sMode);
             if (sMode == 1) m_ppActContour->setChecked(true);
             else if (sMode == 2) m_ppActArea->setChecked(true);
@@ -641,18 +624,18 @@ void MainWindow::openResultsFile(const QString &ansPath, void *scriptDoc)
 
         if (!isHeat && !isCurr) {
             // Apply electrostatics preferences (heat/current prefs already applied above)
-            sw->setShowDensity(settings.value("eo/densityType", 3).toInt() > 0);
-            sw->m_densityPlotType = settings.value("eo/densityType", 3).toInt();
-            sw->setShowContours(settings.value("eo/showContours", true).toBool());
-            sw->setShowMesh(settings.value("eo/mesh", false).toBool());
-            sw->setNumContours(settings.value("eo/numContours", 19).toInt());
-            sw->m_showLegend = settings.value("eo/legend", true).toBool();
-            sw->m_greyScale = settings.value("eo/greyscale", false).toBool();
-            sw->m_showPoints = settings.value("eo/points", true).toBool();
-            sw->m_showNames = settings.value("eo/names", false).toBool();
-            sw->m_showMask = settings.value("eo/showMask", false).toBool();
-            sw->setShowGrid(settings.value("eo/grid", false).toBool());
-            sw->setSnapToGrid(settings.value("eo/snap", false).toBool());
+            sw->setShowDensity(femmprefs::getInt(femmprefs::postSection(1), "DensityPlot", 3) > 0);
+            sw->m_densityPlotType = femmprefs::getInt(femmprefs::postSection(1), "DensityPlot", 3);
+            sw->setShowContours(femmprefs::getBool(femmprefs::postSection(1), "ShowContours", true));
+            sw->setShowMesh(femmprefs::getBool(femmprefs::postSection(1), "ShowMesh", false));
+            sw->setNumContours(femmprefs::getInt(femmprefs::postSection(1), "NumContours", 19));
+            sw->m_showLegend = femmprefs::getBool(femmprefs::postSection(1), "ShowLegend", true);
+            sw->m_greyScale = femmprefs::getBool(femmprefs::postSection(1), "Greyscale", false);
+            sw->m_showPoints = femmprefs::getBool(femmprefs::postSection(1), "ShowPoints", true);
+            sw->m_showNames = femmprefs::getBool(femmprefs::postSection(1), "ShowNames", false);
+            sw->m_showMask = femmprefs::getBool(femmprefs::postSection(1), "ShowMask", false);
+            sw->setShowGrid(femmprefs::getBool(femmprefs::postSection(1), "ShowGrid", false));
+            sw->setSnapToGrid(femmprefs::getBool(femmprefs::postSection(1), "SnapToGrid", false));
         }
 
         // Default vector plot. After every physics' density preference, since
@@ -661,8 +644,7 @@ void MainWindow::openResultsFile(const QString &ansPath, void *scriptDoc)
         // m_vectorType never set m_showVectors, so vectors never came on, and
         // was off by one: the setting counts Off as 0.
         {
-            QString pfx = (sw->physicsType() == 2) ? "ho" : (sw->physicsType() == 3) ? "co" : "eo";
-            int vt = settings.value(pfx + "/vectorType", 0).toInt();
+            int vt = femmprefs::getInt(femmprefs::postSection(sw->physicsType()), "VectorPlot", 0);
             if (vt > 0) {
                 sw->m_showVectors = true;
                 sw->m_vectorType = vectorFieldOf(vt);
@@ -708,7 +690,7 @@ void MainWindow::openResultsFile(const QString &ansPath, void *scriptDoc)
         }
         auto *rw = new ResultsWidget(doc);
         bool bMultiLabel = ppMarkMultiplyDefinedLabels(doc);
-        int ppMode = settings.value("pp/editAction", 0).toInt();
+        int ppMode = femmprefs::getInt(femmprefs::postSection(0), "EditAction", 0);
         if (bMultiLabel) ppMode = 2;   // block-label mode, so the flagged labels show
         rw->setMode(ppMode);
         if (ppMode == 1) m_ppActContour->setChecked(true);
@@ -720,30 +702,28 @@ void MainWindow::openResultsFile(const QString &ansPath, void *scriptDoc)
             outputDialog()->setOutput(text);
         });
 
-        doc->Smooth = settings.value("pp/smooth", true).toBool();
-        doc->ShiftH = settings.value("pp/shiftH", true).toBool();
-        int ppDensType = settings.value("pp/densityType", 1).toInt();
+        int ppDensType = femmprefs::getInt(femmprefs::postSection(0), "DensityPlot", 1);
         rw->m_densityPlotType = ppDensType;
         rw->setShowDensity(ppDensType > 0);
-        rw->setShowContours(settings.value("pp/showAr", true).toBool());
-        rw->m_showAr = settings.value("pp/showAr", true).toBool();
-        rw->m_showAi = settings.value("pp/showAi", false).toBool();
-        rw->setShowMesh(settings.value("pp/mesh", false).toBool());
-        rw->setNumContours(settings.value("pp/numContours", 19).toInt());
-        rw->m_showLegend = settings.value("pp/legend", true).toBool();
-        rw->m_greyScale = settings.value("pp/greyscale", false).toBool();
-        rw->m_showPoints = settings.value("pp/points", true).toBool();
-        rw->m_showNames = settings.value("pp/names", false).toBool();
+        rw->setShowContours(femmprefs::getBool(femmprefs::postSection(0), "ShowRealContours", true));
+        rw->m_showAr = femmprefs::getBool(femmprefs::postSection(0), "ShowRealContours", true);
+        rw->m_showAi = femmprefs::getBool(femmprefs::postSection(0), "ShowImagContours", false);
+        rw->setShowMesh(femmprefs::getBool(femmprefs::postSection(0), "ShowMesh", false));
+        rw->setNumContours(femmprefs::getInt(femmprefs::postSection(0), "NumContours", 19));
+        rw->m_showLegend = femmprefs::getBool(femmprefs::postSection(0), "ShowLegend", true);
+        rw->m_greyScale = femmprefs::getBool(femmprefs::postSection(0), "Greyscale", false);
+        rw->m_showPoints = femmprefs::getBool(femmprefs::postSection(0), "ShowPoints", true);
+        rw->m_showNames = femmprefs::getBool(femmprefs::postSection(0), "ShowNames", false);
         if (bMultiLabel) rw->m_showNames = true;
-        rw->m_showMask = settings.value("pp/showMask", false).toBool();
+        rw->m_showMask = femmprefs::getBool(femmprefs::postSection(0), "ShowMask", false);
         // Default vector plot: see the scalar postprocessors above.
-        if (int vt = settings.value("pp/vectorType", 0).toInt(); vt > 0) {
+        if (int vt = femmprefs::getInt(femmprefs::postSection(0), "VectorPlot", 0); vt > 0) {
             rw->m_showVectors = true;
             rw->m_vectorType = vectorFieldOf(vt);
             rw->setShowDensity(false);
         }
-        rw->setShowGrid(settings.value("pp/grid", false).toBool());
-        rw->setSnapToGrid(settings.value("pp/snap", false).toBool());
+        rw->setShowGrid(femmprefs::getBool(femmprefs::postSection(0), "ShowGrid", false));
+        rw->setSnapToGrid(femmprefs::getBool(femmprefs::postSection(0), "SnapToGrid", false));
 
         if (!doc->meshnode.empty()) {
             double xmin = doc->meshnode[0].x, xmax = xmin;
@@ -921,7 +901,9 @@ void MainWindow::showEmptyUI()
     m_preMenuAnalysis->menuAction()->setVisible(false);
     m_ppMenuView->menuAction()->setVisible(false);
     m_ppMenuOperation->menuAction()->setVisible(false);
-    if (m_editMenu) m_editMenu->menuAction()->setVisible(false);
+    // Edit stays, holding only Preferences: FEMM 4.2 offered it with nothing
+    // open, and the preferences are the program's, not a document's.
+    showEditMenuEntries(false);
     if (m_windowMenu) m_windowMenu->menuAction()->setVisible(false);
     if (m_winButtons) m_winButtons->hide();
     m_actSave->setVisible(false);
@@ -929,6 +911,14 @@ void MainWindow::showEmptyUI()
     m_dxfSep->setVisible(false);
     m_importDxf->setVisible(false);
     m_exportDxf->setVisible(false);
+}
+
+void MainWindow::showEditMenuEntries(bool documentOpen)
+{
+    if (!m_editMenu) return;
+    m_editMenu->menuAction()->setVisible(true);
+    for (QAction *a : m_editMenu->actions())
+        a->setVisible(documentOpen || a == m_actPreferences);
 }
 
 void MainWindow::showPreprocessorUI()
@@ -939,7 +929,7 @@ void MainWindow::showPreprocessorUI()
     m_preTopBar1->show();
     m_preTopBar2->show();
     m_leftNav->show();
-    if (m_editMenu) m_editMenu->menuAction()->setVisible(true);
+    showEditMenuEntries(true);
     if (m_actUndo) m_actUndo->setVisible(true);
     if (m_actRedo) m_actRedo->setVisible(true);
     if (m_actDeleteSelected) m_actDeleteSelected->setVisible(true);
@@ -968,7 +958,7 @@ void MainWindow::showPostprocessorUI()
     m_preTopBar1->show();  // New/Open buttons visible in postprocessor too (matching OF)
     m_preTopBar2->hide();
     m_leftNav->show();
-    if (m_editMenu) m_editMenu->menuAction()->setVisible(true);
+    showEditMenuEntries(true);
     if (m_actUndo) m_actUndo->setVisible(false);
     if (m_actRedo) m_actRedo->setVisible(false);
     if (m_actDeleteSelected) m_actDeleteSelected->setVisible(false);
@@ -1061,16 +1051,18 @@ void MainWindow::syncPreprocessorMenus(EditorWidget *editor)
     bool grid = editor->showGrid();
     bool snap = editor->snapToGrid();
     bool names = editor->showNames();
+    bool bcs = editor->showBCs();
 
     QAction *acts[] = { m_showGridMenu, m_showGridTB,
                         m_snapGridMenu, m_snapGridTB,
-                        m_showNamesMenu };
+                        m_showNamesMenu, m_showBCsMenu };
     for (QAction *a : acts) if (a) a->blockSignals(true);
     m_showGridMenu->setChecked(grid);
     m_showGridTB->setChecked(grid);
     m_snapGridMenu->setChecked(snap);
     m_snapGridTB->setChecked(snap);
     if (m_showNamesMenu) m_showNamesMenu->setChecked(names);
+    if (m_showBCsMenu) m_showBCsMenu->setChecked(bcs);
     for (QAction *a : acts) if (a) a->blockSignals(false);
 
     // Re-sync the edit-mode (Node/Segment/Arc/Block/Group) toolbar buttons and
@@ -1695,11 +1687,13 @@ void MainWindow::createCommonMenus()
         updateStatus(tr("View copied to clipboard"));
     });
     edit->addSeparator();
-    edit->addAction(tr("&Preferences..."), QKeySequence(), [this]() {
+    // Every preference in one tabbed dialog, as in FEMM 4.2, with or without a
+    // document open; it opens on the tab for the window in front.
+    m_actPreferences = edit->addAction(tr("&Preferences..."), QKeySequence(), [this]() {
         auto *e = activeEditor();
         if (e) {
             int pt = e->document() ? e->document()->physicsType() : 0;
-            PrePrefsDialog dlg(pt, this);
+            PreferencesDialog dlg(PreferencesDialog::preTab(pt < 0 ? 0 : pt), this);
             dlg.exec();
             return;
         }
@@ -1707,12 +1701,7 @@ void MainWindow::createCommonMenus()
         if (r) { r->showPrefsDialog(this); return; }
         auto *s = activeScalarResults();
         if (s) { s->showPrefsDialog(this); return; }
-    });
-    // Application-wide rather than per-document, so it lives beside
-    // Preferences rather than inside it -- and unlike Preferences it is
-    // available with no document open.
-    edit->addAction(tr("&Scripting Preferences..."), QKeySequence(), [this]() {
-        ScriptPrefsDialog dlg(this);
+        PreferencesDialog dlg(PreferencesDialog::generalTab(), this);
         dlg.exec();
     });
 }
@@ -1787,6 +1776,16 @@ void MainWindow::createPreprocessorUI()
     connect(m_showNamesMenu, &QAction::toggled, [this](bool on) {
         auto *e = activeEditor(); if (e) { e->setShowNames(on); }
     });
+    // Boundary conditions, conductors and point properties drawn on the
+    // geometry in colour, with a legend of what is assigned where (a user
+    // request, Nov 2026: a missed edge was otherwise found only by selecting
+    // each edge in turn)
+    m_showBCsMenu = m_preMenuView->addAction(tr("Show &BCs and Assignments"));
+    m_showBCsMenu->setCheckable(true);
+    m_showBCsMenu->setChecked(false);
+    connect(m_showBCsMenu, &QAction::toggled, [this](bool on) {
+        auto *e = activeEditor(); if (e) { e->setShowBCs(on); }
+    });
     m_preMenuView->addAction(tr("Show &Orphans"), QKeySequence(), [this]() {
         auto *e = activeEditor();
         if (!e || !e->document()) return;
@@ -1846,7 +1845,7 @@ void MainWindow::createPreprocessorUI()
     m_preMenuGrid = menuBar()->addMenu(tr("&Grid"));
     m_showGridMenu = m_preMenuGrid->addAction(tr("&Show Grid"));
     m_showGridMenu->setCheckable(true);
-    m_showGridMenu->setChecked(QSettings().value("editor/showGrid", true).toBool());
+    m_showGridMenu->setChecked(femmprefs::getBool(femmprefs::preSection(0), "ShowGrid", true));
     connect(m_showGridMenu, &QAction::toggled, [this](bool on) {
         auto *e = activeEditor(); if (e) e->setShowGrid(on);
         if (m_showGridTB && m_showGridTB->isChecked() != on) {
@@ -1857,7 +1856,7 @@ void MainWindow::createPreprocessorUI()
     });
     m_snapGridMenu = m_preMenuGrid->addAction(tr("S&nap to Grid"));
     m_snapGridMenu->setCheckable(true);
-    m_snapGridMenu->setChecked(QSettings().value("editor/snapToGrid", false).toBool());
+    m_snapGridMenu->setChecked(femmprefs::getBool(femmprefs::preSection(0), "SnapToGrid", false));
     connect(m_snapGridMenu, &QAction::toggled, [this](bool on) {
         auto *e = activeEditor(); if (e) e->setSnapToGrid(on);
         if (m_snapGridTB && m_snapGridTB->isChecked() != on) {
@@ -2404,7 +2403,7 @@ void MainWindow::createLeftToolbars()
     m_leftNav->addSeparator();
     m_showGridTB = m_leftNav->addAction(icon("showgrid"), tr("Show Grid"));
     m_showGridTB->setCheckable(true);
-    m_showGridTB->setChecked(QSettings().value("editor/showGrid", true).toBool());
+    m_showGridTB->setChecked(femmprefs::getBool(femmprefs::preSection(0), "ShowGrid", true));
     connect(m_showGridTB, &QAction::toggled, [this](bool on) {
         auto *e = activeEditor(); auto *r = activeResults(); auto *s = activeScalarResults();
         if (e) e->setShowGrid(on); else if (r) r->setShowGrid(on); else if (s) s->setShowGrid(on);
@@ -2416,7 +2415,7 @@ void MainWindow::createLeftToolbars()
     });
     m_snapGridTB = m_leftNav->addAction(icon("snapgrid"), tr("Snap Grid"));
     m_snapGridTB->setCheckable(true);
-    m_snapGridTB->setChecked(QSettings().value("editor/snapToGrid", false).toBool());
+    m_snapGridTB->setChecked(femmprefs::getBool(femmprefs::preSection(0), "SnapToGrid", false));
     connect(m_snapGridTB, &QAction::toggled, [this](bool on) {
         auto *e = activeEditor(); auto *r = activeResults(); auto *s = activeScalarResults();
         if (e) e->setSnapToGrid(on); else if (r) r->setSnapToGrid(on); else if (s) s->setSnapToGrid(on);
@@ -2504,9 +2503,45 @@ void MainWindow::createLeftToolbars()
             "The pure-Python standard-library modules are from micropython-lib "
             "(Copyright © 2013-2026 micropython-lib contributors), under the "
             "MIT License. See LICENSE-micropython-lib.txt for details.\n\n"
-            "It also uses a general complex eigen-decomposition adapted from "
-            "melihaltun/complexEigenPairSolver (Copyright © 2018 melihaltun), "
-            "under the MIT License. See LICENSE-melihaltun.txt for details.\n\n"
+            "The dense linear algebra of numpy.linalg in scripts is LAPACK "
+            "(Copyright © 1992-2013 The University of Tennessee and The "
+            "University of Tennessee Research Foundation, The University of "
+            "California Berkeley and The University of Colorado Denver), under "
+            "a modified BSD license, as translated to C by NumPy (Copyright © "
+            "2005-2025 NumPy Developers), under the BSD 3-clause license. See "
+            "LICENSE-LAPACK.txt and LICENSE-numpy.txt for details.\n\n"
+            "Its complex elementary functions (sin, cos, tan, sinh, cosh, tanh, "
+            "their inverses, and log) are derived from CPython's cmath module "
+            "(Copyright © 2001-2024 Python Software Foundation; All Rights "
+            "Reserved), under the Python Software Foundation License Version 2. "
+            "See LICENSE-Python.txt for details.\n\n"
+            "Its least-squares fitting (leastsq, curve_fit) is transcribed "
+            "from MINPACK (Copyright © 1999 University of Chicago), under the "
+            "Minpack license. This product includes software developed by the "
+            "University of Chicago, as Operator of Argonne National "
+            "Laboratory. See LICENSE-MINPACK.txt for details.\n\n"
+            "Parts of scipy for scripts are adapted from SciPy (Copyright © "
+            "2001-2002 Enthought, Inc. 2003, SciPy Developers), and its "
+            "special functions are xsf (Copyright © 2024, SciPy), with the "
+            "Cephes library (Copyright © 1984, 1995, 2000 Stephen L. Moshier) "
+            "and the Faddeeva package (Copyright © 2012 Massachusetts "
+            "Institute of Technology), under the BSD 3-clause and MIT "
+            "licenses. See LICENSE-SciPy.txt, LICENSE-xsf.txt and "
+            "LICENSE-xsf-bundled.txt for details.\n\n"
+            "Its sine, cosine, tangent and inverse hyperbolic cosine are "
+            "openlibm's, from FreeBSD's msun "
+            "and FDLIBM (Copyright © 1993 Sun Microsystems, Inc.; Copyright © "
+            "2002-2003 David Schultz and Mike Barcroft; Copyright © 2011-14 The "
+            "Julia Project), under the FDLIBM notice, the BSD 2-clause, ISC and "
+            "MIT licenses. See LICENSE-openlibm.txt for details.\n\n"
+            "Its power function is musl's, from Arm's optimized-routines "
+            "(Copyright © 2005-2020 Rich Felker, et al.; Copyright © 2018 Arm "
+            "Limited), under the MIT license. See LICENSE-musl.txt for "
+            "details.\n\n"
+            "Its scripts turn floats into text and back with CPython's dtoa.c "
+            "by David M. Gay (Copyright © 1991, 2000, 2001 Lucent "
+            "Technologies), under Gay's notice and the Python Software "
+            "Foundation License. See LICENSE-dtoa.txt for details.\n\n"
             "The bundled Lua 4 client uses Lua (Copyright © 1994-2026 Lua.org, "
             "PUC-Rio) and LuaSocket (Copyright © 2004-2007 Diego Nehab). See "
             "Lua-COPYRIGHT.txt and LuaSocket-COPYRIGHT.txt for details.");

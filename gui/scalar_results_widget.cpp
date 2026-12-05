@@ -666,10 +666,10 @@ void ScalarResultsWidget::drawContours(QPainter &p)
         }
     }
 
-    // Stress tensor mask contours (0-1 range, orange)
+    // Stress tensor mask contours (0-1 range), in the MaskLine preference
     if (m_showMask && (*m_view.bHasMask)) {
         int ncMask = 10;
-        p.setPen(QPen(QColor(255, 140, 0), 1));
+        p.setPen(QPen(viewColors().maskLine(), 1));
         for (auto &el : (*m_view.meshelem)) {
             double mv[3], x[3], y[3];
             for (int i = 0; i < 3; i++) {
@@ -677,7 +677,7 @@ void ScalarResultsWidget::drawContours(QPainter &p)
                 x[i] = (*m_view.meshnode)[el.p[i]].x;
                 y[i] = (*m_view.meshnode)[el.p[i]].y;
             }
-            for (int contour = 1; contour < ncMask; contour++) {
+            for (int contour = 0; contour < ncMask; contour++) {  // 0..ncMask-1, as magnetics draws them
                 double level = (double)contour;
                 QPointF crossings[3];
                 int nCross = 0;
@@ -720,9 +720,8 @@ void ScalarResultsWidget::drawMesh(QPainter &p)
 
 void ScalarResultsWidget::drawBlockNames(QPainter &p)
 {
-    QFont font = p.font();
-    font.setPointSize(8);
-    p.setFont(font);
+    // the display font (ViewFont): 8 points by default, as it always was
+    p.setFont(viewColors().font.make(font(), 8));
     QColor nameClr = viewColors().name();
     QColor blkClr = viewColors().blockLabel();
 
@@ -871,14 +870,21 @@ void ScalarResultsWidget::drawLegend(QPainter &p)
     double bl = m_view.PlotBounds[boundsIdx][0];
     double bh = m_view.PlotBounds[boundsIdx][1];
 
-    int lx = width() - 80;
-    int ly = 20;
-    int boxH = 12;
-    int boxW = 20;
+    // In the display font (ViewFont), 7 points by default, the column and
+    // its boxes scaled with it: at the default exactly as they always were.
+    const double s = viewColors().font.scale();
+    int lx = width() - (int)std::lround(80 * s);
+    int ly = (int)std::lround(20 * s);
+    int boxH = (int)std::lround(12 * s);
+    int boxW = (int)std::lround(20 * s);
 
-    QFont font = p.font();
-    font.setPointSize(7);
-    p.setFont(font);
+    p.setFont(viewColors().font.make(font(), 7));
+    // The title sits above the bars with room for its descenders, which grow
+    // with the font (at large sizes "|B| [T]" reached into the top bar), and
+    // the column starts low enough for the whole title to show.
+    const QFontMetrics lfm(p.font());
+    const int titleGap = std::max(4, lfm.descent() + 2);
+    ly = std::max(ly, lfm.ascent() + titleGap + 4);
 
     // drawRect() fills with the current brush as well as stroking the
     // border, so force NoBrush — otherwise stale brush state (e.g. the
@@ -899,7 +905,7 @@ void ScalarResultsWidget::drawLegend(QPainter &p)
     }
 
     p.setPen(Qt::black);
-    p.drawText(lx, ly - 4, title);
+    p.drawText(lx, ly - titleGap, title);
 }
 
 // ================================================================
@@ -1409,6 +1415,9 @@ void ScalarResultsWidget::keyPressEvent(QKeyEvent *event)
         }
         break;
 
+    case Qt::Key_Backspace:
+        // Same as Delete: a Mac laptop keyboard has no forward-delete (the
+        // key labelled "delete" IS Backspace), as in the preprocessor.
     case Qt::Key_Delete:
         if (m_mode == 1 && m_view.meshnode && !(*m_view.contour).empty()) {
             (*m_view.contour).pop_back();

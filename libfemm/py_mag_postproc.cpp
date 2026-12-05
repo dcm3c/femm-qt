@@ -192,13 +192,19 @@ void register_mag_postproc_py(ResultsDoc *doc) {
     });
 
     // ---- Mesh access ----
-    m.def("mo_numnodes", []() -> double {
+    // Counts, node numbers, groups, the problem type, makeplot's point count
+    // and harmonic numbers are ints, in all four physics (29 Nov 2026). FEMM
+    // 4.2's Lua pushed every number as a double and the port kept that, so
+    // range(mo_numnodes()) raised TypeError and only print's %.14g hid the
+    // 73404.0. The wire text is the same either way ("73404"); pyfemm, which
+    // evals it, already got ints.
+    m.def("mo_numnodes", []() -> int {
         check_doc(s_rdoc, MOERR);
-        return (double)s_rdoc->meshnode.size();
+        return (int)s_rdoc->meshnode.size();
     });
-    m.def("mo_numelements", []() -> double {
+    m.def("mo_numelements", []() -> int {
         check_doc(s_rdoc, MOERR);
-        return (double)s_rdoc->meshelem.size();
+        return (int)s_rdoc->meshelem.size();
     });
     m.def("mo_getnode", [](int k_1) -> optional<std::tuple<double, double>> {
         check_doc(s_rdoc, MOERR);
@@ -207,15 +213,15 @@ void register_mag_postproc_py(ResultsDoc *doc) {
         return std::make_tuple(s_rdoc->meshnode[k].x, s_rdoc->meshnode[k].y);
     });
     m.def("mo_getelement", [](int k_1)
-              -> optional<std::tuple<double, double, double, double, double, double, double>> {
+              -> optional<std::tuple<int, int, int, double, double, double, int>> {
         check_doc(s_rdoc, MOERR);
         int k = k_1 - 1;
         if (k < 0 || k >= (int)s_rdoc->meshelem.size()) return std::nullopt;
         auto &el = s_rdoc->meshelem[k];
         int grp = (el.lbl >= 0 && el.lbl < (int)s_rdoc->labellist.size())
                       ? s_rdoc->labellist[el.lbl].InGroup : 0;
-        return std::make_tuple((double)(el.p[0] + 1), (double)(el.p[1] + 1), (double)(el.p[2] + 1),
-                               el.ctr.re, el.ctr.im, s_rdoc->ElmArea(k), (double)grp);
+        return std::make_tuple(el.p[0] + 1, el.p[1] + 1, el.p[2] + 1,
+                               el.ctr.re, el.ctr.im, s_rdoc->ElmArea(k), grp);
     });
 
     // ---- Bulk retrieval ----
@@ -454,9 +460,9 @@ void register_mag_postproc_py(ResultsDoc *doc) {
         s_rdoc->bHasMask = false;
     });
 
-    m.def("mo_getprobleminfo", []() -> std::tuple<double, double, double, double> {
+    m.def("mo_getprobleminfo", []() -> std::tuple<int, double, double, double> {
         check_doc(s_rdoc, MOERR);
-        return std::make_tuple((double)s_rdoc->ProblemType, s_rdoc->Frequency, s_rdoc->Depth,
+        return std::make_tuple(s_rdoc->ProblemType, s_rdoc->Frequency, s_rdoc->Depth,
                                s_rdoc->LengthConv());
     });
 
@@ -467,7 +473,7 @@ void register_mag_postproc_py(ResultsDoc *doc) {
     // dropping it would turn every ported call into a TypeError.
     m.def("mo_makeplot", [](int plotType, optional<int> numPoints,
                             optional<std::string> filename,
-                            optional<int> /*fileFormat*/) -> double {
+                            optional<int> /*fileFormat*/) -> int {
         check_doc(s_rdoc, MOERR);
         return ppMakePlot(s_rdoc, plotType, numPoints.value_or(150),
                           filename ? fixpath(*filename) : std::string(),
@@ -636,8 +642,8 @@ void register_mag_postproc_py(ResultsDoc *doc) {
         auto &age = s_rdoc->agelist[idx];
 
         if (!opt_n) {  // just name: highest harmonic number
-            double hi = (age.nn == 0) ? 0.0 : (double)age.nh[age.nn - 1];
-            return caster<double>::cast(hi);
+            int hi = (age.nn == 0) ? 0 : age.nh[age.nn - 1];   // a harmonic number: an int
+            return caster<int>::cast(hi);
         }
         if (age.nn == 0) return mp_obj_new_tuple(0, nullptr);
         double n = *opt_n;

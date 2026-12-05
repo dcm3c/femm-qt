@@ -1,0 +1,375 @@
+diff --git a/femm-qt/micropython/micropython_embed/extmod/vfs_posix_file.c b/femm-qt/micropython/micropython_embed/extmod/vfs_posix_file.c
+index 0660c40..c28e6bb 100644
+--- a/femm-qt/micropython/micropython_embed/extmod/vfs_posix_file.c
++++ b/femm-qt/micropython/micropython_embed/extmod/vfs_posix_file.c
+@@ -42,6 +42,8 @@
+ int femm_wopen_utf8(const char *utf8Path, int flags, int binary);
+ #else
+ #include <poll.h>
++// FEMM patch 23: open() of an escaped name, and of a directory (femm_port_hooks.c)
++int femm_open_posix(const char *path, int flags);
+ #endif
+ 
+ typedef struct _mp_obj_vfs_posix_file_t {
+@@ -131,10 +133,11 @@ mp_obj_t mp_vfs_posix_file_open(const mp_obj_type_t *type, mp_obj_t file_in, mp_
+     //    'b' vs 't' is already decided above, in the choice of object type.
+     MP_HAL_RETRY_SYSCALL(fd, femm_wopen_utf8(fname, mode_x | mode_rw,
+                                              type == &mp_type_vfs_posix_fileio || no_translate),
+-                         mp_raise_OSError(err));
++                         mp_raise_OSError_with_filename(err, fname));   // FEMM patch 23
+     #else
+     (void)no_translate;   // FEMM patch 07: nothing translates here to begin with
+-    MP_HAL_RETRY_SYSCALL(fd, open(fname, mode_x | mode_rw, 0644), mp_raise_OSError(err));
++    MP_HAL_RETRY_SYSCALL(fd, femm_open_posix(fname, mode_x | mode_rw),
++                         mp_raise_OSError_with_filename(err, fname));   // FEMM patch 23
+     #endif
+     o->fd = fd;
+     return MP_OBJ_FROM_PTR(o);
+diff --git a/femm-qt/micropython/micropython_embed/py/builtinimport.c b/femm-qt/micropython/micropython_embed/py/builtinimport.c
+index 2c7d796..3b03a7f 100644
+--- a/femm-qt/micropython/micropython_embed/py/builtinimport.c
++++ b/femm-qt/micropython/micropython_embed/py/builtinimport.c
+@@ -453,7 +453,8 @@ static mp_obj_t process_import_at_level(qstr full_mod_name, qstr level_mod_name,
+         #if MICROPY_ERROR_REPORTING <= MICROPY_ERROR_REPORTING_TERSE
+         mp_raise_msg(&mp_type_ImportError, MP_ERROR_TEXT("module not found"));
+         #else
+-        mp_raise_msg_varg(&mp_type_ImportError, MP_ERROR_TEXT("no module named '%q'"), full_mod_name);
++        // FEMM patch 23: CPython's class and wording
++        mp_raise_msg_varg(&mp_type_ModuleNotFoundError, MP_ERROR_TEXT("No module named '%q'"), full_mod_name);
+         #endif
+     }
+ 
+@@ -669,7 +670,8 @@ mp_obj_t mp_builtin___import___default(size_t n_args, const mp_obj_t *args) {
+     #if MICROPY_ERROR_REPORTING <= MICROPY_ERROR_REPORTING_TERSE
+     mp_raise_msg(&mp_type_ImportError, MP_ERROR_TEXT("module not found"));
+     #else
+-    mp_raise_msg_varg(&mp_type_ImportError, MP_ERROR_TEXT("no module named '%q'"), module_name_qstr);
++    // FEMM patch 23: CPython's class and wording
++    mp_raise_msg_varg(&mp_type_ModuleNotFoundError, MP_ERROR_TEXT("No module named '%q'"), module_name_qstr);
+     #endif
+ }
+ 
+diff --git a/femm-qt/micropython/micropython_embed/py/modbuiltins.c b/femm-qt/micropython/micropython_embed/py/modbuiltins.c
+index ea5cb07..a253e06 100644
+--- a/femm-qt/micropython/micropython_embed/py/modbuiltins.c
++++ b/femm-qt/micropython/micropython_embed/py/modbuiltins.c
+@@ -1090,6 +1090,23 @@ static const mp_rom_map_elem_t mp_module_builtins_globals_table[] = {
+     { MP_ROM_QSTR(MP_QSTR_ViperTypeError), MP_ROM_PTR(&mp_type_ViperTypeError) },
+     #endif
+     { MP_ROM_QSTR(MP_QSTR_ZeroDivisionError), MP_ROM_PTR(&mp_type_ZeroDivisionError) },
++    // FEMM patch 23: the OSError subclasses
++    { MP_ROM_QSTR(MP_QSTR_BlockingIOError), MP_ROM_PTR(&mp_type_BlockingIOError) },
++    { MP_ROM_QSTR(MP_QSTR_ChildProcessError), MP_ROM_PTR(&mp_type_ChildProcessError) },
++    { MP_ROM_QSTR(MP_QSTR_ConnectionError), MP_ROM_PTR(&mp_type_ConnectionError) },
++    { MP_ROM_QSTR(MP_QSTR_BrokenPipeError), MP_ROM_PTR(&mp_type_BrokenPipeError) },
++    { MP_ROM_QSTR(MP_QSTR_ConnectionAbortedError), MP_ROM_PTR(&mp_type_ConnectionAbortedError) },
++    { MP_ROM_QSTR(MP_QSTR_ConnectionRefusedError), MP_ROM_PTR(&mp_type_ConnectionRefusedError) },
++    { MP_ROM_QSTR(MP_QSTR_ConnectionResetError), MP_ROM_PTR(&mp_type_ConnectionResetError) },
++    { MP_ROM_QSTR(MP_QSTR_InterruptedError), MP_ROM_PTR(&mp_type_InterruptedError) },
++    { MP_ROM_QSTR(MP_QSTR_IsADirectoryError), MP_ROM_PTR(&mp_type_IsADirectoryError) },
++    { MP_ROM_QSTR(MP_QSTR_NotADirectoryError), MP_ROM_PTR(&mp_type_NotADirectoryError) },
++    { MP_ROM_QSTR(MP_QSTR_PermissionError), MP_ROM_PTR(&mp_type_PermissionError) },
++    { MP_ROM_QSTR(MP_QSTR_ProcessLookupError), MP_ROM_PTR(&mp_type_ProcessLookupError) },
++    { MP_ROM_QSTR(MP_QSTR_TimeoutError), MP_ROM_PTR(&mp_type_TimeoutError) },
++    { MP_ROM_QSTR(MP_QSTR_FileExistsError), MP_ROM_PTR(&mp_type_FileExistsError) },
++    { MP_ROM_QSTR(MP_QSTR_FileNotFoundError), MP_ROM_PTR(&mp_type_FileNotFoundError) },
++    { MP_ROM_QSTR(MP_QSTR_ModuleNotFoundError), MP_ROM_PTR(&mp_type_ModuleNotFoundError) },
+ 
+     // Extra builtins as defined by a port
+     MICROPY_PORT_BUILTINS
+diff --git a/femm-qt/micropython/micropython_embed/py/obj.h b/femm-qt/micropython/micropython_embed/py/obj.h
+index 441f74c..be1c109 100644
+--- a/femm-qt/micropython/micropython_embed/py/obj.h
++++ b/femm-qt/micropython/micropython_embed/py/obj.h
+@@ -909,6 +909,23 @@ extern const mp_obj_type_t mp_type_UnicodeError;
+ extern const mp_obj_type_t mp_type_ValueError;
+ extern const mp_obj_type_t mp_type_ViperTypeError;
+ extern const mp_obj_type_t mp_type_ZeroDivisionError;
++// FEMM patch 23: the OSError subclasses
++extern const mp_obj_type_t mp_type_BlockingIOError;
++extern const mp_obj_type_t mp_type_ChildProcessError;
++extern const mp_obj_type_t mp_type_ConnectionError;
++extern const mp_obj_type_t mp_type_BrokenPipeError;
++extern const mp_obj_type_t mp_type_ConnectionAbortedError;
++extern const mp_obj_type_t mp_type_ConnectionRefusedError;
++extern const mp_obj_type_t mp_type_ConnectionResetError;
++extern const mp_obj_type_t mp_type_InterruptedError;
++extern const mp_obj_type_t mp_type_IsADirectoryError;
++extern const mp_obj_type_t mp_type_NotADirectoryError;
++extern const mp_obj_type_t mp_type_PermissionError;
++extern const mp_obj_type_t mp_type_ProcessLookupError;
++extern const mp_obj_type_t mp_type_TimeoutError;
++extern const mp_obj_type_t mp_type_FileExistsError;
++extern const mp_obj_type_t mp_type_FileNotFoundError;
++extern const mp_obj_type_t mp_type_ModuleNotFoundError;
+ 
+ // Constant objects, globally accessible: None, False, True
+ // These should always be accessed via the below macros.
+diff --git a/femm-qt/micropython/micropython_embed/py/objexcept.c b/femm-qt/micropython/micropython_embed/py/objexcept.c
+index d43cf97..f4d4799 100644
+--- a/femm-qt/micropython/micropython_embed/py/objexcept.c
++++ b/femm-qt/micropython/micropython_embed/py/objexcept.c
+@@ -113,6 +113,71 @@ mp_obj_t mp_alloc_emergency_exception_buf(mp_obj_t size_in) {
+ #endif
+ #endif  // MICROPY_ENABLE_EMERGENCY_EXCEPTION_BUF
+ 
++// FEMM patch 23: OSError as CPython has it.
++//
++// OSError(errno, strerror[, filename[, winerror[, filename2]]]) keeps
++// args == (errno, strerror) and carries the rest as attributes. The args
++// tuple of such an exception is allocated with five items and a length of
++// two, so items[2..4] (filename, winerror, filename2) ride along unseen by
++// anything that reads args. Every OSError with two visible args is built by
++// mp_obj_exception_make_new, which is what makes that layout an invariant.
++// Raising plain OSError with an errno picks the subclass CPython picks.
++#ifdef _WIN32
++extern int femm_winerror_to_errno(int winerror);
++#endif
++
++static bool femm_exc_is_oserror(const mp_obj_type_t *t) {
++    while (t != NULL) {
++        if (t == &mp_type_OSError) {
++            return true;
++        }
++        const void *parent = MP_OBJ_TYPE_GET_SLOT_OR_NULL(t, parent);
++        if (parent == NULL || ((const mp_obj_base_t *)parent)->type != &mp_type_type) {
++            return false;
++        }
++        t = (const mp_obj_type_t *)parent;
++    }
++    return false;
++}
++
++static const mp_obj_type_t *femm_oserror_subtype(mp_int_t e) {
++    switch (e) {
++        case MP_ENOENT:
++            return &mp_type_FileNotFoundError;
++        case MP_EEXIST:
++            return &mp_type_FileExistsError;
++        case MP_EACCES:
++        case MP_EPERM:
++            return &mp_type_PermissionError;
++        case MP_ENOTDIR:
++            return &mp_type_NotADirectoryError;
++        case MP_EISDIR:
++            return &mp_type_IsADirectoryError;
++        case MP_EAGAIN:
++        case MP_EALREADY:
++        case MP_EINPROGRESS:
++            return &mp_type_BlockingIOError;
++        case MP_EPIPE:
++            return &mp_type_BrokenPipeError;
++        case MP_ECHILD:
++            return &mp_type_ChildProcessError;
++        case MP_ECONNABORTED:
++            return &mp_type_ConnectionAbortedError;
++        case MP_ECONNREFUSED:
++            return &mp_type_ConnectionRefusedError;
++        case MP_ECONNRESET:
++            return &mp_type_ConnectionResetError;
++        case MP_EINTR:
++            return &mp_type_InterruptedError;
++        case MP_ESRCH:
++            return &mp_type_ProcessLookupError;
++        case MP_ETIMEDOUT:
++            return &mp_type_TimeoutError;
++        default:
++            return &mp_type_OSError;
++    }
++}
++
+ bool mp_obj_is_native_exception_instance(mp_obj_t self_in) {
+     return MP_OBJ_TYPE_GET_SLOT_OR_NULL(mp_obj_get_type(self_in), make_new) == mp_obj_exception_make_new;
+ }
+@@ -180,20 +245,32 @@ void mp_obj_exception_print(const mp_print_t *print, mp_obj_t o_in, mp_print_kin
+             return;
+         }
+ 
+-        #if MICROPY_PY_ERRNO
+-        // try to provide a nice OSError error message
+-        if (o->base.type == &mp_type_OSError && o->args->len > 0 && o->args->len < 3 && mp_obj_is_small_int(o->args->items[0])) {
+-            qstr qst = mp_errno_to_str(o->args->items[0]);
+-            if (qst != MP_QSTRnull) {
+-                mp_printf(print, "[Errno " INT_FMT "] %q", MP_OBJ_SMALL_INT_VALUE(o->args->items[0]), qst);
+-                if (o->args->len > 1) {
++        // FEMM patch 23: CPython's OSError text, "[Errno 2] No such file or
++        // directory: 'x'" -- or "[WinError 2] ..." when there is a Windows
++        // code, and "'a' -> 'b'" when there are two names. (This replaced
++        // upstream's "[Errno 2] ENOENT", which named the code and said no more.)
++        if (o->args->len >= 2 && o->args->len <= 5 && femm_exc_is_oserror(o->base.type)) {
++            const mp_obj_t *it = o->args->items;
++            bool winerr = false;
++            #ifdef _WIN32
++            winerr = it[3] != mp_const_none;
++            #endif
++            {
++                mp_print_str(print, winerr ? "[WinError " : "[Errno ");
++                mp_obj_print_helper(print, winerr ? it[3] : it[0], PRINT_STR);
++                mp_print_str(print, "] ");
++                mp_obj_print_helper(print, it[1], PRINT_STR);
++                if (it[2] != mp_const_none) {
+                     mp_print_str(print, ": ");
+-                    mp_obj_print_helper(print, o->args->items[1], PRINT_STR);
++                    mp_obj_print_helper(print, it[2], PRINT_REPR);
++                    if (it[4] != mp_const_none) {
++                        mp_print_str(print, " -> ");
++                        mp_obj_print_helper(print, it[4], PRINT_REPR);
++                    }
+                 }
+                 return;
+             }
+         }
+-        #endif
+ 
+         if (o->args->len == 1) {
+             mp_obj_print_helper(print, o->args->items[0], PRINT_STR);
+@@ -201,12 +278,48 @@ void mp_obj_exception_print(const mp_print_t *print, mp_obj_t o_in, mp_print_kin
+         }
+     }
+ 
++    // FEMM patch 23: repr(ValueError('x')) is "ValueError('x')", as CPython
++    // has it since 3.7 -- not the tuple's "('x',)"
++    if (k == PRINT_REPR && o->args != NULL && o->args->len == 1) {
++        mp_print_str(print, "(");
++        mp_obj_print_helper(print, o->args->items[0], PRINT_REPR);
++        mp_print_str(print, ")");
++        return;
++    }
++
+     mp_obj_tuple_print(print, MP_OBJ_FROM_PTR(o->args), kind);
+ }
+ 
+ mp_obj_t mp_obj_exception_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+     mp_arg_check_num(n_args, n_kw, 0, MP_OBJ_FUN_ARGS_MAX, false);
+ 
++    // FEMM patch 23: an OSError with two to five arguments takes CPython's
++    // shape -- two visible args, three carried unseen (see the note above).
++    mp_obj_t os_args[5];
++    size_t n_visible = n_args;
++    if (n_args >= 2 && n_args <= 5 && femm_exc_is_oserror(type)) {
++        for (size_t i = 0; i < 5; i++) {
++            os_args[i] = i < n_args ? args[i] : mp_const_none;
++        }
++        #ifdef _WIN32
++        if (mp_obj_is_small_int(os_args[3])) {
++            // the Windows code decides errno, as in CPython
++            os_args[0] = MP_OBJ_NEW_SMALL_INT(femm_winerror_to_errno((int)MP_OBJ_SMALL_INT_VALUE(os_args[3])));
++        } else {
++            os_args[3] = mp_const_none;
++        }
++        #else
++        os_args[3] = mp_const_none;
++        #endif
++        if (type == &mp_type_OSError && mp_obj_is_small_int(os_args[0])) {
++            type = femm_oserror_subtype(MP_OBJ_SMALL_INT_VALUE(os_args[0]));
++        }
++        // CPython keeps args whole when no file name was given
++        n_visible = os_args[2] != mp_const_none ? 2 : n_args;
++        args = os_args;
++        n_args = 5;
++    }
++
+     // Try to allocate memory for the exception, with fallback to emergency exception object
+     mp_obj_exception_t *o_exc = m_new_obj_maybe(mp_obj_exception_t);
+     if (o_exc == NULL) {
+@@ -242,7 +355,7 @@ mp_obj_t mp_obj_exception_make_new(const mp_obj_type_t *type, size_t n_args, siz
+         } else {
+             // Have memory for a tuple so populate it
+             o_tuple->base.type = &mp_type_tuple;
+-            o_tuple->len = n_args;
++            o_tuple->len = n_visible;   // FEMM patch 23
+             memcpy(o_tuple->items, args, n_args * sizeof(mp_obj_t));
+         }
+     }
+@@ -283,10 +396,31 @@ void mp_obj_exception_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
+     if (attr == MP_QSTR_args) {
+         decompress_error_text_maybe(self);
+         dest[0] = MP_OBJ_FROM_PTR(self->args);
+-    } else if (attr == MP_QSTR_value || attr == MP_QSTR_errno) {
+-        // These are aliases for args[0]: .value for StopIteration and .errno for OSError.
+-        // For efficiency let these attributes apply to all exception instances.
++    } else if (attr == MP_QSTR_value) {
++        // An alias for args[0], for StopIteration.
++        // For efficiency let this attribute apply to all exception instances.
+         dest[0] = mp_obj_exception_get_value(self_in);
++    } else if (femm_exc_is_oserror(self->base.type)) {
++        // FEMM patch 23: errno, strerror, filename, filename2 (and winerror
++        // on Windows), None where the exception was not given them. A lone
++        // integer argument still reads as errno, for the places in
++        // MicroPython's own modules that raise OSError that way.
++        const mp_obj_t *it = self->args->items;
++        bool full = self->args->len >= 2 && self->args->len <= 5;
++        if (attr == MP_QSTR_errno) {
++            dest[0] = full ? it[0]
++                : (self->args->len == 1 && mp_obj_is_small_int(it[0])) ? it[0] : mp_const_none;
++        } else if (attr == MP_QSTR_strerror) {
++            dest[0] = full ? it[1] : mp_const_none;
++        } else if (attr == MP_QSTR_filename) {
++            dest[0] = full ? it[2] : mp_const_none;
++        } else if (attr == MP_QSTR_filename2) {
++            dest[0] = full ? it[4] : mp_const_none;
++        #ifdef _WIN32
++        } else if (attr == MP_QSTR_winerror) {
++            dest[0] = full ? it[3] : mp_const_none;
++        #endif
++        }
+     }
+ }
+ 
+@@ -320,6 +454,7 @@ MP_DEFINE_EXCEPTION(Exception, BaseException)
+   //MP_DEFINE_EXCEPTION(BufferError, Exception)
+   MP_DEFINE_EXCEPTION(EOFError, Exception)
+   MP_DEFINE_EXCEPTION(ImportError, Exception)
++    MP_DEFINE_EXCEPTION(ModuleNotFoundError, ImportError)   // FEMM patch 23
+   MP_DEFINE_EXCEPTION(LookupError, Exception)
+     MP_DEFINE_EXCEPTION(IndexError, LookupError)
+     MP_DEFINE_EXCEPTION(KeyError, LookupError)
+@@ -329,7 +464,7 @@ MP_DEFINE_EXCEPTION(Exception, BaseException)
+     MP_DEFINE_EXCEPTION(UnboundLocalError, NameError)
+     */
+   MP_DEFINE_EXCEPTION(OSError, Exception)
+-    /*
++    // FEMM patch 23: the OSError subclasses, which upstream leaves commented out
+     MP_DEFINE_EXCEPTION(BlockingIOError, OSError)
+     MP_DEFINE_EXCEPTION(ChildProcessError, OSError)
+     MP_DEFINE_EXCEPTION(ConnectionError, OSError)
+@@ -345,6 +480,7 @@ MP_DEFINE_EXCEPTION(Exception, BaseException)
+     MP_DEFINE_EXCEPTION(TimeoutError, OSError)
+     MP_DEFINE_EXCEPTION(FileExistsError, OSError)
+     MP_DEFINE_EXCEPTION(FileNotFoundError, OSError)
++    /*
+     MP_DEFINE_EXCEPTION(ReferenceError, Exception)
+     */
+   MP_DEFINE_EXCEPTION(RuntimeError, Exception)
+diff --git a/femm-qt/micropython/micropython_embed/py/runtime.c b/femm-qt/micropython/micropython_embed/py/runtime.c
+index 617fcd0..7cbd852 100644
+--- a/femm-qt/micropython/micropython_embed/py/runtime.c
++++ b/femm-qt/micropython/micropython_embed/py/runtime.c
+@@ -1795,17 +1795,20 @@ MP_NORETURN void mp_raise_TypeError_int_conversion(mp_const_obj_t arg) {
+     #endif
+ }
+ 
++// FEMM patch 23: an OSError raised from C carries what CPython's carries --
++// (errno, strerror), plus the file name where there is one -- and
++// mp_obj_exception_make_new turns it into FileNotFoundError and the rest.
+ MP_NORETURN void mp_raise_OSError(int errno_) {
+-    mp_raise_type_arg(&mp_type_OSError, MP_OBJ_NEW_SMALL_INT(errno_));
++    const char *msg = strerror(errno_);
++    mp_obj_t args[2] = { MP_OBJ_NEW_SMALL_INT(errno_), mp_obj_new_str(msg, strlen(msg)) };
++    nlr_raise(mp_obj_exception_make_new(&mp_type_OSError, 2, 0, args));
+ }
+ 
+ MP_NORETURN void mp_raise_OSError_with_filename(int errno_, const char *filename) {
+-    vstr_t vstr;
+-    vstr_init(&vstr, 32);
+-    vstr_printf(&vstr, "can't open %s", filename);
+-    mp_obj_t o_str = mp_obj_new_str_from_vstr(&vstr);
+-    mp_obj_t args[2] = { MP_OBJ_NEW_SMALL_INT(errno_), MP_OBJ_FROM_PTR(o_str)};
+-    nlr_raise(mp_obj_exception_make_new(&mp_type_OSError, 2, 0, args));
++    const char *msg = strerror(errno_);
++    mp_obj_t args[3] = { MP_OBJ_NEW_SMALL_INT(errno_), mp_obj_new_str(msg, strlen(msg)),
++                         mp_obj_new_str(filename, strlen(filename)) };
++    nlr_raise(mp_obj_exception_make_new(&mp_type_OSError, 3, 0, args));
+ }
+ 
+ #if MICROPY_STACK_CHECK || MICROPY_ENABLE_PYSTACK

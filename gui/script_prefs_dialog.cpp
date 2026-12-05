@@ -5,35 +5,31 @@
 #include "script_prefs_dialog.h"
 
 #include "pybridge_host.h"
+#include "femm_prefs.h"
 
 #include <QComboBox>
-#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
-#include <QSettings>
 #include <QVBoxLayout>
 
 namespace {
-const char *kInterpreterKey = "pybridge/interpreter";
-const char *kBackendKey = "pybridge/backend";
+const char *kInterpreterKey = "PythonInterpreter";
+const char *kBackendKey = "PlotBackend";
 }  // namespace
 
-void ScriptPrefsDialog::applySaved()
+void ScriptPrefsPage::applySaved()
 {
-    QSettings s;
     femm_pybridge_set_interpreter(
-        s.value(kInterpreterKey).toString().toStdString());
-    femm_pybridge_set_backend(s.value(kBackendKey).toString().toStdString());
+        femmprefs::getString(femmprefs::kScripting, kInterpreterKey, ""));
+    femm_pybridge_set_backend(femmprefs::getString(femmprefs::kScripting, kBackendKey, ""));
 }
 
-ScriptPrefsDialog::ScriptPrefsDialog(QWidget *parent) : QDialog(parent)
+ScriptPrefsPage::ScriptPrefsPage(QWidget *parent) : QWidget(parent)
 {
-    setWindowTitle(tr("Scripting Preferences"));
-
     auto *layout = new QVBoxLayout(this);
     auto *form = new QFormLayout;
 
@@ -41,7 +37,7 @@ ScriptPrefsDialog::ScriptPrefsDialog(QWidget *parent) : QDialog(parent)
     m_interpreter->setPlaceholderText(tr("(detect automatically)"));
     m_interpreter->setMinimumWidth(340);
     auto *browse = new QPushButton(tr("Browse..."));
-    connect(browse, &QPushButton::clicked, this, &ScriptPrefsDialog::onBrowse);
+    connect(browse, &QPushButton::clicked, this, &ScriptPrefsPage::onBrowse);
     auto *row = new QHBoxLayout;
     row->addWidget(m_interpreter, 1);
     row->addWidget(browse);
@@ -63,23 +59,36 @@ ScriptPrefsDialog::ScriptPrefsDialog(QWidget *parent) : QDialog(parent)
     layout->addWidget(m_status);
 
     auto *detect = new QPushButton(tr("Restart && Re-detect"));
-    connect(detect, &QPushButton::clicked, this, &ScriptPrefsDialog::onDetect);
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok |
-                                         QDialogButtonBox::Cancel);
-    buttons->addButton(detect, QDialogButtonBox::ActionRole);
-    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    connect(this, &QDialog::accepted, this, &ScriptPrefsDialog::onAccepted);
-    layout->addWidget(buttons);
+    connect(detect, &QPushButton::clicked, this, &ScriptPrefsPage::onDetect);
+    auto *drow = new QHBoxLayout;
+    drow->addWidget(detect);
+    drow->addStretch(1);
+    layout->addLayout(drow);
+    layout->addStretch(1);
 
-    QSettings s;
-    m_interpreter->setText(s.value(kInterpreterKey).toString());
-    int idx = m_backend->findData(s.value(kBackendKey).toString());
+    load();
+}
+
+void ScriptPrefsPage::load()
+{
+    m_interpreter->setText(QString::fromStdString(
+        femmprefs::getString(femmprefs::kScripting, kInterpreterKey, "")));
+    int idx = m_backend->findData(QString::fromStdString(
+        femmprefs::getString(femmprefs::kScripting, kBackendKey, "")));
     m_backend->setCurrentIndex(idx < 0 ? 0 : idx);
     refreshStatus();
 }
 
-void ScriptPrefsDialog::refreshStatus()
+void ScriptPrefsPage::save()
+{
+    femmprefs::setString(femmprefs::kScripting, kInterpreterKey,
+                         m_interpreter->text().trimmed().toStdString());
+    femmprefs::setString(femmprefs::kScripting, kBackendKey,
+                         m_backend->currentData().toString().toStdString());
+    applySaved();
+}
+
+void ScriptPrefsPage::refreshStatus()
 {
     if (femm_pybridge_running()) {
         m_status->setText(tr("Running: %1")
@@ -100,7 +109,7 @@ void ScriptPrefsDialog::refreshStatus()
     m_status->setText(why);
 }
 
-void ScriptPrefsDialog::onBrowse()
+void ScriptPrefsPage::onBrowse()
 {
 #ifdef Q_OS_WIN
     const QString filter = tr("Executables (*.exe);;All files (*)");
@@ -112,22 +121,12 @@ void ScriptPrefsDialog::onBrowse()
     if (!path.isEmpty()) m_interpreter->setText(path);
 }
 
-void ScriptPrefsDialog::onAccepted()
+void ScriptPrefsPage::onDetect()
 {
-    QSettings s;
-    s.setValue(kInterpreterKey, m_interpreter->text());
-    s.setValue(kBackendKey, m_backend->currentData().toString());
-    applySaved();
-}
-
-void ScriptPrefsDialog::onDetect()
-{
-    // Apply what is on screen first, so "re-detect" tests the settings the
-    // user is looking at rather than the ones last saved.
-    QSettings s;
-    s.setValue(kInterpreterKey, m_interpreter->text());
-    s.setValue(kBackendKey, m_backend->currentData().toString());
-    applySaved();
+    // Test the settings the user is looking at, not the ones last saved. They
+    // are applied to the bridge only; the file is written on OK.
+    femm_pybridge_set_interpreter(m_interpreter->text().trimmed().toStdString());
+    femm_pybridge_set_backend(m_backend->currentData().toString().toStdString());
     femm_pybridge_restart();
     try {
         femm_pybridge_ensure_started();

@@ -1,0 +1,1958 @@
+search('\\w+', '') => None
+findall('\\w+', '') => []
+search('\\w+', 'abc') => Match(span=(0, 3), group='abc', groups=())
+findall('\\w+', 'abc') => ['abc']
+search('\\w+', 'a1 b22 c333') => Match(span=(0, 2), group='a1', groups=())
+findall('\\w+', 'a1 b22 c333') => ['a1', 'b22', 'c333']
+search('\\w+', 'Hello, World!') => Match(span=(0, 5), group='Hello', groups=())
+findall('\\w+', 'Hello, World!') => ['Hello', 'World']
+search('\\w+', 'x=1.5e-3, y=-2, z=.5') => Match(span=(0, 1), group='x', groups=())
+findall('\\w+', 'x=1.5e-3, y=-2, z=.5') => ['x', '1', '5e', '3', 'y', '2', 'z', '5']
+search('\\w+', 'a\nb\nc\n') => Match(span=(0, 1), group='a', groups=())
+findall('\\w+', 'a\nb\nc\n') => ['a', 'b', 'c']
+search('\\w+', '  leading and trailing  ') => Match(span=(2, 9), group='leading', groups=())
+findall('\\w+', '  leading and trailing  ') => ['leading', 'and', 'trailing']
+search('\\w+', 'tab\tsep\tvalues') => Match(span=(0, 3), group='tab', groups=())
+findall('\\w+', 'tab\tsep\tvalues') => ['tab', 'sep', 'values']
+search('\\w+', 'Prüfung der Spule') => Match(span=(0, 7), group='Prüfung', groups=())
+findall('\\w+', 'Prüfung der Spule') => ['Prüfung', 'der', 'Spule']
+search('\\w+', '20°C und 5 µm') => Match(span=(0, 2), group='20', groups=())
+findall('\\w+', '20°C und 5 µm') => ['20', 'C', 'und', '5', 'µm']
+search('\\w+', 'ÄÖÜ äöü ß') => Match(span=(0, 3), group='ÄÖÜ', groups=())
+findall('\\w+', 'ÄÖÜ äöü ß') => ['ÄÖÜ', 'äöü', 'ß']
+search('\\w+', 'Ω = 50 μΗ') => Match(span=(0, 1), group='Ω', groups=())
+findall('\\w+', 'Ω = 50 μΗ') => ['Ω', '50', 'μΗ']
+search('\\w+', '€ 1.234,56') => Match(span=(2, 3), group='1', groups=())
+findall('\\w+', '€ 1.234,56') => ['1', '234', '56']
+search('\\w+', 'naïve café') => Match(span=(0, 5), group='naïve', groups=())
+findall('\\w+', 'naïve café') => ['naïve', 'café']
+search('\\w+', 'Москва 2026') => Match(span=(0, 6), group='Москва', groups=())
+findall('\\w+', 'Москва 2026') => ['Москва', '2026']
+search('\\w+', '中文 text 日本') => Match(span=(0, 2), group='中文', groups=())
+findall('\\w+', '中文 text 日本') => ['中文', 'text', '日本']
+search('\\w+', 'line1\r\nline2\r\n') => Match(span=(0, 5), group='line1', groups=())
+findall('\\w+', 'line1\r\nline2\r\n') => ['line1', 'line2']
+search('\\w+', 'a.b*c+d?e') => Match(span=(0, 1), group='a', groups=())
+findall('\\w+', 'a.b*c+d?e') => ['a', 'b', 'c', 'd', 'e']
+search('\\w+', 'abÄÄcd') => Match(span=(0, 6), group='abÄÄcd', groups=())
+findall('\\w+', 'abÄÄcd') => ['abÄÄcd']
+search('\\w+', 'éééx') => Match(span=(0, 4), group='éééx', groups=())
+findall('\\w+', 'éééx') => ['éééx']
+search('\\W+', '') => None
+findall('\\W+', '') => []
+search('\\W+', 'abc') => None
+findall('\\W+', 'abc') => []
+search('\\W+', 'a1 b22 c333') => Match(span=(2, 3), group=' ', groups=())
+findall('\\W+', 'a1 b22 c333') => [' ', ' ']
+search('\\W+', 'Hello, World!') => Match(span=(5, 7), group=', ', groups=())
+findall('\\W+', 'Hello, World!') => [', ', '!']
+search('\\W+', 'x=1.5e-3, y=-2, z=.5') => Match(span=(1, 2), group='=', groups=())
+findall('\\W+', 'x=1.5e-3, y=-2, z=.5') => ['=', '.', '-', ', ', '=-', ', ', '=.']
+search('\\W+', 'a\nb\nc\n') => Match(span=(1, 2), group='\n', groups=())
+findall('\\W+', 'a\nb\nc\n') => ['\n', '\n', '\n']
+search('\\W+', '  leading and trailing  ') => Match(span=(0, 2), group='  ', groups=())
+findall('\\W+', '  leading and trailing  ') => ['  ', ' ', ' ', '  ']
+search('\\W+', 'tab\tsep\tvalues') => Match(span=(3, 4), group='\t', groups=())
+findall('\\W+', 'tab\tsep\tvalues') => ['\t', '\t']
+search('\\W+', 'Prüfung der Spule') => Match(span=(7, 8), group=' ', groups=())
+findall('\\W+', 'Prüfung der Spule') => [' ', ' ']
+search('\\W+', '20°C und 5 µm') => Match(span=(2, 3), group='°', groups=())
+findall('\\W+', '20°C und 5 µm') => ['°', ' ', ' ', ' ']
+search('\\W+', 'ÄÖÜ äöü ß') => Match(span=(3, 4), group=' ', groups=())
+findall('\\W+', 'ÄÖÜ äöü ß') => [' ', ' ']
+search('\\W+', 'Ω = 50 μΗ') => Match(span=(1, 4), group=' = ', groups=())
+findall('\\W+', 'Ω = 50 μΗ') => [' = ', ' ']
+search('\\W+', '€ 1.234,56') => Match(span=(0, 2), group='€ ', groups=())
+findall('\\W+', '€ 1.234,56') => ['€ ', '.', ',']
+search('\\W+', 'naïve café') => Match(span=(5, 6), group=' ', groups=())
+findall('\\W+', 'naïve café') => [' ']
+search('\\W+', 'Москва 2026') => Match(span=(6, 7), group=' ', groups=())
+findall('\\W+', 'Москва 2026') => [' ']
+search('\\W+', '中文 text 日本') => Match(span=(2, 3), group=' ', groups=())
+findall('\\W+', '中文 text 日本') => [' ', ' ']
+search('\\W+', 'line1\r\nline2\r\n') => Match(span=(5, 7), group='\r\n', groups=())
+findall('\\W+', 'line1\r\nline2\r\n') => ['\r\n', '\r\n']
+search('\\W+', 'a.b*c+d?e') => Match(span=(1, 2), group='.', groups=())
+findall('\\W+', 'a.b*c+d?e') => ['.', '*', '+', '?']
+search('\\W+', 'abÄÄcd') => None
+findall('\\W+', 'abÄÄcd') => []
+search('\\W+', 'éééx') => None
+findall('\\W+', 'éééx') => []
+search('\\d+', '') => None
+findall('\\d+', '') => []
+search('\\d+', 'abc') => None
+findall('\\d+', 'abc') => []
+search('\\d+', 'a1 b22 c333') => Match(span=(1, 2), group='1', groups=())
+findall('\\d+', 'a1 b22 c333') => ['1', '22', '333']
+search('\\d+', 'Hello, World!') => None
+findall('\\d+', 'Hello, World!') => []
+search('\\d+', 'x=1.5e-3, y=-2, z=.5') => Match(span=(2, 3), group='1', groups=())
+findall('\\d+', 'x=1.5e-3, y=-2, z=.5') => ['1', '5', '3', '2', '5']
+search('\\d+', 'a\nb\nc\n') => None
+findall('\\d+', 'a\nb\nc\n') => []
+search('\\d+', '  leading and trailing  ') => None
+findall('\\d+', '  leading and trailing  ') => []
+search('\\d+', 'tab\tsep\tvalues') => None
+findall('\\d+', 'tab\tsep\tvalues') => []
+search('\\d+', 'Prüfung der Spule') => None
+findall('\\d+', 'Prüfung der Spule') => []
+search('\\d+', '20°C und 5 µm') => Match(span=(0, 2), group='20', groups=())
+findall('\\d+', '20°C und 5 µm') => ['20', '5']
+search('\\d+', 'ÄÖÜ äöü ß') => None
+findall('\\d+', 'ÄÖÜ äöü ß') => []
+search('\\d+', 'Ω = 50 μΗ') => Match(span=(4, 6), group='50', groups=())
+findall('\\d+', 'Ω = 50 μΗ') => ['50']
+search('\\d+', '€ 1.234,56') => Match(span=(2, 3), group='1', groups=())
+findall('\\d+', '€ 1.234,56') => ['1', '234', '56']
+search('\\d+', 'naïve café') => None
+findall('\\d+', 'naïve café') => []
+search('\\d+', 'Москва 2026') => Match(span=(7, 11), group='2026', groups=())
+findall('\\d+', 'Москва 2026') => ['2026']
+search('\\d+', '中文 text 日本') => None
+findall('\\d+', '中文 text 日本') => []
+search('\\d+', 'line1\r\nline2\r\n') => Match(span=(4, 5), group='1', groups=())
+findall('\\d+', 'line1\r\nline2\r\n') => ['1', '2']
+search('\\d+', 'a.b*c+d?e') => None
+findall('\\d+', 'a.b*c+d?e') => []
+search('\\d+', 'abÄÄcd') => None
+findall('\\d+', 'abÄÄcd') => []
+search('\\d+', 'éééx') => None
+findall('\\d+', 'éééx') => []
+search('\\D+', '') => None
+findall('\\D+', '') => []
+search('\\D+', 'abc') => Match(span=(0, 3), group='abc', groups=())
+findall('\\D+', 'abc') => ['abc']
+search('\\D+', 'a1 b22 c333') => Match(span=(0, 1), group='a', groups=())
+findall('\\D+', 'a1 b22 c333') => ['a', ' b', ' c']
+search('\\D+', 'Hello, World!') => Match(span=(0, 13), group='Hello, World!', groups=())
+findall('\\D+', 'Hello, World!') => ['Hello, World!']
+search('\\D+', 'x=1.5e-3, y=-2, z=.5') => Match(span=(0, 2), group='x=', groups=())
+findall('\\D+', 'x=1.5e-3, y=-2, z=.5') => ['x=', '.', 'e-', ', y=-', ', z=.']
+search('\\D+', 'a\nb\nc\n') => Match(span=(0, 6), group='a\nb\nc\n', groups=())
+findall('\\D+', 'a\nb\nc\n') => ['a\nb\nc\n']
+search('\\D+', '  leading and trailing  ') => Match(span=(0, 24), group='  leading and trailing  ', groups=())
+findall('\\D+', '  leading and trailing  ') => ['  leading and trailing  ']
+search('\\D+', 'tab\tsep\tvalues') => Match(span=(0, 14), group='tab\tsep\tvalues', groups=())
+findall('\\D+', 'tab\tsep\tvalues') => ['tab\tsep\tvalues']
+search('\\D+', 'Prüfung der Spule') => Match(span=(0, 17), group='Prüfung der Spule', groups=())
+findall('\\D+', 'Prüfung der Spule') => ['Prüfung der Spule']
+search('\\D+', '20°C und 5 µm') => Match(span=(2, 9), group='°C und ', groups=())
+findall('\\D+', '20°C und 5 µm') => ['°C und ', ' µm']
+search('\\D+', 'ÄÖÜ äöü ß') => Match(span=(0, 9), group='ÄÖÜ äöü ß', groups=())
+findall('\\D+', 'ÄÖÜ äöü ß') => ['ÄÖÜ äöü ß']
+search('\\D+', 'Ω = 50 μΗ') => Match(span=(0, 4), group='Ω = ', groups=())
+findall('\\D+', 'Ω = 50 μΗ') => ['Ω = ', ' μΗ']
+search('\\D+', '€ 1.234,56') => Match(span=(0, 2), group='€ ', groups=())
+findall('\\D+', '€ 1.234,56') => ['€ ', '.', ',']
+search('\\D+', 'naïve café') => Match(span=(0, 10), group='naïve café', groups=())
+findall('\\D+', 'naïve café') => ['naïve café']
+search('\\D+', 'Москва 2026') => Match(span=(0, 7), group='Москва ', groups=())
+findall('\\D+', 'Москва 2026') => ['Москва ']
+search('\\D+', '中文 text 日本') => Match(span=(0, 10), group='中文 text 日本', groups=())
+findall('\\D+', '中文 text 日本') => ['中文 text 日本']
+search('\\D+', 'line1\r\nline2\r\n') => Match(span=(0, 4), group='line', groups=())
+findall('\\D+', 'line1\r\nline2\r\n') => ['line', '\r\nline', '\r\n']
+search('\\D+', 'a.b*c+d?e') => Match(span=(0, 9), group='a.b*c+d?e', groups=())
+findall('\\D+', 'a.b*c+d?e') => ['a.b*c+d?e']
+search('\\D+', 'abÄÄcd') => Match(span=(0, 6), group='abÄÄcd', groups=())
+findall('\\D+', 'abÄÄcd') => ['abÄÄcd']
+search('\\D+', 'éééx') => Match(span=(0, 4), group='éééx', groups=())
+findall('\\D+', 'éééx') => ['éééx']
+search('\\s+', '') => None
+findall('\\s+', '') => []
+search('\\s+', 'abc') => None
+findall('\\s+', 'abc') => []
+search('\\s+', 'a1 b22 c333') => Match(span=(2, 3), group=' ', groups=())
+findall('\\s+', 'a1 b22 c333') => [' ', ' ']
+search('\\s+', 'Hello, World!') => Match(span=(6, 7), group=' ', groups=())
+findall('\\s+', 'Hello, World!') => [' ']
+search('\\s+', 'x=1.5e-3, y=-2, z=.5') => Match(span=(9, 10), group=' ', groups=())
+findall('\\s+', 'x=1.5e-3, y=-2, z=.5') => [' ', ' ']
+search('\\s+', 'a\nb\nc\n') => Match(span=(1, 2), group='\n', groups=())
+findall('\\s+', 'a\nb\nc\n') => ['\n', '\n', '\n']
+search('\\s+', '  leading and trailing  ') => Match(span=(0, 2), group='  ', groups=())
+findall('\\s+', '  leading and trailing  ') => ['  ', ' ', ' ', '  ']
+search('\\s+', 'tab\tsep\tvalues') => Match(span=(3, 4), group='\t', groups=())
+findall('\\s+', 'tab\tsep\tvalues') => ['\t', '\t']
+search('\\s+', 'Prüfung der Spule') => Match(span=(7, 8), group=' ', groups=())
+findall('\\s+', 'Prüfung der Spule') => [' ', ' ']
+search('\\s+', '20°C und 5 µm') => Match(span=(4, 5), group=' ', groups=())
+findall('\\s+', '20°C und 5 µm') => [' ', ' ', ' ']
+search('\\s+', 'ÄÖÜ äöü ß') => Match(span=(3, 4), group=' ', groups=())
+findall('\\s+', 'ÄÖÜ äöü ß') => [' ', ' ']
+search('\\s+', 'Ω = 50 μΗ') => Match(span=(1, 2), group=' ', groups=())
+findall('\\s+', 'Ω = 50 μΗ') => [' ', ' ', ' ']
+search('\\s+', '€ 1.234,56') => Match(span=(1, 2), group=' ', groups=())
+findall('\\s+', '€ 1.234,56') => [' ']
+search('\\s+', 'naïve café') => Match(span=(5, 6), group=' ', groups=())
+findall('\\s+', 'naïve café') => [' ']
+search('\\s+', 'Москва 2026') => Match(span=(6, 7), group=' ', groups=())
+findall('\\s+', 'Москва 2026') => [' ']
+search('\\s+', '中文 text 日本') => Match(span=(2, 3), group=' ', groups=())
+findall('\\s+', '中文 text 日本') => [' ', ' ']
+search('\\s+', 'line1\r\nline2\r\n') => Match(span=(5, 7), group='\r\n', groups=())
+findall('\\s+', 'line1\r\nline2\r\n') => ['\r\n', '\r\n']
+search('\\s+', 'a.b*c+d?e') => None
+findall('\\s+', 'a.b*c+d?e') => []
+search('\\s+', 'abÄÄcd') => None
+findall('\\s+', 'abÄÄcd') => []
+search('\\s+', 'éééx') => None
+findall('\\s+', 'éééx') => []
+search('\\S+', '') => None
+findall('\\S+', '') => []
+search('\\S+', 'abc') => Match(span=(0, 3), group='abc', groups=())
+findall('\\S+', 'abc') => ['abc']
+search('\\S+', 'a1 b22 c333') => Match(span=(0, 2), group='a1', groups=())
+findall('\\S+', 'a1 b22 c333') => ['a1', 'b22', 'c333']
+search('\\S+', 'Hello, World!') => Match(span=(0, 6), group='Hello,', groups=())
+findall('\\S+', 'Hello, World!') => ['Hello,', 'World!']
+search('\\S+', 'x=1.5e-3, y=-2, z=.5') => Match(span=(0, 9), group='x=1.5e-3,', groups=())
+findall('\\S+', 'x=1.5e-3, y=-2, z=.5') => ['x=1.5e-3,', 'y=-2,', 'z=.5']
+search('\\S+', 'a\nb\nc\n') => Match(span=(0, 1), group='a', groups=())
+findall('\\S+', 'a\nb\nc\n') => ['a', 'b', 'c']
+search('\\S+', '  leading and trailing  ') => Match(span=(2, 9), group='leading', groups=())
+findall('\\S+', '  leading and trailing  ') => ['leading', 'and', 'trailing']
+search('\\S+', 'tab\tsep\tvalues') => Match(span=(0, 3), group='tab', groups=())
+findall('\\S+', 'tab\tsep\tvalues') => ['tab', 'sep', 'values']
+search('\\S+', 'Prüfung der Spule') => Match(span=(0, 7), group='Prüfung', groups=())
+findall('\\S+', 'Prüfung der Spule') => ['Prüfung', 'der', 'Spule']
+search('\\S+', '20°C und 5 µm') => Match(span=(0, 4), group='20°C', groups=())
+findall('\\S+', '20°C und 5 µm') => ['20°C', 'und', '5', 'µm']
+search('\\S+', 'ÄÖÜ äöü ß') => Match(span=(0, 3), group='ÄÖÜ', groups=())
+findall('\\S+', 'ÄÖÜ äöü ß') => ['ÄÖÜ', 'äöü', 'ß']
+search('\\S+', 'Ω = 50 μΗ') => Match(span=(0, 1), group='Ω', groups=())
+findall('\\S+', 'Ω = 50 μΗ') => ['Ω', '=', '50', 'μΗ']
+search('\\S+', '€ 1.234,56') => Match(span=(0, 1), group='€', groups=())
+findall('\\S+', '€ 1.234,56') => ['€', '1.234,56']
+search('\\S+', 'naïve café') => Match(span=(0, 5), group='naïve', groups=())
+findall('\\S+', 'naïve café') => ['naïve', 'café']
+search('\\S+', 'Москва 2026') => Match(span=(0, 6), group='Москва', groups=())
+findall('\\S+', 'Москва 2026') => ['Москва', '2026']
+search('\\S+', '中文 text 日本') => Match(span=(0, 2), group='中文', groups=())
+findall('\\S+', '中文 text 日本') => ['中文', 'text', '日本']
+search('\\S+', 'line1\r\nline2\r\n') => Match(span=(0, 5), group='line1', groups=())
+findall('\\S+', 'line1\r\nline2\r\n') => ['line1', 'line2']
+search('\\S+', 'a.b*c+d?e') => Match(span=(0, 9), group='a.b*c+d?e', groups=())
+findall('\\S+', 'a.b*c+d?e') => ['a.b*c+d?e']
+search('\\S+', 'abÄÄcd') => Match(span=(0, 6), group='abÄÄcd', groups=())
+findall('\\S+', 'abÄÄcd') => ['abÄÄcd']
+search('\\S+', 'éééx') => Match(span=(0, 4), group='éééx', groups=())
+findall('\\S+', 'éééx') => ['éééx']
+search('.', '') => None
+findall('.', '') => []
+search('.', 'abc') => Match(span=(0, 1), group='a', groups=())
+findall('.', 'abc') => ['a', 'b', 'c']
+search('.', 'a1 b22 c333') => Match(span=(0, 1), group='a', groups=())
+findall('.', 'a1 b22 c333') => ['a', '1', ' ', 'b', '2', '2', ' ', 'c', '3', '3', '3']
+search('.', 'Hello, World!') => Match(span=(0, 1), group='H', groups=())
+findall('.', 'Hello, World!') => ['H', 'e', 'l', 'l', 'o', ',', ' ', 'W', 'o', 'r', 'l', 'd', '!']
+search('.', 'x=1.5e-3, y=-2, z=.5') => Match(span=(0, 1), group='x', groups=())
+findall('.', 'x=1.5e-3, y=-2, z=.5') => ['x', '=', '1', '.', '5', 'e', '-', '3', ',', ' ', 'y', '=', '-', '2', ',', ' ', 'z', '=', '.', '5']
+search('.', 'a\nb\nc\n') => Match(span=(0, 1), group='a', groups=())
+findall('.', 'a\nb\nc\n') => ['a', 'b', 'c']
+search('.', '  leading and trailing  ') => Match(span=(0, 1), group=' ', groups=())
+findall('.', '  leading and trailing  ') => [' ', ' ', 'l', 'e', 'a', 'd', 'i', 'n', 'g', ' ', 'a', 'n', 'd', ' ', 't', 'r', 'a', 'i', 'l', 'i', 'n', 'g', ' ', ' ']
+search('.', 'tab\tsep\tvalues') => Match(span=(0, 1), group='t', groups=())
+findall('.', 'tab\tsep\tvalues') => ['t', 'a', 'b', '\t', 's', 'e', 'p', '\t', 'v', 'a', 'l', 'u', 'e', 's']
+search('.', 'Prüfung der Spule') => Match(span=(0, 1), group='P', groups=())
+findall('.', 'Prüfung der Spule') => ['P', 'r', 'ü', 'f', 'u', 'n', 'g', ' ', 'd', 'e', 'r', ' ', 'S', 'p', 'u', 'l', 'e']
+search('.', '20°C und 5 µm') => Match(span=(0, 1), group='2', groups=())
+findall('.', '20°C und 5 µm') => ['2', '0', '°', 'C', ' ', 'u', 'n', 'd', ' ', '5', ' ', 'µ', 'm']
+search('.', 'ÄÖÜ äöü ß') => Match(span=(0, 1), group='Ä', groups=())
+findall('.', 'ÄÖÜ äöü ß') => ['Ä', 'Ö', 'Ü', ' ', 'ä', 'ö', 'ü', ' ', 'ß']
+search('.', 'Ω = 50 μΗ') => Match(span=(0, 1), group='Ω', groups=())
+findall('.', 'Ω = 50 μΗ') => ['Ω', ' ', '=', ' ', '5', '0', ' ', 'μ', 'Η']
+search('.', '€ 1.234,56') => Match(span=(0, 1), group='€', groups=())
+findall('.', '€ 1.234,56') => ['€', ' ', '1', '.', '2', '3', '4', ',', '5', '6']
+search('.', 'naïve café') => Match(span=(0, 1), group='n', groups=())
+findall('.', 'naïve café') => ['n', 'a', 'ï', 'v', 'e', ' ', 'c', 'a', 'f', 'é']
+search('.', 'Москва 2026') => Match(span=(0, 1), group='М', groups=())
+findall('.', 'Москва 2026') => ['М', 'о', 'с', 'к', 'в', 'а', ' ', '2', '0', '2', '6']
+search('.', '中文 text 日本') => Match(span=(0, 1), group='中', groups=())
+findall('.', '中文 text 日本') => ['中', '文', ' ', 't', 'e', 'x', 't', ' ', '日', '本']
+search('.', 'line1\r\nline2\r\n') => Match(span=(0, 1), group='l', groups=())
+findall('.', 'line1\r\nline2\r\n') => ['l', 'i', 'n', 'e', '1', '\r', 'l', 'i', 'n', 'e', '2', '\r']
+search('.', 'a.b*c+d?e') => Match(span=(0, 1), group='a', groups=())
+findall('.', 'a.b*c+d?e') => ['a', '.', 'b', '*', 'c', '+', 'd', '?', 'e']
+search('.', 'abÄÄcd') => Match(span=(0, 1), group='a', groups=())
+findall('.', 'abÄÄcd') => ['a', 'b', 'Ä', 'Ä', 'c', 'd']
+search('.', 'éééx') => Match(span=(0, 1), group='é', groups=())
+findall('.', 'éééx') => ['é', 'é', 'é', 'x']
+search('.+', '') => None
+findall('.+', '') => []
+search('.+', 'abc') => Match(span=(0, 3), group='abc', groups=())
+findall('.+', 'abc') => ['abc']
+search('.+', 'a1 b22 c333') => Match(span=(0, 11), group='a1 b22 c333', groups=())
+findall('.+', 'a1 b22 c333') => ['a1 b22 c333']
+search('.+', 'Hello, World!') => Match(span=(0, 13), group='Hello, World!', groups=())
+findall('.+', 'Hello, World!') => ['Hello, World!']
+search('.+', 'x=1.5e-3, y=-2, z=.5') => Match(span=(0, 20), group='x=1.5e-3, y=-2, z=.5', groups=())
+findall('.+', 'x=1.5e-3, y=-2, z=.5') => ['x=1.5e-3, y=-2, z=.5']
+search('.+', 'a\nb\nc\n') => Match(span=(0, 1), group='a', groups=())
+findall('.+', 'a\nb\nc\n') => ['a', 'b', 'c']
+search('.+', '  leading and trailing  ') => Match(span=(0, 24), group='  leading and trailing  ', groups=())
+findall('.+', '  leading and trailing  ') => ['  leading and trailing  ']
+search('.+', 'tab\tsep\tvalues') => Match(span=(0, 14), group='tab\tsep\tvalues', groups=())
+findall('.+', 'tab\tsep\tvalues') => ['tab\tsep\tvalues']
+search('.+', 'Prüfung der Spule') => Match(span=(0, 17), group='Prüfung der Spule', groups=())
+findall('.+', 'Prüfung der Spule') => ['Prüfung der Spule']
+search('.+', '20°C und 5 µm') => Match(span=(0, 13), group='20°C und 5 µm', groups=())
+findall('.+', '20°C und 5 µm') => ['20°C und 5 µm']
+search('.+', 'ÄÖÜ äöü ß') => Match(span=(0, 9), group='ÄÖÜ äöü ß', groups=())
+findall('.+', 'ÄÖÜ äöü ß') => ['ÄÖÜ äöü ß']
+search('.+', 'Ω = 50 μΗ') => Match(span=(0, 9), group='Ω = 50 μΗ', groups=())
+findall('.+', 'Ω = 50 μΗ') => ['Ω = 50 μΗ']
+search('.+', '€ 1.234,56') => Match(span=(0, 10), group='€ 1.234,56', groups=())
+findall('.+', '€ 1.234,56') => ['€ 1.234,56']
+search('.+', 'naïve café') => Match(span=(0, 10), group='naïve café', groups=())
+findall('.+', 'naïve café') => ['naïve café']
+search('.+', 'Москва 2026') => Match(span=(0, 11), group='Москва 2026', groups=())
+findall('.+', 'Москва 2026') => ['Москва 2026']
+search('.+', '中文 text 日本') => Match(span=(0, 10), group='中文 text 日本', groups=())
+findall('.+', '中文 text 日本') => ['中文 text 日本']
+search('.+', 'line1\r\nline2\r\n') => Match(span=(0, 6), group='line1\r', groups=())
+findall('.+', 'line1\r\nline2\r\n') => ['line1\r', 'line2\r']
+search('.+', 'a.b*c+d?e') => Match(span=(0, 9), group='a.b*c+d?e', groups=())
+findall('.+', 'a.b*c+d?e') => ['a.b*c+d?e']
+search('.+', 'abÄÄcd') => Match(span=(0, 6), group='abÄÄcd', groups=())
+findall('.+', 'abÄÄcd') => ['abÄÄcd']
+search('.+', 'éééx') => Match(span=(0, 4), group='éééx', groups=())
+findall('.+', 'éééx') => ['éééx']
+search('..', '') => None
+findall('..', '') => []
+search('..', 'abc') => Match(span=(0, 2), group='ab', groups=())
+findall('..', 'abc') => ['ab']
+search('..', 'a1 b22 c333') => Match(span=(0, 2), group='a1', groups=())
+findall('..', 'a1 b22 c333') => ['a1', ' b', '22', ' c', '33']
+search('..', 'Hello, World!') => Match(span=(0, 2), group='He', groups=())
+findall('..', 'Hello, World!') => ['He', 'll', 'o,', ' W', 'or', 'ld']
+search('..', 'x=1.5e-3, y=-2, z=.5') => Match(span=(0, 2), group='x=', groups=())
+findall('..', 'x=1.5e-3, y=-2, z=.5') => ['x=', '1.', '5e', '-3', ', ', 'y=', '-2', ', ', 'z=', '.5']
+search('..', 'a\nb\nc\n') => None
+findall('..', 'a\nb\nc\n') => []
+search('..', '  leading and trailing  ') => Match(span=(0, 2), group='  ', groups=())
+findall('..', '  leading and trailing  ') => ['  ', 'le', 'ad', 'in', 'g ', 'an', 'd ', 'tr', 'ai', 'li', 'ng', '  ']
+search('..', 'tab\tsep\tvalues') => Match(span=(0, 2), group='ta', groups=())
+findall('..', 'tab\tsep\tvalues') => ['ta', 'b\t', 'se', 'p\t', 'va', 'lu', 'es']
+search('..', 'Prüfung der Spule') => Match(span=(0, 2), group='Pr', groups=())
+findall('..', 'Prüfung der Spule') => ['Pr', 'üf', 'un', 'g ', 'de', 'r ', 'Sp', 'ul']
+search('..', '20°C und 5 µm') => Match(span=(0, 2), group='20', groups=())
+findall('..', '20°C und 5 µm') => ['20', '°C', ' u', 'nd', ' 5', ' µ']
+search('..', 'ÄÖÜ äöü ß') => Match(span=(0, 2), group='ÄÖ', groups=())
+findall('..', 'ÄÖÜ äöü ß') => ['ÄÖ', 'Ü ', 'äö', 'ü ']
+search('..', 'Ω = 50 μΗ') => Match(span=(0, 2), group='Ω ', groups=())
+findall('..', 'Ω = 50 μΗ') => ['Ω ', '= ', '50', ' μ']
+search('..', '€ 1.234,56') => Match(span=(0, 2), group='€ ', groups=())
+findall('..', '€ 1.234,56') => ['€ ', '1.', '23', '4,', '56']
+search('..', 'naïve café') => Match(span=(0, 2), group='na', groups=())
+findall('..', 'naïve café') => ['na', 'ïv', 'e ', 'ca', 'fé']
+search('..', 'Москва 2026') => Match(span=(0, 2), group='Мо', groups=())
+findall('..', 'Москва 2026') => ['Мо', 'ск', 'ва', ' 2', '02']
+search('..', '中文 text 日本') => Match(span=(0, 2), group='中文', groups=())
+findall('..', '中文 text 日本') => ['中文', ' t', 'ex', 't ', '日本']
+search('..', 'line1\r\nline2\r\n') => Match(span=(0, 2), group='li', groups=())
+findall('..', 'line1\r\nline2\r\n') => ['li', 'ne', '1\r', 'li', 'ne', '2\r']
+search('..', 'a.b*c+d?e') => Match(span=(0, 2), group='a.', groups=())
+findall('..', 'a.b*c+d?e') => ['a.', 'b*', 'c+', 'd?']
+search('..', 'abÄÄcd') => Match(span=(0, 2), group='ab', groups=())
+findall('..', 'abÄÄcd') => ['ab', 'ÄÄ', 'cd']
+search('..', 'éééx') => Match(span=(0, 2), group='éé', groups=())
+findall('..', 'éééx') => ['éé', 'éx']
+search('[a-z]+', '') => None
+findall('[a-z]+', '') => []
+search('[a-z]+', 'abc') => Match(span=(0, 3), group='abc', groups=())
+findall('[a-z]+', 'abc') => ['abc']
+search('[a-z]+', 'a1 b22 c333') => Match(span=(0, 1), group='a', groups=())
+findall('[a-z]+', 'a1 b22 c333') => ['a', 'b', 'c']
+search('[a-z]+', 'Hello, World!') => Match(span=(1, 5), group='ello', groups=())
+findall('[a-z]+', 'Hello, World!') => ['ello', 'orld']
+search('[a-z]+', 'x=1.5e-3, y=-2, z=.5') => Match(span=(0, 1), group='x', groups=())
+findall('[a-z]+', 'x=1.5e-3, y=-2, z=.5') => ['x', 'e', 'y', 'z']
+search('[a-z]+', 'a\nb\nc\n') => Match(span=(0, 1), group='a', groups=())
+findall('[a-z]+', 'a\nb\nc\n') => ['a', 'b', 'c']
+search('[a-z]+', '  leading and trailing  ') => Match(span=(2, 9), group='leading', groups=())
+findall('[a-z]+', '  leading and trailing  ') => ['leading', 'and', 'trailing']
+search('[a-z]+', 'tab\tsep\tvalues') => Match(span=(0, 3), group='tab', groups=())
+findall('[a-z]+', 'tab\tsep\tvalues') => ['tab', 'sep', 'values']
+search('[a-z]+', 'Prüfung der Spule') => Match(span=(1, 2), group='r', groups=())
+findall('[a-z]+', 'Prüfung der Spule') => ['r', 'fung', 'der', 'pule']
+search('[a-z]+', '20°C und 5 µm') => Match(span=(5, 8), group='und', groups=())
+findall('[a-z]+', '20°C und 5 µm') => ['und', 'm']
+search('[a-z]+', 'ÄÖÜ äöü ß') => None
+findall('[a-z]+', 'ÄÖÜ äöü ß') => []
+search('[a-z]+', 'Ω = 50 μΗ') => None
+findall('[a-z]+', 'Ω = 50 μΗ') => []
+search('[a-z]+', '€ 1.234,56') => None
+findall('[a-z]+', '€ 1.234,56') => []
+search('[a-z]+', 'naïve café') => Match(span=(0, 2), group='na', groups=())
+findall('[a-z]+', 'naïve café') => ['na', 've', 'caf']
+search('[a-z]+', 'Москва 2026') => None
+findall('[a-z]+', 'Москва 2026') => []
+search('[a-z]+', '中文 text 日本') => Match(span=(3, 7), group='text', groups=())
+findall('[a-z]+', '中文 text 日本') => ['text']
+search('[a-z]+', 'line1\r\nline2\r\n') => Match(span=(0, 4), group='line', groups=())
+findall('[a-z]+', 'line1\r\nline2\r\n') => ['line', 'line']
+search('[a-z]+', 'a.b*c+d?e') => Match(span=(0, 1), group='a', groups=())
+findall('[a-z]+', 'a.b*c+d?e') => ['a', 'b', 'c', 'd', 'e']
+search('[a-z]+', 'abÄÄcd') => Match(span=(0, 2), group='ab', groups=())
+findall('[a-z]+', 'abÄÄcd') => ['ab', 'cd']
+search('[a-z]+', 'éééx') => Match(span=(3, 4), group='x', groups=())
+findall('[a-z]+', 'éééx') => ['x']
+search('[^a-z]+', '') => None
+findall('[^a-z]+', '') => []
+search('[^a-z]+', 'abc') => None
+findall('[^a-z]+', 'abc') => []
+search('[^a-z]+', 'a1 b22 c333') => Match(span=(1, 3), group='1 ', groups=())
+findall('[^a-z]+', 'a1 b22 c333') => ['1 ', '22 ', '333']
+search('[^a-z]+', 'Hello, World!') => Match(span=(0, 1), group='H', groups=())
+findall('[^a-z]+', 'Hello, World!') => ['H', ', W', '!']
+search('[^a-z]+', 'x=1.5e-3, y=-2, z=.5') => Match(span=(1, 5), group='=1.5', groups=())
+findall('[^a-z]+', 'x=1.5e-3, y=-2, z=.5') => ['=1.5', '-3, ', '=-2, ', '=.5']
+search('[^a-z]+', 'a\nb\nc\n') => Match(span=(1, 2), group='\n', groups=())
+findall('[^a-z]+', 'a\nb\nc\n') => ['\n', '\n', '\n']
+search('[^a-z]+', '  leading and trailing  ') => Match(span=(0, 2), group='  ', groups=())
+findall('[^a-z]+', '  leading and trailing  ') => ['  ', ' ', ' ', '  ']
+search('[^a-z]+', 'tab\tsep\tvalues') => Match(span=(3, 4), group='\t', groups=())
+findall('[^a-z]+', 'tab\tsep\tvalues') => ['\t', '\t']
+search('[^a-z]+', 'Prüfung der Spule') => Match(span=(0, 1), group='P', groups=())
+findall('[^a-z]+', 'Prüfung der Spule') => ['P', 'ü', ' ', ' S']
+search('[^a-z]+', '20°C und 5 µm') => Match(span=(0, 5), group='20°C ', groups=())
+findall('[^a-z]+', '20°C und 5 µm') => ['20°C ', ' 5 µ']
+search('[^a-z]+', 'ÄÖÜ äöü ß') => Match(span=(0, 9), group='ÄÖÜ äöü ß', groups=())
+findall('[^a-z]+', 'ÄÖÜ äöü ß') => ['ÄÖÜ äöü ß']
+search('[^a-z]+', 'Ω = 50 μΗ') => Match(span=(0, 9), group='Ω = 50 μΗ', groups=())
+findall('[^a-z]+', 'Ω = 50 μΗ') => ['Ω = 50 μΗ']
+search('[^a-z]+', '€ 1.234,56') => Match(span=(0, 10), group='€ 1.234,56', groups=())
+findall('[^a-z]+', '€ 1.234,56') => ['€ 1.234,56']
+search('[^a-z]+', 'naïve café') => Match(span=(2, 3), group='ï', groups=())
+findall('[^a-z]+', 'naïve café') => ['ï', ' ', 'é']
+search('[^a-z]+', 'Москва 2026') => Match(span=(0, 11), group='Москва 2026', groups=())
+findall('[^a-z]+', 'Москва 2026') => ['Москва 2026']
+search('[^a-z]+', '中文 text 日本') => Match(span=(0, 3), group='中文 ', groups=())
+findall('[^a-z]+', '中文 text 日本') => ['中文 ', ' 日本']
+search('[^a-z]+', 'line1\r\nline2\r\n') => Match(span=(4, 7), group='1\r\n', groups=())
+findall('[^a-z]+', 'line1\r\nline2\r\n') => ['1\r\n', '2\r\n']
+search('[^a-z]+', 'a.b*c+d?e') => Match(span=(1, 2), group='.', groups=())
+findall('[^a-z]+', 'a.b*c+d?e') => ['.', '*', '+', '?']
+search('[^a-z]+', 'abÄÄcd') => Match(span=(2, 4), group='ÄÄ', groups=())
+findall('[^a-z]+', 'abÄÄcd') => ['ÄÄ']
+search('[^a-z]+', 'éééx') => Match(span=(0, 3), group='ééé', groups=())
+findall('[^a-z]+', 'éééx') => ['ééé']
+search('[A-ZÄ-Ü]+', '') => None
+findall('[A-ZÄ-Ü]+', '') => []
+search('[A-ZÄ-Ü]+', 'abc') => None
+findall('[A-ZÄ-Ü]+', 'abc') => []
+search('[A-ZÄ-Ü]+', 'a1 b22 c333') => None
+findall('[A-ZÄ-Ü]+', 'a1 b22 c333') => []
+search('[A-ZÄ-Ü]+', 'Hello, World!') => Match(span=(0, 1), group='H', groups=())
+findall('[A-ZÄ-Ü]+', 'Hello, World!') => ['H', 'W']
+search('[A-ZÄ-Ü]+', 'x=1.5e-3, y=-2, z=.5') => None
+findall('[A-ZÄ-Ü]+', 'x=1.5e-3, y=-2, z=.5') => []
+search('[A-ZÄ-Ü]+', 'a\nb\nc\n') => None
+findall('[A-ZÄ-Ü]+', 'a\nb\nc\n') => []
+search('[A-ZÄ-Ü]+', '  leading and trailing  ') => None
+findall('[A-ZÄ-Ü]+', '  leading and trailing  ') => []
+search('[A-ZÄ-Ü]+', 'tab\tsep\tvalues') => None
+findall('[A-ZÄ-Ü]+', 'tab\tsep\tvalues') => []
+search('[A-ZÄ-Ü]+', 'Prüfung der Spule') => Match(span=(0, 1), group='P', groups=())
+findall('[A-ZÄ-Ü]+', 'Prüfung der Spule') => ['P', 'S']
+search('[A-ZÄ-Ü]+', '20°C und 5 µm') => Match(span=(3, 4), group='C', groups=())
+findall('[A-ZÄ-Ü]+', '20°C und 5 µm') => ['C']
+search('[A-ZÄ-Ü]+', 'ÄÖÜ äöü ß') => Match(span=(0, 3), group='ÄÖÜ', groups=())
+findall('[A-ZÄ-Ü]+', 'ÄÖÜ äöü ß') => ['ÄÖÜ']
+search('[A-ZÄ-Ü]+', 'Ω = 50 μΗ') => None
+findall('[A-ZÄ-Ü]+', 'Ω = 50 μΗ') => []
+search('[A-ZÄ-Ü]+', '€ 1.234,56') => None
+findall('[A-ZÄ-Ü]+', '€ 1.234,56') => []
+search('[A-ZÄ-Ü]+', 'naïve café') => None
+findall('[A-ZÄ-Ü]+', 'naïve café') => []
+search('[A-ZÄ-Ü]+', 'Москва 2026') => None
+findall('[A-ZÄ-Ü]+', 'Москва 2026') => []
+search('[A-ZÄ-Ü]+', '中文 text 日本') => None
+findall('[A-ZÄ-Ü]+', '中文 text 日本') => []
+search('[A-ZÄ-Ü]+', 'line1\r\nline2\r\n') => None
+findall('[A-ZÄ-Ü]+', 'line1\r\nline2\r\n') => []
+search('[A-ZÄ-Ü]+', 'a.b*c+d?e') => None
+findall('[A-ZÄ-Ü]+', 'a.b*c+d?e') => []
+search('[A-ZÄ-Ü]+', 'abÄÄcd') => Match(span=(2, 4), group='ÄÄ', groups=())
+findall('[A-ZÄ-Ü]+', 'abÄÄcd') => ['ÄÄ']
+search('[A-ZÄ-Ü]+', 'éééx') => None
+findall('[A-ZÄ-Ü]+', 'éééx') => []
+search('[^\\s,]+', '') => None
+findall('[^\\s,]+', '') => []
+search('[^\\s,]+', 'abc') => Match(span=(0, 3), group='abc', groups=())
+findall('[^\\s,]+', 'abc') => ['abc']
+search('[^\\s,]+', 'a1 b22 c333') => Match(span=(0, 2), group='a1', groups=())
+findall('[^\\s,]+', 'a1 b22 c333') => ['a1', 'b22', 'c333']
+search('[^\\s,]+', 'Hello, World!') => Match(span=(0, 5), group='Hello', groups=())
+findall('[^\\s,]+', 'Hello, World!') => ['Hello', 'World!']
+search('[^\\s,]+', 'x=1.5e-3, y=-2, z=.5') => Match(span=(0, 8), group='x=1.5e-3', groups=())
+findall('[^\\s,]+', 'x=1.5e-3, y=-2, z=.5') => ['x=1.5e-3', 'y=-2', 'z=.5']
+search('[^\\s,]+', 'a\nb\nc\n') => Match(span=(0, 1), group='a', groups=())
+findall('[^\\s,]+', 'a\nb\nc\n') => ['a', 'b', 'c']
+search('[^\\s,]+', '  leading and trailing  ') => Match(span=(2, 9), group='leading', groups=())
+findall('[^\\s,]+', '  leading and trailing  ') => ['leading', 'and', 'trailing']
+search('[^\\s,]+', 'tab\tsep\tvalues') => Match(span=(0, 3), group='tab', groups=())
+findall('[^\\s,]+', 'tab\tsep\tvalues') => ['tab', 'sep', 'values']
+search('[^\\s,]+', 'Prüfung der Spule') => Match(span=(0, 7), group='Prüfung', groups=())
+findall('[^\\s,]+', 'Prüfung der Spule') => ['Prüfung', 'der', 'Spule']
+search('[^\\s,]+', '20°C und 5 µm') => Match(span=(0, 4), group='20°C', groups=())
+findall('[^\\s,]+', '20°C und 5 µm') => ['20°C', 'und', '5', 'µm']
+search('[^\\s,]+', 'ÄÖÜ äöü ß') => Match(span=(0, 3), group='ÄÖÜ', groups=())
+findall('[^\\s,]+', 'ÄÖÜ äöü ß') => ['ÄÖÜ', 'äöü', 'ß']
+search('[^\\s,]+', 'Ω = 50 μΗ') => Match(span=(0, 1), group='Ω', groups=())
+findall('[^\\s,]+', 'Ω = 50 μΗ') => ['Ω', '=', '50', 'μΗ']
+search('[^\\s,]+', '€ 1.234,56') => Match(span=(0, 1), group='€', groups=())
+findall('[^\\s,]+', '€ 1.234,56') => ['€', '1.234', '56']
+search('[^\\s,]+', 'naïve café') => Match(span=(0, 5), group='naïve', groups=())
+findall('[^\\s,]+', 'naïve café') => ['naïve', 'café']
+search('[^\\s,]+', 'Москва 2026') => Match(span=(0, 6), group='Москва', groups=())
+findall('[^\\s,]+', 'Москва 2026') => ['Москва', '2026']
+search('[^\\s,]+', '中文 text 日本') => Match(span=(0, 2), group='中文', groups=())
+findall('[^\\s,]+', '中文 text 日本') => ['中文', 'text', '日本']
+search('[^\\s,]+', 'line1\r\nline2\r\n') => Match(span=(0, 5), group='line1', groups=())
+findall('[^\\s,]+', 'line1\r\nline2\r\n') => ['line1', 'line2']
+search('[^\\s,]+', 'a.b*c+d?e') => Match(span=(0, 9), group='a.b*c+d?e', groups=())
+findall('[^\\s,]+', 'a.b*c+d?e') => ['a.b*c+d?e']
+search('[^\\s,]+', 'abÄÄcd') => Match(span=(0, 6), group='abÄÄcd', groups=())
+findall('[^\\s,]+', 'abÄÄcd') => ['abÄÄcd']
+search('[^\\s,]+', 'éééx') => Match(span=(0, 4), group='éééx', groups=())
+findall('[^\\s,]+', 'éééx') => ['éééx']
+search('\\w', '') => None
+findall('\\w', '') => []
+search('\\w', 'abc') => Match(span=(0, 1), group='a', groups=())
+findall('\\w', 'abc') => ['a', 'b', 'c']
+search('\\w', 'a1 b22 c333') => Match(span=(0, 1), group='a', groups=())
+findall('\\w', 'a1 b22 c333') => ['a', '1', 'b', '2', '2', 'c', '3', '3', '3']
+search('\\w', 'Hello, World!') => Match(span=(0, 1), group='H', groups=())
+findall('\\w', 'Hello, World!') => ['H', 'e', 'l', 'l', 'o', 'W', 'o', 'r', 'l', 'd']
+search('\\w', 'x=1.5e-3, y=-2, z=.5') => Match(span=(0, 1), group='x', groups=())
+findall('\\w', 'x=1.5e-3, y=-2, z=.5') => ['x', '1', '5', 'e', '3', 'y', '2', 'z', '5']
+search('\\w', 'a\nb\nc\n') => Match(span=(0, 1), group='a', groups=())
+findall('\\w', 'a\nb\nc\n') => ['a', 'b', 'c']
+search('\\w', '  leading and trailing  ') => Match(span=(2, 3), group='l', groups=())
+findall('\\w', '  leading and trailing  ') => ['l', 'e', 'a', 'd', 'i', 'n', 'g', 'a', 'n', 'd', 't', 'r', 'a', 'i', 'l', 'i', 'n', 'g']
+search('\\w', 'tab\tsep\tvalues') => Match(span=(0, 1), group='t', groups=())
+findall('\\w', 'tab\tsep\tvalues') => ['t', 'a', 'b', 's', 'e', 'p', 'v', 'a', 'l', 'u', 'e', 's']
+search('\\w', 'Prüfung der Spule') => Match(span=(0, 1), group='P', groups=())
+findall('\\w', 'Prüfung der Spule') => ['P', 'r', 'ü', 'f', 'u', 'n', 'g', 'd', 'e', 'r', 'S', 'p', 'u', 'l', 'e']
+search('\\w', '20°C und 5 µm') => Match(span=(0, 1), group='2', groups=())
+findall('\\w', '20°C und 5 µm') => ['2', '0', 'C', 'u', 'n', 'd', '5', 'µ', 'm']
+search('\\w', 'ÄÖÜ äöü ß') => Match(span=(0, 1), group='Ä', groups=())
+findall('\\w', 'ÄÖÜ äöü ß') => ['Ä', 'Ö', 'Ü', 'ä', 'ö', 'ü', 'ß']
+search('\\w', 'Ω = 50 μΗ') => Match(span=(0, 1), group='Ω', groups=())
+findall('\\w', 'Ω = 50 μΗ') => ['Ω', '5', '0', 'μ', 'Η']
+search('\\w', '€ 1.234,56') => Match(span=(2, 3), group='1', groups=())
+findall('\\w', '€ 1.234,56') => ['1', '2', '3', '4', '5', '6']
+search('\\w', 'naïve café') => Match(span=(0, 1), group='n', groups=())
+findall('\\w', 'naïve café') => ['n', 'a', 'ï', 'v', 'e', 'c', 'a', 'f', 'é']
+search('\\w', 'Москва 2026') => Match(span=(0, 1), group='М', groups=())
+findall('\\w', 'Москва 2026') => ['М', 'о', 'с', 'к', 'в', 'а', '2', '0', '2', '6']
+search('\\w', '中文 text 日本') => Match(span=(0, 1), group='中', groups=())
+findall('\\w', '中文 text 日本') => ['中', '文', 't', 'e', 'x', 't', '日', '本']
+search('\\w', 'line1\r\nline2\r\n') => Match(span=(0, 1), group='l', groups=())
+findall('\\w', 'line1\r\nline2\r\n') => ['l', 'i', 'n', 'e', '1', 'l', 'i', 'n', 'e', '2']
+search('\\w', 'a.b*c+d?e') => Match(span=(0, 1), group='a', groups=())
+findall('\\w', 'a.b*c+d?e') => ['a', 'b', 'c', 'd', 'e']
+search('\\w', 'abÄÄcd') => Match(span=(0, 1), group='a', groups=())
+findall('\\w', 'abÄÄcd') => ['a', 'b', 'Ä', 'Ä', 'c', 'd']
+search('\\w', 'éééx') => Match(span=(0, 1), group='é', groups=())
+findall('\\w', 'éééx') => ['é', 'é', 'é', 'x']
+search('[\\w.]+', '') => None
+findall('[\\w.]+', '') => []
+search('[\\w.]+', 'abc') => Match(span=(0, 3), group='abc', groups=())
+findall('[\\w.]+', 'abc') => ['abc']
+search('[\\w.]+', 'a1 b22 c333') => Match(span=(0, 2), group='a1', groups=())
+findall('[\\w.]+', 'a1 b22 c333') => ['a1', 'b22', 'c333']
+search('[\\w.]+', 'Hello, World!') => Match(span=(0, 5), group='Hello', groups=())
+findall('[\\w.]+', 'Hello, World!') => ['Hello', 'World']
+search('[\\w.]+', 'x=1.5e-3, y=-2, z=.5') => Match(span=(0, 1), group='x', groups=())
+findall('[\\w.]+', 'x=1.5e-3, y=-2, z=.5') => ['x', '1.5e', '3', 'y', '2', 'z', '.5']
+search('[\\w.]+', 'a\nb\nc\n') => Match(span=(0, 1), group='a', groups=())
+findall('[\\w.]+', 'a\nb\nc\n') => ['a', 'b', 'c']
+search('[\\w.]+', '  leading and trailing  ') => Match(span=(2, 9), group='leading', groups=())
+findall('[\\w.]+', '  leading and trailing  ') => ['leading', 'and', 'trailing']
+search('[\\w.]+', 'tab\tsep\tvalues') => Match(span=(0, 3), group='tab', groups=())
+findall('[\\w.]+', 'tab\tsep\tvalues') => ['tab', 'sep', 'values']
+search('[\\w.]+', 'Prüfung der Spule') => Match(span=(0, 7), group='Prüfung', groups=())
+findall('[\\w.]+', 'Prüfung der Spule') => ['Prüfung', 'der', 'Spule']
+search('[\\w.]+', '20°C und 5 µm') => Match(span=(0, 2), group='20', groups=())
+findall('[\\w.]+', '20°C und 5 µm') => ['20', 'C', 'und', '5', 'µm']
+search('[\\w.]+', 'ÄÖÜ äöü ß') => Match(span=(0, 3), group='ÄÖÜ', groups=())
+findall('[\\w.]+', 'ÄÖÜ äöü ß') => ['ÄÖÜ', 'äöü', 'ß']
+search('[\\w.]+', 'Ω = 50 μΗ') => Match(span=(0, 1), group='Ω', groups=())
+findall('[\\w.]+', 'Ω = 50 μΗ') => ['Ω', '50', 'μΗ']
+search('[\\w.]+', '€ 1.234,56') => Match(span=(2, 7), group='1.234', groups=())
+findall('[\\w.]+', '€ 1.234,56') => ['1.234', '56']
+search('[\\w.]+', 'naïve café') => Match(span=(0, 5), group='naïve', groups=())
+findall('[\\w.]+', 'naïve café') => ['naïve', 'café']
+search('[\\w.]+', 'Москва 2026') => Match(span=(0, 6), group='Москва', groups=())
+findall('[\\w.]+', 'Москва 2026') => ['Москва', '2026']
+search('[\\w.]+', '中文 text 日本') => Match(span=(0, 2), group='中文', groups=())
+findall('[\\w.]+', '中文 text 日本') => ['中文', 'text', '日本']
+search('[\\w.]+', 'line1\r\nline2\r\n') => Match(span=(0, 5), group='line1', groups=())
+findall('[\\w.]+', 'line1\r\nline2\r\n') => ['line1', 'line2']
+search('[\\w.]+', 'a.b*c+d?e') => Match(span=(0, 3), group='a.b', groups=())
+findall('[\\w.]+', 'a.b*c+d?e') => ['a.b', 'c', 'd', 'e']
+search('[\\w.]+', 'abÄÄcd') => Match(span=(0, 6), group='abÄÄcd', groups=())
+findall('[\\w.]+', 'abÄÄcd') => ['abÄÄcd']
+search('[\\w.]+', 'éééx') => Match(span=(0, 4), group='éééx', groups=())
+findall('[\\w.]+', 'éééx') => ['éééx']
+search('[\\d.eE+-]+', '') => None
+findall('[\\d.eE+-]+', '') => []
+search('[\\d.eE+-]+', 'abc') => None
+findall('[\\d.eE+-]+', 'abc') => []
+search('[\\d.eE+-]+', 'a1 b22 c333') => Match(span=(1, 2), group='1', groups=())
+findall('[\\d.eE+-]+', 'a1 b22 c333') => ['1', '22', '333']
+search('[\\d.eE+-]+', 'Hello, World!') => Match(span=(1, 2), group='e', groups=())
+findall('[\\d.eE+-]+', 'Hello, World!') => ['e']
+search('[\\d.eE+-]+', 'x=1.5e-3, y=-2, z=.5') => Match(span=(2, 8), group='1.5e-3', groups=())
+findall('[\\d.eE+-]+', 'x=1.5e-3, y=-2, z=.5') => ['1.5e-3', '-2', '.5']
+search('[\\d.eE+-]+', 'a\nb\nc\n') => None
+findall('[\\d.eE+-]+', 'a\nb\nc\n') => []
+search('[\\d.eE+-]+', '  leading and trailing  ') => Match(span=(3, 4), group='e', groups=())
+findall('[\\d.eE+-]+', '  leading and trailing  ') => ['e']
+search('[\\d.eE+-]+', 'tab\tsep\tvalues') => Match(span=(5, 6), group='e', groups=())
+findall('[\\d.eE+-]+', 'tab\tsep\tvalues') => ['e', 'e']
+search('[\\d.eE+-]+', 'Prüfung der Spule') => Match(span=(9, 10), group='e', groups=())
+findall('[\\d.eE+-]+', 'Prüfung der Spule') => ['e', 'e']
+search('[\\d.eE+-]+', '20°C und 5 µm') => Match(span=(0, 2), group='20', groups=())
+findall('[\\d.eE+-]+', '20°C und 5 µm') => ['20', '5']
+search('[\\d.eE+-]+', 'ÄÖÜ äöü ß') => None
+findall('[\\d.eE+-]+', 'ÄÖÜ äöü ß') => []
+search('[\\d.eE+-]+', 'Ω = 50 μΗ') => Match(span=(4, 6), group='50', groups=())
+findall('[\\d.eE+-]+', 'Ω = 50 μΗ') => ['50']
+search('[\\d.eE+-]+', '€ 1.234,56') => Match(span=(2, 7), group='1.234', groups=())
+findall('[\\d.eE+-]+', '€ 1.234,56') => ['1.234', '56']
+search('[\\d.eE+-]+', 'naïve café') => Match(span=(4, 5), group='e', groups=())
+findall('[\\d.eE+-]+', 'naïve café') => ['e']
+search('[\\d.eE+-]+', 'Москва 2026') => Match(span=(7, 11), group='2026', groups=())
+findall('[\\d.eE+-]+', 'Москва 2026') => ['2026']
+search('[\\d.eE+-]+', '中文 text 日本') => Match(span=(4, 5), group='e', groups=())
+findall('[\\d.eE+-]+', '中文 text 日本') => ['e']
+search('[\\d.eE+-]+', 'line1\r\nline2\r\n') => Match(span=(3, 5), group='e1', groups=())
+findall('[\\d.eE+-]+', 'line1\r\nline2\r\n') => ['e1', 'e2']
+search('[\\d.eE+-]+', 'a.b*c+d?e') => Match(span=(1, 2), group='.', groups=())
+findall('[\\d.eE+-]+', 'a.b*c+d?e') => ['.', '+', 'e']
+search('[\\d.eE+-]+', 'abÄÄcd') => None
+findall('[\\d.eE+-]+', 'abÄÄcd') => []
+search('[\\d.eE+-]+', 'éééx') => None
+findall('[\\d.eE+-]+', 'éééx') => []
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', '') => None
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', '') => []
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'abc') => None
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'abc') => []
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'a1 b22 c333') => Match(span=(1, 2), group='1', groups=())
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'a1 b22 c333') => ['1', '22', '333']
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'Hello, World!') => None
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'Hello, World!') => []
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'x=1.5e-3, y=-2, z=.5') => Match(span=(2, 8), group='1.5e-3', groups=())
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'x=1.5e-3, y=-2, z=.5') => ['1.5e-3', '-2', '.5']
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'a\nb\nc\n') => None
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'a\nb\nc\n') => []
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', '  leading and trailing  ') => None
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', '  leading and trailing  ') => []
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'tab\tsep\tvalues') => None
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'tab\tsep\tvalues') => []
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'Prüfung der Spule') => None
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'Prüfung der Spule') => []
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', '20°C und 5 µm') => Match(span=(0, 2), group='20', groups=())
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', '20°C und 5 µm') => ['20', '5']
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'ÄÖÜ äöü ß') => None
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'ÄÖÜ äöü ß') => []
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'Ω = 50 μΗ') => Match(span=(4, 6), group='50', groups=())
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'Ω = 50 μΗ') => ['50']
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', '€ 1.234,56') => Match(span=(2, 7), group='1.234', groups=())
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', '€ 1.234,56') => ['1.234', '56']
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'naïve café') => None
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'naïve café') => []
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'Москва 2026') => Match(span=(7, 11), group='2026', groups=())
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'Москва 2026') => ['2026']
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', '中文 text 日本') => None
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', '中文 text 日本') => []
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'line1\r\nline2\r\n') => Match(span=(4, 5), group='1', groups=())
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'line1\r\nline2\r\n') => ['1', '2']
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'a.b*c+d?e') => None
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'a.b*c+d?e') => []
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'abÄÄcd') => None
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'abÄÄcd') => []
+search('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'éééx') => None
+findall('[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?', 'éééx') => []
+search('Ä+', '') => None
+findall('Ä+', '') => []
+search('Ä+', 'abc') => None
+findall('Ä+', 'abc') => []
+search('Ä+', 'a1 b22 c333') => None
+findall('Ä+', 'a1 b22 c333') => []
+search('Ä+', 'Hello, World!') => None
+findall('Ä+', 'Hello, World!') => []
+search('Ä+', 'x=1.5e-3, y=-2, z=.5') => None
+findall('Ä+', 'x=1.5e-3, y=-2, z=.5') => []
+search('Ä+', 'a\nb\nc\n') => None
+findall('Ä+', 'a\nb\nc\n') => []
+search('Ä+', '  leading and trailing  ') => None
+findall('Ä+', '  leading and trailing  ') => []
+search('Ä+', 'tab\tsep\tvalues') => None
+findall('Ä+', 'tab\tsep\tvalues') => []
+search('Ä+', 'Prüfung der Spule') => None
+findall('Ä+', 'Prüfung der Spule') => []
+search('Ä+', '20°C und 5 µm') => None
+findall('Ä+', '20°C und 5 µm') => []
+search('Ä+', 'ÄÖÜ äöü ß') => Match(span=(0, 1), group='Ä', groups=())
+findall('Ä+', 'ÄÖÜ äöü ß') => ['Ä']
+search('Ä+', 'Ω = 50 μΗ') => None
+findall('Ä+', 'Ω = 50 μΗ') => []
+search('Ä+', '€ 1.234,56') => None
+findall('Ä+', '€ 1.234,56') => []
+search('Ä+', 'naïve café') => None
+findall('Ä+', 'naïve café') => []
+search('Ä+', 'Москва 2026') => None
+findall('Ä+', 'Москва 2026') => []
+search('Ä+', '中文 text 日本') => None
+findall('Ä+', '中文 text 日本') => []
+search('Ä+', 'line1\r\nline2\r\n') => None
+findall('Ä+', 'line1\r\nline2\r\n') => []
+search('Ä+', 'a.b*c+d?e') => None
+findall('Ä+', 'a.b*c+d?e') => []
+search('Ä+', 'abÄÄcd') => Match(span=(2, 4), group='ÄÄ', groups=())
+findall('Ä+', 'abÄÄcd') => ['ÄÄ']
+search('Ä+', 'éééx') => None
+findall('Ä+', 'éééx') => []
+search('é{2}', '') => None
+findall('é{2}', '') => []
+search('é{2}', 'abc') => None
+findall('é{2}', 'abc') => []
+search('é{2}', 'a1 b22 c333') => None
+findall('é{2}', 'a1 b22 c333') => []
+search('é{2}', 'Hello, World!') => None
+findall('é{2}', 'Hello, World!') => []
+search('é{2}', 'x=1.5e-3, y=-2, z=.5') => None
+findall('é{2}', 'x=1.5e-3, y=-2, z=.5') => []
+search('é{2}', 'a\nb\nc\n') => None
+findall('é{2}', 'a\nb\nc\n') => []
+search('é{2}', '  leading and trailing  ') => None
+findall('é{2}', '  leading and trailing  ') => []
+search('é{2}', 'tab\tsep\tvalues') => None
+findall('é{2}', 'tab\tsep\tvalues') => []
+search('é{2}', 'Prüfung der Spule') => None
+findall('é{2}', 'Prüfung der Spule') => []
+search('é{2}', '20°C und 5 µm') => None
+findall('é{2}', '20°C und 5 µm') => []
+search('é{2}', 'ÄÖÜ äöü ß') => None
+findall('é{2}', 'ÄÖÜ äöü ß') => []
+search('é{2}', 'Ω = 50 μΗ') => None
+findall('é{2}', 'Ω = 50 μΗ') => []
+search('é{2}', '€ 1.234,56') => None
+findall('é{2}', '€ 1.234,56') => []
+search('é{2}', 'naïve café') => None
+findall('é{2}', 'naïve café') => []
+search('é{2}', 'Москва 2026') => None
+findall('é{2}', 'Москва 2026') => []
+search('é{2}', '中文 text 日本') => None
+findall('é{2}', '中文 text 日本') => []
+search('é{2}', 'line1\r\nline2\r\n') => None
+findall('é{2}', 'line1\r\nline2\r\n') => []
+search('é{2}', 'a.b*c+d?e') => None
+findall('é{2}', 'a.b*c+d?e') => []
+search('é{2}', 'abÄÄcd') => None
+findall('é{2}', 'abÄÄcd') => []
+search('é{2}', 'éééx') => Match(span=(0, 2), group='éé', groups=())
+findall('é{2}', 'éééx') => ['éé']
+search('(\\w+)\\s(\\w+)', '') => None
+findall('(\\w+)\\s(\\w+)', '') => []
+search('(\\w+)\\s(\\w+)', 'abc') => None
+findall('(\\w+)\\s(\\w+)', 'abc') => []
+search('(\\w+)\\s(\\w+)', 'a1 b22 c333') => Match(span=(0, 6), group='a1 b22', groups=('a1', 'b22'))
+findall('(\\w+)\\s(\\w+)', 'a1 b22 c333') => [('a1', 'b22')]
+search('(\\w+)\\s(\\w+)', 'Hello, World!') => None
+findall('(\\w+)\\s(\\w+)', 'Hello, World!') => []
+search('(\\w+)\\s(\\w+)', 'x=1.5e-3, y=-2, z=.5') => None
+findall('(\\w+)\\s(\\w+)', 'x=1.5e-3, y=-2, z=.5') => []
+search('(\\w+)\\s(\\w+)', 'a\nb\nc\n') => Match(span=(0, 3), group='a\nb', groups=('a', 'b'))
+findall('(\\w+)\\s(\\w+)', 'a\nb\nc\n') => [('a', 'b')]
+search('(\\w+)\\s(\\w+)', '  leading and trailing  ') => Match(span=(2, 13), group='leading and', groups=('leading', 'and'))
+findall('(\\w+)\\s(\\w+)', '  leading and trailing  ') => [('leading', 'and')]
+search('(\\w+)\\s(\\w+)', 'tab\tsep\tvalues') => Match(span=(0, 7), group='tab\tsep', groups=('tab', 'sep'))
+findall('(\\w+)\\s(\\w+)', 'tab\tsep\tvalues') => [('tab', 'sep')]
+search('(\\w+)\\s(\\w+)', 'Prüfung der Spule') => Match(span=(0, 11), group='Prüfung der', groups=('Prüfung', 'der'))
+findall('(\\w+)\\s(\\w+)', 'Prüfung der Spule') => [('Prüfung', 'der')]
+search('(\\w+)\\s(\\w+)', '20°C und 5 µm') => Match(span=(3, 8), group='C und', groups=('C', 'und'))
+findall('(\\w+)\\s(\\w+)', '20°C und 5 µm') => [('C', 'und'), ('5', 'µm')]
+search('(\\w+)\\s(\\w+)', 'ÄÖÜ äöü ß') => Match(span=(0, 7), group='ÄÖÜ äöü', groups=('ÄÖÜ', 'äöü'))
+findall('(\\w+)\\s(\\w+)', 'ÄÖÜ äöü ß') => [('ÄÖÜ', 'äöü')]
+search('(\\w+)\\s(\\w+)', 'Ω = 50 μΗ') => Match(span=(4, 9), group='50 μΗ', groups=('50', 'μΗ'))
+findall('(\\w+)\\s(\\w+)', 'Ω = 50 μΗ') => [('50', 'μΗ')]
+search('(\\w+)\\s(\\w+)', '€ 1.234,56') => None
+findall('(\\w+)\\s(\\w+)', '€ 1.234,56') => []
+search('(\\w+)\\s(\\w+)', 'naïve café') => Match(span=(0, 10), group='naïve café', groups=('naïve', 'café'))
+findall('(\\w+)\\s(\\w+)', 'naïve café') => [('naïve', 'café')]
+search('(\\w+)\\s(\\w+)', 'Москва 2026') => Match(span=(0, 11), group='Москва 2026', groups=('Москва', '2026'))
+findall('(\\w+)\\s(\\w+)', 'Москва 2026') => [('Москва', '2026')]
+search('(\\w+)\\s(\\w+)', '中文 text 日本') => Match(span=(0, 7), group='中文 text', groups=('中文', 'text'))
+findall('(\\w+)\\s(\\w+)', '中文 text 日本') => [('中文', 'text')]
+search('(\\w+)\\s(\\w+)', 'line1\r\nline2\r\n') => None
+findall('(\\w+)\\s(\\w+)', 'line1\r\nline2\r\n') => []
+search('(\\w+)\\s(\\w+)', 'a.b*c+d?e') => None
+findall('(\\w+)\\s(\\w+)', 'a.b*c+d?e') => []
+search('(\\w+)\\s(\\w+)', 'abÄÄcd') => None
+findall('(\\w+)\\s(\\w+)', 'abÄÄcd') => []
+search('(\\w+)\\s(\\w+)', 'éééx') => None
+findall('(\\w+)\\s(\\w+)', 'éééx') => []
+search('^\\w+', '') => None
+findall('^\\w+', '') => []
+search('^\\w+', 'abc') => Match(span=(0, 3), group='abc', groups=())
+findall('^\\w+', 'abc') => ['abc']
+search('^\\w+', 'a1 b22 c333') => Match(span=(0, 2), group='a1', groups=())
+findall('^\\w+', 'a1 b22 c333') => ['a1']
+search('^\\w+', 'Hello, World!') => Match(span=(0, 5), group='Hello', groups=())
+findall('^\\w+', 'Hello, World!') => ['Hello']
+search('^\\w+', 'x=1.5e-3, y=-2, z=.5') => Match(span=(0, 1), group='x', groups=())
+findall('^\\w+', 'x=1.5e-3, y=-2, z=.5') => ['x']
+search('^\\w+', 'a\nb\nc\n') => Match(span=(0, 1), group='a', groups=())
+findall('^\\w+', 'a\nb\nc\n') => ['a']
+search('^\\w+', '  leading and trailing  ') => None
+findall('^\\w+', '  leading and trailing  ') => []
+search('^\\w+', 'tab\tsep\tvalues') => Match(span=(0, 3), group='tab', groups=())
+findall('^\\w+', 'tab\tsep\tvalues') => ['tab']
+search('^\\w+', 'Prüfung der Spule') => Match(span=(0, 7), group='Prüfung', groups=())
+findall('^\\w+', 'Prüfung der Spule') => ['Prüfung']
+search('^\\w+', '20°C und 5 µm') => Match(span=(0, 2), group='20', groups=())
+findall('^\\w+', '20°C und 5 µm') => ['20']
+search('^\\w+', 'ÄÖÜ äöü ß') => Match(span=(0, 3), group='ÄÖÜ', groups=())
+findall('^\\w+', 'ÄÖÜ äöü ß') => ['ÄÖÜ']
+search('^\\w+', 'Ω = 50 μΗ') => Match(span=(0, 1), group='Ω', groups=())
+findall('^\\w+', 'Ω = 50 μΗ') => ['Ω']
+search('^\\w+', '€ 1.234,56') => None
+findall('^\\w+', '€ 1.234,56') => []
+search('^\\w+', 'naïve café') => Match(span=(0, 5), group='naïve', groups=())
+findall('^\\w+', 'naïve café') => ['naïve']
+search('^\\w+', 'Москва 2026') => Match(span=(0, 6), group='Москва', groups=())
+findall('^\\w+', 'Москва 2026') => ['Москва']
+search('^\\w+', '中文 text 日本') => Match(span=(0, 2), group='中文', groups=())
+findall('^\\w+', '中文 text 日本') => ['中文']
+search('^\\w+', 'line1\r\nline2\r\n') => Match(span=(0, 5), group='line1', groups=())
+findall('^\\w+', 'line1\r\nline2\r\n') => ['line1']
+search('^\\w+', 'a.b*c+d?e') => Match(span=(0, 1), group='a', groups=())
+findall('^\\w+', 'a.b*c+d?e') => ['a']
+search('^\\w+', 'abÄÄcd') => Match(span=(0, 6), group='abÄÄcd', groups=())
+findall('^\\w+', 'abÄÄcd') => ['abÄÄcd']
+search('^\\w+', 'éééx') => Match(span=(0, 4), group='éééx', groups=())
+findall('^\\w+', 'éééx') => ['éééx']
+search('\\w+$', '') => None
+findall('\\w+$', '') => []
+search('\\w+$', 'abc') => Match(span=(0, 3), group='abc', groups=())
+findall('\\w+$', 'abc') => ['abc']
+search('\\w+$', 'a1 b22 c333') => Match(span=(7, 11), group='c333', groups=())
+findall('\\w+$', 'a1 b22 c333') => ['c333']
+search('\\w+$', 'Hello, World!') => None
+findall('\\w+$', 'Hello, World!') => []
+search('\\w+$', 'x=1.5e-3, y=-2, z=.5') => Match(span=(19, 20), group='5', groups=())
+findall('\\w+$', 'x=1.5e-3, y=-2, z=.5') => ['5']
+search('\\w+$', 'a\nb\nc\n') => Match(span=(4, 5), group='c', groups=())
+findall('\\w+$', 'a\nb\nc\n') => ['c']
+search('\\w+$', '  leading and trailing  ') => None
+findall('\\w+$', '  leading and trailing  ') => []
+search('\\w+$', 'tab\tsep\tvalues') => Match(span=(8, 14), group='values', groups=())
+findall('\\w+$', 'tab\tsep\tvalues') => ['values']
+search('\\w+$', 'Prüfung der Spule') => Match(span=(12, 17), group='Spule', groups=())
+findall('\\w+$', 'Prüfung der Spule') => ['Spule']
+search('\\w+$', '20°C und 5 µm') => Match(span=(11, 13), group='µm', groups=())
+findall('\\w+$', '20°C und 5 µm') => ['µm']
+search('\\w+$', 'ÄÖÜ äöü ß') => Match(span=(8, 9), group='ß', groups=())
+findall('\\w+$', 'ÄÖÜ äöü ß') => ['ß']
+search('\\w+$', 'Ω = 50 μΗ') => Match(span=(7, 9), group='μΗ', groups=())
+findall('\\w+$', 'Ω = 50 μΗ') => ['μΗ']
+search('\\w+$', '€ 1.234,56') => Match(span=(8, 10), group='56', groups=())
+findall('\\w+$', '€ 1.234,56') => ['56']
+search('\\w+$', 'naïve café') => Match(span=(6, 10), group='café', groups=())
+findall('\\w+$', 'naïve café') => ['café']
+search('\\w+$', 'Москва 2026') => Match(span=(7, 11), group='2026', groups=())
+findall('\\w+$', 'Москва 2026') => ['2026']
+search('\\w+$', '中文 text 日本') => Match(span=(8, 10), group='日本', groups=())
+findall('\\w+$', '中文 text 日本') => ['日本']
+search('\\w+$', 'line1\r\nline2\r\n') => None
+findall('\\w+$', 'line1\r\nline2\r\n') => []
+search('\\w+$', 'a.b*c+d?e') => Match(span=(8, 9), group='e', groups=())
+findall('\\w+$', 'a.b*c+d?e') => ['e']
+search('\\w+$', 'abÄÄcd') => Match(span=(0, 6), group='abÄÄcd', groups=())
+findall('\\w+$', 'abÄÄcd') => ['abÄÄcd']
+search('\\w+$', 'éééx') => Match(span=(0, 4), group='éééx', groups=())
+findall('\\w+$', 'éééx') => ['éééx']
+search('\\S+$', '') => None
+findall('\\S+$', '') => []
+search('\\S+$', 'abc') => Match(span=(0, 3), group='abc', groups=())
+findall('\\S+$', 'abc') => ['abc']
+search('\\S+$', 'a1 b22 c333') => Match(span=(7, 11), group='c333', groups=())
+findall('\\S+$', 'a1 b22 c333') => ['c333']
+search('\\S+$', 'Hello, World!') => Match(span=(7, 13), group='World!', groups=())
+findall('\\S+$', 'Hello, World!') => ['World!']
+search('\\S+$', 'x=1.5e-3, y=-2, z=.5') => Match(span=(16, 20), group='z=.5', groups=())
+findall('\\S+$', 'x=1.5e-3, y=-2, z=.5') => ['z=.5']
+search('\\S+$', 'a\nb\nc\n') => Match(span=(4, 5), group='c', groups=())
+findall('\\S+$', 'a\nb\nc\n') => ['c']
+search('\\S+$', '  leading and trailing  ') => None
+findall('\\S+$', '  leading and trailing  ') => []
+search('\\S+$', 'tab\tsep\tvalues') => Match(span=(8, 14), group='values', groups=())
+findall('\\S+$', 'tab\tsep\tvalues') => ['values']
+search('\\S+$', 'Prüfung der Spule') => Match(span=(12, 17), group='Spule', groups=())
+findall('\\S+$', 'Prüfung der Spule') => ['Spule']
+search('\\S+$', '20°C und 5 µm') => Match(span=(11, 13), group='µm', groups=())
+findall('\\S+$', '20°C und 5 µm') => ['µm']
+search('\\S+$', 'ÄÖÜ äöü ß') => Match(span=(8, 9), group='ß', groups=())
+findall('\\S+$', 'ÄÖÜ äöü ß') => ['ß']
+search('\\S+$', 'Ω = 50 μΗ') => Match(span=(7, 9), group='μΗ', groups=())
+findall('\\S+$', 'Ω = 50 μΗ') => ['μΗ']
+search('\\S+$', '€ 1.234,56') => Match(span=(2, 10), group='1.234,56', groups=())
+findall('\\S+$', '€ 1.234,56') => ['1.234,56']
+search('\\S+$', 'naïve café') => Match(span=(6, 10), group='café', groups=())
+findall('\\S+$', 'naïve café') => ['café']
+search('\\S+$', 'Москва 2026') => Match(span=(7, 11), group='2026', groups=())
+findall('\\S+$', 'Москва 2026') => ['2026']
+search('\\S+$', '中文 text 日本') => Match(span=(8, 10), group='日本', groups=())
+findall('\\S+$', '中文 text 日本') => ['日本']
+search('\\S+$', 'line1\r\nline2\r\n') => None
+findall('\\S+$', 'line1\r\nline2\r\n') => []
+search('\\S+$', 'a.b*c+d?e') => Match(span=(0, 9), group='a.b*c+d?e', groups=())
+findall('\\S+$', 'a.b*c+d?e') => ['a.b*c+d?e']
+search('\\S+$', 'abÄÄcd') => Match(span=(0, 6), group='abÄÄcd', groups=())
+findall('\\S+$', 'abÄÄcd') => ['abÄÄcd']
+search('\\S+$', 'éééx') => Match(span=(0, 4), group='éééx', groups=())
+findall('\\S+$', 'éééx') => ['éééx']
+search('[äöü]', '') => None
+findall('[äöü]', '') => []
+search('[äöü]', 'abc') => None
+findall('[äöü]', 'abc') => []
+search('[äöü]', 'a1 b22 c333') => None
+findall('[äöü]', 'a1 b22 c333') => []
+search('[äöü]', 'Hello, World!') => None
+findall('[äöü]', 'Hello, World!') => []
+search('[äöü]', 'x=1.5e-3, y=-2, z=.5') => None
+findall('[äöü]', 'x=1.5e-3, y=-2, z=.5') => []
+search('[äöü]', 'a\nb\nc\n') => None
+findall('[äöü]', 'a\nb\nc\n') => []
+search('[äöü]', '  leading and trailing  ') => None
+findall('[äöü]', '  leading and trailing  ') => []
+search('[äöü]', 'tab\tsep\tvalues') => None
+findall('[äöü]', 'tab\tsep\tvalues') => []
+search('[äöü]', 'Prüfung der Spule') => Match(span=(2, 3), group='ü', groups=())
+findall('[äöü]', 'Prüfung der Spule') => ['ü']
+search('[äöü]', '20°C und 5 µm') => None
+findall('[äöü]', '20°C und 5 µm') => []
+search('[äöü]', 'ÄÖÜ äöü ß') => Match(span=(4, 5), group='ä', groups=())
+findall('[äöü]', 'ÄÖÜ äöü ß') => ['ä', 'ö', 'ü']
+search('[äöü]', 'Ω = 50 μΗ') => None
+findall('[äöü]', 'Ω = 50 μΗ') => []
+search('[äöü]', '€ 1.234,56') => None
+findall('[äöü]', '€ 1.234,56') => []
+search('[äöü]', 'naïve café') => None
+findall('[äöü]', 'naïve café') => []
+search('[äöü]', 'Москва 2026') => None
+findall('[äöü]', 'Москва 2026') => []
+search('[äöü]', '中文 text 日本') => None
+findall('[äöü]', '中文 text 日本') => []
+search('[äöü]', 'line1\r\nline2\r\n') => None
+findall('[äöü]', 'line1\r\nline2\r\n') => []
+search('[äöü]', 'a.b*c+d?e') => None
+findall('[äöü]', 'a.b*c+d?e') => []
+search('[äöü]', 'abÄÄcd') => None
+findall('[äöü]', 'abÄÄcd') => []
+search('[äöü]', 'éééx') => None
+findall('[äöü]', 'éééx') => []
+search('[^äöü ]+', '') => None
+findall('[^äöü ]+', '') => []
+search('[^äöü ]+', 'abc') => Match(span=(0, 3), group='abc', groups=())
+findall('[^äöü ]+', 'abc') => ['abc']
+search('[^äöü ]+', 'a1 b22 c333') => Match(span=(0, 2), group='a1', groups=())
+findall('[^äöü ]+', 'a1 b22 c333') => ['a1', 'b22', 'c333']
+search('[^äöü ]+', 'Hello, World!') => Match(span=(0, 6), group='Hello,', groups=())
+findall('[^äöü ]+', 'Hello, World!') => ['Hello,', 'World!']
+search('[^äöü ]+', 'x=1.5e-3, y=-2, z=.5') => Match(span=(0, 9), group='x=1.5e-3,', groups=())
+findall('[^äöü ]+', 'x=1.5e-3, y=-2, z=.5') => ['x=1.5e-3,', 'y=-2,', 'z=.5']
+search('[^äöü ]+', 'a\nb\nc\n') => Match(span=(0, 6), group='a\nb\nc\n', groups=())
+findall('[^äöü ]+', 'a\nb\nc\n') => ['a\nb\nc\n']
+search('[^äöü ]+', '  leading and trailing  ') => Match(span=(2, 9), group='leading', groups=())
+findall('[^äöü ]+', '  leading and trailing  ') => ['leading', 'and', 'trailing']
+search('[^äöü ]+', 'tab\tsep\tvalues') => Match(span=(0, 14), group='tab\tsep\tvalues', groups=())
+findall('[^äöü ]+', 'tab\tsep\tvalues') => ['tab\tsep\tvalues']
+search('[^äöü ]+', 'Prüfung der Spule') => Match(span=(0, 2), group='Pr', groups=())
+findall('[^äöü ]+', 'Prüfung der Spule') => ['Pr', 'fung', 'der', 'Spule']
+search('[^äöü ]+', '20°C und 5 µm') => Match(span=(0, 4), group='20°C', groups=())
+findall('[^äöü ]+', '20°C und 5 µm') => ['20°C', 'und', '5', 'µm']
+search('[^äöü ]+', 'ÄÖÜ äöü ß') => Match(span=(0, 3), group='ÄÖÜ', groups=())
+findall('[^äöü ]+', 'ÄÖÜ äöü ß') => ['ÄÖÜ', 'ß']
+search('[^äöü ]+', 'Ω = 50 μΗ') => Match(span=(0, 1), group='Ω', groups=())
+findall('[^äöü ]+', 'Ω = 50 μΗ') => ['Ω', '=', '50', 'μΗ']
+search('[^äöü ]+', '€ 1.234,56') => Match(span=(0, 1), group='€', groups=())
+findall('[^äöü ]+', '€ 1.234,56') => ['€', '1.234,56']
+search('[^äöü ]+', 'naïve café') => Match(span=(0, 5), group='naïve', groups=())
+findall('[^äöü ]+', 'naïve café') => ['naïve', 'café']
+search('[^äöü ]+', 'Москва 2026') => Match(span=(0, 6), group='Москва', groups=())
+findall('[^äöü ]+', 'Москва 2026') => ['Москва', '2026']
+search('[^äöü ]+', '中文 text 日本') => Match(span=(0, 2), group='中文', groups=())
+findall('[^äöü ]+', '中文 text 日本') => ['中文', 'text', '日本']
+search('[^äöü ]+', 'line1\r\nline2\r\n') => Match(span=(0, 14), group='line1\r\nline2\r\n', groups=())
+findall('[^äöü ]+', 'line1\r\nline2\r\n') => ['line1\r\nline2\r\n']
+search('[^äöü ]+', 'a.b*c+d?e') => Match(span=(0, 9), group='a.b*c+d?e', groups=())
+findall('[^äöü ]+', 'a.b*c+d?e') => ['a.b*c+d?e']
+search('[^äöü ]+', 'abÄÄcd') => Match(span=(0, 6), group='abÄÄcd', groups=())
+findall('[^äöü ]+', 'abÄÄcd') => ['abÄÄcd']
+search('[^äöü ]+', 'éééx') => Match(span=(0, 4), group='éééx', groups=())
+findall('[^äöü ]+', 'éééx') => ['éééx']
+search('\\t', '') => None
+findall('\\t', '') => []
+search('\\t', 'abc') => None
+findall('\\t', 'abc') => []
+search('\\t', 'a1 b22 c333') => None
+findall('\\t', 'a1 b22 c333') => []
+search('\\t', 'Hello, World!') => None
+findall('\\t', 'Hello, World!') => []
+search('\\t', 'x=1.5e-3, y=-2, z=.5') => None
+findall('\\t', 'x=1.5e-3, y=-2, z=.5') => []
+search('\\t', 'a\nb\nc\n') => None
+findall('\\t', 'a\nb\nc\n') => []
+search('\\t', '  leading and trailing  ') => None
+findall('\\t', '  leading and trailing  ') => []
+search('\\t', 'tab\tsep\tvalues') => Match(span=(3, 4), group='\t', groups=())
+findall('\\t', 'tab\tsep\tvalues') => ['\t', '\t']
+search('\\t', 'Prüfung der Spule') => None
+findall('\\t', 'Prüfung der Spule') => []
+search('\\t', '20°C und 5 µm') => None
+findall('\\t', '20°C und 5 µm') => []
+search('\\t', 'ÄÖÜ äöü ß') => None
+findall('\\t', 'ÄÖÜ äöü ß') => []
+search('\\t', 'Ω = 50 μΗ') => None
+findall('\\t', 'Ω = 50 μΗ') => []
+search('\\t', '€ 1.234,56') => None
+findall('\\t', '€ 1.234,56') => []
+search('\\t', 'naïve café') => None
+findall('\\t', 'naïve café') => []
+search('\\t', 'Москва 2026') => None
+findall('\\t', 'Москва 2026') => []
+search('\\t', '中文 text 日本') => None
+findall('\\t', '中文 text 日本') => []
+search('\\t', 'line1\r\nline2\r\n') => None
+findall('\\t', 'line1\r\nline2\r\n') => []
+search('\\t', 'a.b*c+d?e') => None
+findall('\\t', 'a.b*c+d?e') => []
+search('\\t', 'abÄÄcd') => None
+findall('\\t', 'abÄÄcd') => []
+search('\\t', 'éééx') => None
+findall('\\t', 'éééx') => []
+search('\\x41|\\x62', '') => None
+findall('\\x41|\\x62', '') => []
+search('\\x41|\\x62', 'abc') => Match(span=(1, 2), group='b', groups=())
+findall('\\x41|\\x62', 'abc') => ['b']
+search('\\x41|\\x62', 'a1 b22 c333') => Match(span=(3, 4), group='b', groups=())
+findall('\\x41|\\x62', 'a1 b22 c333') => ['b']
+search('\\x41|\\x62', 'Hello, World!') => None
+findall('\\x41|\\x62', 'Hello, World!') => []
+search('\\x41|\\x62', 'x=1.5e-3, y=-2, z=.5') => None
+findall('\\x41|\\x62', 'x=1.5e-3, y=-2, z=.5') => []
+search('\\x41|\\x62', 'a\nb\nc\n') => Match(span=(2, 3), group='b', groups=())
+findall('\\x41|\\x62', 'a\nb\nc\n') => ['b']
+search('\\x41|\\x62', '  leading and trailing  ') => None
+findall('\\x41|\\x62', '  leading and trailing  ') => []
+search('\\x41|\\x62', 'tab\tsep\tvalues') => Match(span=(2, 3), group='b', groups=())
+findall('\\x41|\\x62', 'tab\tsep\tvalues') => ['b']
+search('\\x41|\\x62', 'Prüfung der Spule') => None
+findall('\\x41|\\x62', 'Prüfung der Spule') => []
+search('\\x41|\\x62', '20°C und 5 µm') => None
+findall('\\x41|\\x62', '20°C und 5 µm') => []
+search('\\x41|\\x62', 'ÄÖÜ äöü ß') => None
+findall('\\x41|\\x62', 'ÄÖÜ äöü ß') => []
+search('\\x41|\\x62', 'Ω = 50 μΗ') => None
+findall('\\x41|\\x62', 'Ω = 50 μΗ') => []
+search('\\x41|\\x62', '€ 1.234,56') => None
+findall('\\x41|\\x62', '€ 1.234,56') => []
+search('\\x41|\\x62', 'naïve café') => None
+findall('\\x41|\\x62', 'naïve café') => []
+search('\\x41|\\x62', 'Москва 2026') => None
+findall('\\x41|\\x62', 'Москва 2026') => []
+search('\\x41|\\x62', '中文 text 日本') => None
+findall('\\x41|\\x62', '中文 text 日本') => []
+search('\\x41|\\x62', 'line1\r\nline2\r\n') => None
+findall('\\x41|\\x62', 'line1\r\nline2\r\n') => []
+search('\\x41|\\x62', 'a.b*c+d?e') => Match(span=(2, 3), group='b', groups=())
+findall('\\x41|\\x62', 'a.b*c+d?e') => ['b']
+search('\\x41|\\x62', 'abÄÄcd') => Match(span=(1, 2), group='b', groups=())
+findall('\\x41|\\x62', 'abÄÄcd') => ['b']
+search('\\x41|\\x62', 'éééx') => None
+findall('\\x41|\\x62', 'éééx') => []
+search('a|Ä|Ω', '') => None
+findall('a|Ä|Ω', '') => []
+search('a|Ä|Ω', 'abc') => Match(span=(0, 1), group='a', groups=())
+findall('a|Ä|Ω', 'abc') => ['a']
+search('a|Ä|Ω', 'a1 b22 c333') => Match(span=(0, 1), group='a', groups=())
+findall('a|Ä|Ω', 'a1 b22 c333') => ['a']
+search('a|Ä|Ω', 'Hello, World!') => None
+findall('a|Ä|Ω', 'Hello, World!') => []
+search('a|Ä|Ω', 'x=1.5e-3, y=-2, z=.5') => None
+findall('a|Ä|Ω', 'x=1.5e-3, y=-2, z=.5') => []
+search('a|Ä|Ω', 'a\nb\nc\n') => Match(span=(0, 1), group='a', groups=())
+findall('a|Ä|Ω', 'a\nb\nc\n') => ['a']
+search('a|Ä|Ω', '  leading and trailing  ') => Match(span=(4, 5), group='a', groups=())
+findall('a|Ä|Ω', '  leading and trailing  ') => ['a', 'a', 'a']
+search('a|Ä|Ω', 'tab\tsep\tvalues') => Match(span=(1, 2), group='a', groups=())
+findall('a|Ä|Ω', 'tab\tsep\tvalues') => ['a', 'a']
+search('a|Ä|Ω', 'Prüfung der Spule') => None
+findall('a|Ä|Ω', 'Prüfung der Spule') => []
+search('a|Ä|Ω', '20°C und 5 µm') => None
+findall('a|Ä|Ω', '20°C und 5 µm') => []
+search('a|Ä|Ω', 'ÄÖÜ äöü ß') => Match(span=(0, 1), group='Ä', groups=())
+findall('a|Ä|Ω', 'ÄÖÜ äöü ß') => ['Ä']
+search('a|Ä|Ω', 'Ω = 50 μΗ') => Match(span=(0, 1), group='Ω', groups=())
+findall('a|Ä|Ω', 'Ω = 50 μΗ') => ['Ω']
+search('a|Ä|Ω', '€ 1.234,56') => None
+findall('a|Ä|Ω', '€ 1.234,56') => []
+search('a|Ä|Ω', 'naïve café') => Match(span=(1, 2), group='a', groups=())
+findall('a|Ä|Ω', 'naïve café') => ['a', 'a']
+search('a|Ä|Ω', 'Москва 2026') => None
+findall('a|Ä|Ω', 'Москва 2026') => []
+search('a|Ä|Ω', '中文 text 日本') => None
+findall('a|Ä|Ω', '中文 text 日本') => []
+search('a|Ä|Ω', 'line1\r\nline2\r\n') => None
+findall('a|Ä|Ω', 'line1\r\nline2\r\n') => []
+search('a|Ä|Ω', 'a.b*c+d?e') => Match(span=(0, 1), group='a', groups=())
+findall('a|Ä|Ω', 'a.b*c+d?e') => ['a']
+search('a|Ä|Ω', 'abÄÄcd') => Match(span=(0, 1), group='a', groups=())
+findall('a|Ä|Ω', 'abÄÄcd') => ['a', 'Ä', 'Ä']
+search('a|Ä|Ω', 'éééx') => None
+findall('a|Ä|Ω', 'éééx') => []
+search('(?:\\w|\\.)+', '') => None
+findall('(?:\\w|\\.)+', '') => []
+search('(?:\\w|\\.)+', 'abc') => Match(span=(0, 3), group='abc', groups=())
+findall('(?:\\w|\\.)+', 'abc') => ['abc']
+search('(?:\\w|\\.)+', 'a1 b22 c333') => Match(span=(0, 2), group='a1', groups=())
+findall('(?:\\w|\\.)+', 'a1 b22 c333') => ['a1', 'b22', 'c333']
+search('(?:\\w|\\.)+', 'Hello, World!') => Match(span=(0, 5), group='Hello', groups=())
+findall('(?:\\w|\\.)+', 'Hello, World!') => ['Hello', 'World']
+search('(?:\\w|\\.)+', 'x=1.5e-3, y=-2, z=.5') => Match(span=(0, 1), group='x', groups=())
+findall('(?:\\w|\\.)+', 'x=1.5e-3, y=-2, z=.5') => ['x', '1.5e', '3', 'y', '2', 'z', '.5']
+search('(?:\\w|\\.)+', 'a\nb\nc\n') => Match(span=(0, 1), group='a', groups=())
+findall('(?:\\w|\\.)+', 'a\nb\nc\n') => ['a', 'b', 'c']
+search('(?:\\w|\\.)+', '  leading and trailing  ') => Match(span=(2, 9), group='leading', groups=())
+findall('(?:\\w|\\.)+', '  leading and trailing  ') => ['leading', 'and', 'trailing']
+search('(?:\\w|\\.)+', 'tab\tsep\tvalues') => Match(span=(0, 3), group='tab', groups=())
+findall('(?:\\w|\\.)+', 'tab\tsep\tvalues') => ['tab', 'sep', 'values']
+search('(?:\\w|\\.)+', 'Prüfung der Spule') => Match(span=(0, 7), group='Prüfung', groups=())
+findall('(?:\\w|\\.)+', 'Prüfung der Spule') => ['Prüfung', 'der', 'Spule']
+search('(?:\\w|\\.)+', '20°C und 5 µm') => Match(span=(0, 2), group='20', groups=())
+findall('(?:\\w|\\.)+', '20°C und 5 µm') => ['20', 'C', 'und', '5', 'µm']
+search('(?:\\w|\\.)+', 'ÄÖÜ äöü ß') => Match(span=(0, 3), group='ÄÖÜ', groups=())
+findall('(?:\\w|\\.)+', 'ÄÖÜ äöü ß') => ['ÄÖÜ', 'äöü', 'ß']
+search('(?:\\w|\\.)+', 'Ω = 50 μΗ') => Match(span=(0, 1), group='Ω', groups=())
+findall('(?:\\w|\\.)+', 'Ω = 50 μΗ') => ['Ω', '50', 'μΗ']
+search('(?:\\w|\\.)+', '€ 1.234,56') => Match(span=(2, 7), group='1.234', groups=())
+findall('(?:\\w|\\.)+', '€ 1.234,56') => ['1.234', '56']
+search('(?:\\w|\\.)+', 'naïve café') => Match(span=(0, 5), group='naïve', groups=())
+findall('(?:\\w|\\.)+', 'naïve café') => ['naïve', 'café']
+search('(?:\\w|\\.)+', 'Москва 2026') => Match(span=(0, 6), group='Москва', groups=())
+findall('(?:\\w|\\.)+', 'Москва 2026') => ['Москва', '2026']
+search('(?:\\w|\\.)+', '中文 text 日本') => Match(span=(0, 2), group='中文', groups=())
+findall('(?:\\w|\\.)+', '中文 text 日本') => ['中文', 'text', '日本']
+search('(?:\\w|\\.)+', 'line1\r\nline2\r\n') => Match(span=(0, 5), group='line1', groups=())
+findall('(?:\\w|\\.)+', 'line1\r\nline2\r\n') => ['line1', 'line2']
+search('(?:\\w|\\.)+', 'a.b*c+d?e') => Match(span=(0, 3), group='a.b', groups=())
+findall('(?:\\w|\\.)+', 'a.b*c+d?e') => ['a.b', 'c', 'd', 'e']
+search('(?:\\w|\\.)+', 'abÄÄcd') => Match(span=(0, 6), group='abÄÄcd', groups=())
+findall('(?:\\w|\\.)+', 'abÄÄcd') => ['abÄÄcd']
+search('(?:\\w|\\.)+', 'éééx') => Match(span=(0, 4), group='éééx', groups=())
+findall('(?:\\w|\\.)+', 'éééx') => ['éééx']
+search('[0-9]{2,3}', '') => None
+findall('[0-9]{2,3}', '') => []
+search('[0-9]{2,3}', 'abc') => None
+findall('[0-9]{2,3}', 'abc') => []
+search('[0-9]{2,3}', 'a1 b22 c333') => Match(span=(4, 6), group='22', groups=())
+findall('[0-9]{2,3}', 'a1 b22 c333') => ['22', '333']
+search('[0-9]{2,3}', 'Hello, World!') => None
+findall('[0-9]{2,3}', 'Hello, World!') => []
+search('[0-9]{2,3}', 'x=1.5e-3, y=-2, z=.5') => None
+findall('[0-9]{2,3}', 'x=1.5e-3, y=-2, z=.5') => []
+search('[0-9]{2,3}', 'a\nb\nc\n') => None
+findall('[0-9]{2,3}', 'a\nb\nc\n') => []
+search('[0-9]{2,3}', '  leading and trailing  ') => None
+findall('[0-9]{2,3}', '  leading and trailing  ') => []
+search('[0-9]{2,3}', 'tab\tsep\tvalues') => None
+findall('[0-9]{2,3}', 'tab\tsep\tvalues') => []
+search('[0-9]{2,3}', 'Prüfung der Spule') => None
+findall('[0-9]{2,3}', 'Prüfung der Spule') => []
+search('[0-9]{2,3}', '20°C und 5 µm') => Match(span=(0, 2), group='20', groups=())
+findall('[0-9]{2,3}', '20°C und 5 µm') => ['20']
+search('[0-9]{2,3}', 'ÄÖÜ äöü ß') => None
+findall('[0-9]{2,3}', 'ÄÖÜ äöü ß') => []
+search('[0-9]{2,3}', 'Ω = 50 μΗ') => Match(span=(4, 6), group='50', groups=())
+findall('[0-9]{2,3}', 'Ω = 50 μΗ') => ['50']
+search('[0-9]{2,3}', '€ 1.234,56') => Match(span=(4, 7), group='234', groups=())
+findall('[0-9]{2,3}', '€ 1.234,56') => ['234', '56']
+search('[0-9]{2,3}', 'naïve café') => None
+findall('[0-9]{2,3}', 'naïve café') => []
+search('[0-9]{2,3}', 'Москва 2026') => Match(span=(7, 10), group='202', groups=())
+findall('[0-9]{2,3}', 'Москва 2026') => ['202']
+search('[0-9]{2,3}', '中文 text 日本') => None
+findall('[0-9]{2,3}', '中文 text 日本') => []
+search('[0-9]{2,3}', 'line1\r\nline2\r\n') => None
+findall('[0-9]{2,3}', 'line1\r\nline2\r\n') => []
+search('[0-9]{2,3}', 'a.b*c+d?e') => None
+findall('[0-9]{2,3}', 'a.b*c+d?e') => []
+search('[0-9]{2,3}', 'abÄÄcd') => None
+findall('[0-9]{2,3}', 'abÄÄcd') => []
+search('[0-9]{2,3}', 'éééx') => None
+findall('[0-9]{2,3}', 'éééx') => []
+search('\\d{1,}', '') => None
+findall('\\d{1,}', '') => []
+search('\\d{1,}', 'abc') => None
+findall('\\d{1,}', 'abc') => []
+search('\\d{1,}', 'a1 b22 c333') => Match(span=(1, 2), group='1', groups=())
+findall('\\d{1,}', 'a1 b22 c333') => ['1', '22', '333']
+search('\\d{1,}', 'Hello, World!') => None
+findall('\\d{1,}', 'Hello, World!') => []
+search('\\d{1,}', 'x=1.5e-3, y=-2, z=.5') => Match(span=(2, 3), group='1', groups=())
+findall('\\d{1,}', 'x=1.5e-3, y=-2, z=.5') => ['1', '5', '3', '2', '5']
+search('\\d{1,}', 'a\nb\nc\n') => None
+findall('\\d{1,}', 'a\nb\nc\n') => []
+search('\\d{1,}', '  leading and trailing  ') => None
+findall('\\d{1,}', '  leading and trailing  ') => []
+search('\\d{1,}', 'tab\tsep\tvalues') => None
+findall('\\d{1,}', 'tab\tsep\tvalues') => []
+search('\\d{1,}', 'Prüfung der Spule') => None
+findall('\\d{1,}', 'Prüfung der Spule') => []
+search('\\d{1,}', '20°C und 5 µm') => Match(span=(0, 2), group='20', groups=())
+findall('\\d{1,}', '20°C und 5 µm') => ['20', '5']
+search('\\d{1,}', 'ÄÖÜ äöü ß') => None
+findall('\\d{1,}', 'ÄÖÜ äöü ß') => []
+search('\\d{1,}', 'Ω = 50 μΗ') => Match(span=(4, 6), group='50', groups=())
+findall('\\d{1,}', 'Ω = 50 μΗ') => ['50']
+search('\\d{1,}', '€ 1.234,56') => Match(span=(2, 3), group='1', groups=())
+findall('\\d{1,}', '€ 1.234,56') => ['1', '234', '56']
+search('\\d{1,}', 'naïve café') => None
+findall('\\d{1,}', 'naïve café') => []
+search('\\d{1,}', 'Москва 2026') => Match(span=(7, 11), group='2026', groups=())
+findall('\\d{1,}', 'Москва 2026') => ['2026']
+search('\\d{1,}', '中文 text 日本') => None
+findall('\\d{1,}', '中文 text 日本') => []
+search('\\d{1,}', 'line1\r\nline2\r\n') => Match(span=(4, 5), group='1', groups=())
+findall('\\d{1,}', 'line1\r\nline2\r\n') => ['1', '2']
+search('\\d{1,}', 'a.b*c+d?e') => None
+findall('\\d{1,}', 'a.b*c+d?e') => []
+search('\\d{1,}', 'abÄÄcd') => None
+findall('\\d{1,}', 'abÄÄcd') => []
+search('\\d{1,}', 'éééx') => None
+findall('\\d{1,}', 'éééx') => []
+search('\\s*,\\s*', '') => None
+findall('\\s*,\\s*', '') => []
+search('\\s*,\\s*', 'abc') => None
+findall('\\s*,\\s*', 'abc') => []
+search('\\s*,\\s*', 'a1 b22 c333') => None
+findall('\\s*,\\s*', 'a1 b22 c333') => []
+search('\\s*,\\s*', 'Hello, World!') => Match(span=(5, 7), group=', ', groups=())
+findall('\\s*,\\s*', 'Hello, World!') => [', ']
+search('\\s*,\\s*', 'x=1.5e-3, y=-2, z=.5') => Match(span=(8, 10), group=', ', groups=())
+findall('\\s*,\\s*', 'x=1.5e-3, y=-2, z=.5') => [', ', ', ']
+search('\\s*,\\s*', 'a\nb\nc\n') => None
+findall('\\s*,\\s*', 'a\nb\nc\n') => []
+search('\\s*,\\s*', '  leading and trailing  ') => None
+findall('\\s*,\\s*', '  leading and trailing  ') => []
+search('\\s*,\\s*', 'tab\tsep\tvalues') => None
+findall('\\s*,\\s*', 'tab\tsep\tvalues') => []
+search('\\s*,\\s*', 'Prüfung der Spule') => None
+findall('\\s*,\\s*', 'Prüfung der Spule') => []
+search('\\s*,\\s*', '20°C und 5 µm') => None
+findall('\\s*,\\s*', '20°C und 5 µm') => []
+search('\\s*,\\s*', 'ÄÖÜ äöü ß') => None
+findall('\\s*,\\s*', 'ÄÖÜ äöü ß') => []
+search('\\s*,\\s*', 'Ω = 50 μΗ') => None
+findall('\\s*,\\s*', 'Ω = 50 μΗ') => []
+search('\\s*,\\s*', '€ 1.234,56') => Match(span=(7, 8), group=',', groups=())
+findall('\\s*,\\s*', '€ 1.234,56') => [',']
+search('\\s*,\\s*', 'naïve café') => None
+findall('\\s*,\\s*', 'naïve café') => []
+search('\\s*,\\s*', 'Москва 2026') => None
+findall('\\s*,\\s*', 'Москва 2026') => []
+search('\\s*,\\s*', '中文 text 日本') => None
+findall('\\s*,\\s*', '中文 text 日本') => []
+search('\\s*,\\s*', 'line1\r\nline2\r\n') => None
+findall('\\s*,\\s*', 'line1\r\nline2\r\n') => []
+search('\\s*,\\s*', 'a.b*c+d?e') => None
+findall('\\s*,\\s*', 'a.b*c+d?e') => []
+search('\\s*,\\s*', 'abÄÄcd') => None
+findall('\\s*,\\s*', 'abÄÄcd') => []
+search('\\s*,\\s*', 'éééx') => None
+findall('\\s*,\\s*', 'éééx') => []
+search('=\\s*(\\S+)', '') => None
+findall('=\\s*(\\S+)', '') => []
+search('=\\s*(\\S+)', 'abc') => None
+findall('=\\s*(\\S+)', 'abc') => []
+search('=\\s*(\\S+)', 'a1 b22 c333') => None
+findall('=\\s*(\\S+)', 'a1 b22 c333') => []
+search('=\\s*(\\S+)', 'Hello, World!') => None
+findall('=\\s*(\\S+)', 'Hello, World!') => []
+search('=\\s*(\\S+)', 'x=1.5e-3, y=-2, z=.5') => Match(span=(1, 9), group='=1.5e-3,', groups=('1.5e-3,',))
+findall('=\\s*(\\S+)', 'x=1.5e-3, y=-2, z=.5') => ['1.5e-3,', '-2,', '.5']
+search('=\\s*(\\S+)', 'a\nb\nc\n') => None
+findall('=\\s*(\\S+)', 'a\nb\nc\n') => []
+search('=\\s*(\\S+)', '  leading and trailing  ') => None
+findall('=\\s*(\\S+)', '  leading and trailing  ') => []
+search('=\\s*(\\S+)', 'tab\tsep\tvalues') => None
+findall('=\\s*(\\S+)', 'tab\tsep\tvalues') => []
+search('=\\s*(\\S+)', 'Prüfung der Spule') => None
+findall('=\\s*(\\S+)', 'Prüfung der Spule') => []
+search('=\\s*(\\S+)', '20°C und 5 µm') => None
+findall('=\\s*(\\S+)', '20°C und 5 µm') => []
+search('=\\s*(\\S+)', 'ÄÖÜ äöü ß') => None
+findall('=\\s*(\\S+)', 'ÄÖÜ äöü ß') => []
+search('=\\s*(\\S+)', 'Ω = 50 μΗ') => Match(span=(2, 6), group='= 50', groups=('50',))
+findall('=\\s*(\\S+)', 'Ω = 50 μΗ') => ['50']
+search('=\\s*(\\S+)', '€ 1.234,56') => None
+findall('=\\s*(\\S+)', '€ 1.234,56') => []
+search('=\\s*(\\S+)', 'naïve café') => None
+findall('=\\s*(\\S+)', 'naïve café') => []
+search('=\\s*(\\S+)', 'Москва 2026') => None
+findall('=\\s*(\\S+)', 'Москва 2026') => []
+search('=\\s*(\\S+)', '中文 text 日本') => None
+findall('=\\s*(\\S+)', '中文 text 日本') => []
+search('=\\s*(\\S+)', 'line1\r\nline2\r\n') => None
+findall('=\\s*(\\S+)', 'line1\r\nline2\r\n') => []
+search('=\\s*(\\S+)', 'a.b*c+d?e') => None
+findall('=\\s*(\\S+)', 'a.b*c+d?e') => []
+search('=\\s*(\\S+)', 'abÄÄcd') => None
+findall('=\\s*(\\S+)', 'abÄÄcd') => []
+search('=\\s*(\\S+)', 'éééx') => None
+findall('=\\s*(\\S+)', 'éééx') => []
+search('[^\\n]+', '') => None
+findall('[^\\n]+', '') => []
+search('[^\\n]+', 'abc') => Match(span=(0, 3), group='abc', groups=())
+findall('[^\\n]+', 'abc') => ['abc']
+search('[^\\n]+', 'a1 b22 c333') => Match(span=(0, 11), group='a1 b22 c333', groups=())
+findall('[^\\n]+', 'a1 b22 c333') => ['a1 b22 c333']
+search('[^\\n]+', 'Hello, World!') => Match(span=(0, 13), group='Hello, World!', groups=())
+findall('[^\\n]+', 'Hello, World!') => ['Hello, World!']
+search('[^\\n]+', 'x=1.5e-3, y=-2, z=.5') => Match(span=(0, 20), group='x=1.5e-3, y=-2, z=.5', groups=())
+findall('[^\\n]+', 'x=1.5e-3, y=-2, z=.5') => ['x=1.5e-3, y=-2, z=.5']
+search('[^\\n]+', 'a\nb\nc\n') => Match(span=(0, 1), group='a', groups=())
+findall('[^\\n]+', 'a\nb\nc\n') => ['a', 'b', 'c']
+search('[^\\n]+', '  leading and trailing  ') => Match(span=(0, 24), group='  leading and trailing  ', groups=())
+findall('[^\\n]+', '  leading and trailing  ') => ['  leading and trailing  ']
+search('[^\\n]+', 'tab\tsep\tvalues') => Match(span=(0, 14), group='tab\tsep\tvalues', groups=())
+findall('[^\\n]+', 'tab\tsep\tvalues') => ['tab\tsep\tvalues']
+search('[^\\n]+', 'Prüfung der Spule') => Match(span=(0, 17), group='Prüfung der Spule', groups=())
+findall('[^\\n]+', 'Prüfung der Spule') => ['Prüfung der Spule']
+search('[^\\n]+', '20°C und 5 µm') => Match(span=(0, 13), group='20°C und 5 µm', groups=())
+findall('[^\\n]+', '20°C und 5 µm') => ['20°C und 5 µm']
+search('[^\\n]+', 'ÄÖÜ äöü ß') => Match(span=(0, 9), group='ÄÖÜ äöü ß', groups=())
+findall('[^\\n]+', 'ÄÖÜ äöü ß') => ['ÄÖÜ äöü ß']
+search('[^\\n]+', 'Ω = 50 μΗ') => Match(span=(0, 9), group='Ω = 50 μΗ', groups=())
+findall('[^\\n]+', 'Ω = 50 μΗ') => ['Ω = 50 μΗ']
+search('[^\\n]+', '€ 1.234,56') => Match(span=(0, 10), group='€ 1.234,56', groups=())
+findall('[^\\n]+', '€ 1.234,56') => ['€ 1.234,56']
+search('[^\\n]+', 'naïve café') => Match(span=(0, 10), group='naïve café', groups=())
+findall('[^\\n]+', 'naïve café') => ['naïve café']
+search('[^\\n]+', 'Москва 2026') => Match(span=(0, 11), group='Москва 2026', groups=())
+findall('[^\\n]+', 'Москва 2026') => ['Москва 2026']
+search('[^\\n]+', '中文 text 日本') => Match(span=(0, 10), group='中文 text 日本', groups=())
+findall('[^\\n]+', '中文 text 日本') => ['中文 text 日本']
+search('[^\\n]+', 'line1\r\nline2\r\n') => Match(span=(0, 6), group='line1\r', groups=())
+findall('[^\\n]+', 'line1\r\nline2\r\n') => ['line1\r', 'line2\r']
+search('[^\\n]+', 'a.b*c+d?e') => Match(span=(0, 9), group='a.b*c+d?e', groups=())
+findall('[^\\n]+', 'a.b*c+d?e') => ['a.b*c+d?e']
+search('[^\\n]+', 'abÄÄcd') => Match(span=(0, 6), group='abÄÄcd', groups=())
+findall('[^\\n]+', 'abÄÄcd') => ['abÄÄcd']
+search('[^\\n]+', 'éééx') => Match(span=(0, 4), group='éééx', groups=())
+findall('[^\\n]+', 'éééx') => ['éééx']
+search('(\\w)(\\w)?', '') => None
+findall('(\\w)(\\w)?', '') => []
+search('(\\w)(\\w)?', 'abc') => Match(span=(0, 2), group='ab', groups=('a', 'b'))
+findall('(\\w)(\\w)?', 'abc') => [('a', 'b'), ('c', '')]
+search('(\\w)(\\w)?', 'a1 b22 c333') => Match(span=(0, 2), group='a1', groups=('a', '1'))
+findall('(\\w)(\\w)?', 'a1 b22 c333') => [('a', '1'), ('b', '2'), ('2', ''), ('c', '3'), ('3', '3')]
+search('(\\w)(\\w)?', 'Hello, World!') => Match(span=(0, 2), group='He', groups=('H', 'e'))
+findall('(\\w)(\\w)?', 'Hello, World!') => [('H', 'e'), ('l', 'l'), ('o', ''), ('W', 'o'), ('r', 'l'), ('d', '')]
+search('(\\w)(\\w)?', 'x=1.5e-3, y=-2, z=.5') => Match(span=(0, 1), group='x', groups=('x', None))
+findall('(\\w)(\\w)?', 'x=1.5e-3, y=-2, z=.5') => [('x', ''), ('1', ''), ('5', 'e'), ('3', ''), ('y', ''), ('2', ''), ('z', ''), ('5', '')]
+search('(\\w)(\\w)?', 'a\nb\nc\n') => Match(span=(0, 1), group='a', groups=('a', None))
+findall('(\\w)(\\w)?', 'a\nb\nc\n') => [('a', ''), ('b', ''), ('c', '')]
+search('(\\w)(\\w)?', '  leading and trailing  ') => Match(span=(2, 4), group='le', groups=('l', 'e'))
+findall('(\\w)(\\w)?', '  leading and trailing  ') => [('l', 'e'), ('a', 'd'), ('i', 'n'), ('g', ''), ('a', 'n'), ('d', ''), ('t', 'r'), ('a', 'i'), ('l', 'i'), ('n', 'g')]
+search('(\\w)(\\w)?', 'tab\tsep\tvalues') => Match(span=(0, 2), group='ta', groups=('t', 'a'))
+findall('(\\w)(\\w)?', 'tab\tsep\tvalues') => [('t', 'a'), ('b', ''), ('s', 'e'), ('p', ''), ('v', 'a'), ('l', 'u'), ('e', 's')]
+search('(\\w)(\\w)?', 'Prüfung der Spule') => Match(span=(0, 2), group='Pr', groups=('P', 'r'))
+findall('(\\w)(\\w)?', 'Prüfung der Spule') => [('P', 'r'), ('ü', 'f'), ('u', 'n'), ('g', ''), ('d', 'e'), ('r', ''), ('S', 'p'), ('u', 'l'), ('e', '')]
+search('(\\w)(\\w)?', '20°C und 5 µm') => Match(span=(0, 2), group='20', groups=('2', '0'))
+findall('(\\w)(\\w)?', '20°C und 5 µm') => [('2', '0'), ('C', ''), ('u', 'n'), ('d', ''), ('5', ''), ('µ', 'm')]
+search('(\\w)(\\w)?', 'ÄÖÜ äöü ß') => Match(span=(0, 2), group='ÄÖ', groups=('Ä', 'Ö'))
+findall('(\\w)(\\w)?', 'ÄÖÜ äöü ß') => [('Ä', 'Ö'), ('Ü', ''), ('ä', 'ö'), ('ü', ''), ('ß', '')]
+search('(\\w)(\\w)?', 'Ω = 50 μΗ') => Match(span=(0, 1), group='Ω', groups=('Ω', None))
+findall('(\\w)(\\w)?', 'Ω = 50 μΗ') => [('Ω', ''), ('5', '0'), ('μ', 'Η')]
+search('(\\w)(\\w)?', '€ 1.234,56') => Match(span=(2, 3), group='1', groups=('1', None))
+findall('(\\w)(\\w)?', '€ 1.234,56') => [('1', ''), ('2', '3'), ('4', ''), ('5', '6')]
+search('(\\w)(\\w)?', 'naïve café') => Match(span=(0, 2), group='na', groups=('n', 'a'))
+findall('(\\w)(\\w)?', 'naïve café') => [('n', 'a'), ('ï', 'v'), ('e', ''), ('c', 'a'), ('f', 'é')]
+search('(\\w)(\\w)?', 'Москва 2026') => Match(span=(0, 2), group='Мо', groups=('М', 'о'))
+findall('(\\w)(\\w)?', 'Москва 2026') => [('М', 'о'), ('с', 'к'), ('в', 'а'), ('2', '0'), ('2', '6')]
+search('(\\w)(\\w)?', '中文 text 日本') => Match(span=(0, 2), group='中文', groups=('中', '文'))
+findall('(\\w)(\\w)?', '中文 text 日本') => [('中', '文'), ('t', 'e'), ('x', 't'), ('日', '本')]
+search('(\\w)(\\w)?', 'line1\r\nline2\r\n') => Match(span=(0, 2), group='li', groups=('l', 'i'))
+findall('(\\w)(\\w)?', 'line1\r\nline2\r\n') => [('l', 'i'), ('n', 'e'), ('1', ''), ('l', 'i'), ('n', 'e'), ('2', '')]
+search('(\\w)(\\w)?', 'a.b*c+d?e') => Match(span=(0, 1), group='a', groups=('a', None))
+findall('(\\w)(\\w)?', 'a.b*c+d?e') => [('a', ''), ('b', ''), ('c', ''), ('d', ''), ('e', '')]
+search('(\\w)(\\w)?', 'abÄÄcd') => Match(span=(0, 2), group='ab', groups=('a', 'b'))
+findall('(\\w)(\\w)?', 'abÄÄcd') => [('a', 'b'), ('Ä', 'Ä'), ('c', 'd')]
+search('(\\w)(\\w)?', 'éééx') => Match(span=(0, 2), group='éé', groups=('é', 'é'))
+findall('(\\w)(\\w)?', 'éééx') => [('é', 'é'), ('é', 'x')]
+search('\\.', '') => None
+findall('\\.', '') => []
+search('\\.', 'abc') => None
+findall('\\.', 'abc') => []
+search('\\.', 'a1 b22 c333') => None
+findall('\\.', 'a1 b22 c333') => []
+search('\\.', 'Hello, World!') => None
+findall('\\.', 'Hello, World!') => []
+search('\\.', 'x=1.5e-3, y=-2, z=.5') => Match(span=(3, 4), group='.', groups=())
+findall('\\.', 'x=1.5e-3, y=-2, z=.5') => ['.', '.']
+search('\\.', 'a\nb\nc\n') => None
+findall('\\.', 'a\nb\nc\n') => []
+search('\\.', '  leading and trailing  ') => None
+findall('\\.', '  leading and trailing  ') => []
+search('\\.', 'tab\tsep\tvalues') => None
+findall('\\.', 'tab\tsep\tvalues') => []
+search('\\.', 'Prüfung der Spule') => None
+findall('\\.', 'Prüfung der Spule') => []
+search('\\.', '20°C und 5 µm') => None
+findall('\\.', '20°C und 5 µm') => []
+search('\\.', 'ÄÖÜ äöü ß') => None
+findall('\\.', 'ÄÖÜ äöü ß') => []
+search('\\.', 'Ω = 50 μΗ') => None
+findall('\\.', 'Ω = 50 μΗ') => []
+search('\\.', '€ 1.234,56') => Match(span=(3, 4), group='.', groups=())
+findall('\\.', '€ 1.234,56') => ['.']
+search('\\.', 'naïve café') => None
+findall('\\.', 'naïve café') => []
+search('\\.', 'Москва 2026') => None
+findall('\\.', 'Москва 2026') => []
+search('\\.', '中文 text 日本') => None
+findall('\\.', '中文 text 日本') => []
+search('\\.', 'line1\r\nline2\r\n') => None
+findall('\\.', 'line1\r\nline2\r\n') => []
+search('\\.', 'a.b*c+d?e') => Match(span=(1, 2), group='.', groups=())
+findall('\\.', 'a.b*c+d?e') => ['.']
+search('\\.', 'abÄÄcd') => None
+findall('\\.', 'abÄÄcd') => []
+search('\\.', 'éééx') => None
+findall('\\.', 'éééx') => []
+search('[.]', '') => None
+findall('[.]', '') => []
+search('[.]', 'abc') => None
+findall('[.]', 'abc') => []
+search('[.]', 'a1 b22 c333') => None
+findall('[.]', 'a1 b22 c333') => []
+search('[.]', 'Hello, World!') => None
+findall('[.]', 'Hello, World!') => []
+search('[.]', 'x=1.5e-3, y=-2, z=.5') => Match(span=(3, 4), group='.', groups=())
+findall('[.]', 'x=1.5e-3, y=-2, z=.5') => ['.', '.']
+search('[.]', 'a\nb\nc\n') => None
+findall('[.]', 'a\nb\nc\n') => []
+search('[.]', '  leading and trailing  ') => None
+findall('[.]', '  leading and trailing  ') => []
+search('[.]', 'tab\tsep\tvalues') => None
+findall('[.]', 'tab\tsep\tvalues') => []
+search('[.]', 'Prüfung der Spule') => None
+findall('[.]', 'Prüfung der Spule') => []
+search('[.]', '20°C und 5 µm') => None
+findall('[.]', '20°C und 5 µm') => []
+search('[.]', 'ÄÖÜ äöü ß') => None
+findall('[.]', 'ÄÖÜ äöü ß') => []
+search('[.]', 'Ω = 50 μΗ') => None
+findall('[.]', 'Ω = 50 μΗ') => []
+search('[.]', '€ 1.234,56') => Match(span=(3, 4), group='.', groups=())
+findall('[.]', '€ 1.234,56') => ['.']
+search('[.]', 'naïve café') => None
+findall('[.]', 'naïve café') => []
+search('[.]', 'Москва 2026') => None
+findall('[.]', 'Москва 2026') => []
+search('[.]', '中文 text 日本') => None
+findall('[.]', '中文 text 日本') => []
+search('[.]', 'line1\r\nline2\r\n') => None
+findall('[.]', 'line1\r\nline2\r\n') => []
+search('[.]', 'a.b*c+d?e') => Match(span=(1, 2), group='.', groups=())
+findall('[.]', 'a.b*c+d?e') => ['.']
+search('[.]', 'abÄÄcd') => None
+findall('[.]', 'abÄÄcd') => []
+search('[.]', 'éééx') => None
+findall('[.]', 'éééx') => []
+search('\\n', '') => None
+findall('\\n', '') => []
+search('\\n', 'abc') => None
+findall('\\n', 'abc') => []
+search('\\n', 'a1 b22 c333') => None
+findall('\\n', 'a1 b22 c333') => []
+search('\\n', 'Hello, World!') => None
+findall('\\n', 'Hello, World!') => []
+search('\\n', 'x=1.5e-3, y=-2, z=.5') => None
+findall('\\n', 'x=1.5e-3, y=-2, z=.5') => []
+search('\\n', 'a\nb\nc\n') => Match(span=(1, 2), group='\n', groups=())
+findall('\\n', 'a\nb\nc\n') => ['\n', '\n', '\n']
+search('\\n', '  leading and trailing  ') => None
+findall('\\n', '  leading and trailing  ') => []
+search('\\n', 'tab\tsep\tvalues') => None
+findall('\\n', 'tab\tsep\tvalues') => []
+search('\\n', 'Prüfung der Spule') => None
+findall('\\n', 'Prüfung der Spule') => []
+search('\\n', '20°C und 5 µm') => None
+findall('\\n', '20°C und 5 µm') => []
+search('\\n', 'ÄÖÜ äöü ß') => None
+findall('\\n', 'ÄÖÜ äöü ß') => []
+search('\\n', 'Ω = 50 μΗ') => None
+findall('\\n', 'Ω = 50 μΗ') => []
+search('\\n', '€ 1.234,56') => None
+findall('\\n', '€ 1.234,56') => []
+search('\\n', 'naïve café') => None
+findall('\\n', 'naïve café') => []
+search('\\n', 'Москва 2026') => None
+findall('\\n', 'Москва 2026') => []
+search('\\n', '中文 text 日本') => None
+findall('\\n', '中文 text 日本') => []
+search('\\n', 'line1\r\nline2\r\n') => Match(span=(6, 7), group='\n', groups=())
+findall('\\n', 'line1\r\nline2\r\n') => ['\n', '\n']
+search('\\n', 'a.b*c+d?e') => None
+findall('\\n', 'a.b*c+d?e') => []
+search('\\n', 'abÄÄcd') => None
+findall('\\n', 'abÄÄcd') => []
+search('\\n', 'éééx') => None
+findall('\\n', 'éééx') => []
+search('\\r?\\n', '') => None
+findall('\\r?\\n', '') => []
+search('\\r?\\n', 'abc') => None
+findall('\\r?\\n', 'abc') => []
+search('\\r?\\n', 'a1 b22 c333') => None
+findall('\\r?\\n', 'a1 b22 c333') => []
+search('\\r?\\n', 'Hello, World!') => None
+findall('\\r?\\n', 'Hello, World!') => []
+search('\\r?\\n', 'x=1.5e-3, y=-2, z=.5') => None
+findall('\\r?\\n', 'x=1.5e-3, y=-2, z=.5') => []
+search('\\r?\\n', 'a\nb\nc\n') => Match(span=(1, 2), group='\n', groups=())
+findall('\\r?\\n', 'a\nb\nc\n') => ['\n', '\n', '\n']
+search('\\r?\\n', '  leading and trailing  ') => None
+findall('\\r?\\n', '  leading and trailing  ') => []
+search('\\r?\\n', 'tab\tsep\tvalues') => None
+findall('\\r?\\n', 'tab\tsep\tvalues') => []
+search('\\r?\\n', 'Prüfung der Spule') => None
+findall('\\r?\\n', 'Prüfung der Spule') => []
+search('\\r?\\n', '20°C und 5 µm') => None
+findall('\\r?\\n', '20°C und 5 µm') => []
+search('\\r?\\n', 'ÄÖÜ äöü ß') => None
+findall('\\r?\\n', 'ÄÖÜ äöü ß') => []
+search('\\r?\\n', 'Ω = 50 μΗ') => None
+findall('\\r?\\n', 'Ω = 50 μΗ') => []
+search('\\r?\\n', '€ 1.234,56') => None
+findall('\\r?\\n', '€ 1.234,56') => []
+search('\\r?\\n', 'naïve café') => None
+findall('\\r?\\n', 'naïve café') => []
+search('\\r?\\n', 'Москва 2026') => None
+findall('\\r?\\n', 'Москва 2026') => []
+search('\\r?\\n', '中文 text 日本') => None
+findall('\\r?\\n', '中文 text 日本') => []
+search('\\r?\\n', 'line1\r\nline2\r\n') => Match(span=(5, 7), group='\r\n', groups=())
+findall('\\r?\\n', 'line1\r\nline2\r\n') => ['\r\n', '\r\n']
+search('\\r?\\n', 'a.b*c+d?e') => None
+findall('\\r?\\n', 'a.b*c+d?e') => []
+search('\\r?\\n', 'abÄÄcd') => None
+findall('\\r?\\n', 'abÄÄcd') => []
+search('\\r?\\n', 'éééx') => None
+findall('\\r?\\n', 'éééx') => []
+search('[一-鿿]+', '') => None
+findall('[一-鿿]+', '') => []
+search('[一-鿿]+', 'abc') => None
+findall('[一-鿿]+', 'abc') => []
+search('[一-鿿]+', 'a1 b22 c333') => None
+findall('[一-鿿]+', 'a1 b22 c333') => []
+search('[一-鿿]+', 'Hello, World!') => None
+findall('[一-鿿]+', 'Hello, World!') => []
+search('[一-鿿]+', 'x=1.5e-3, y=-2, z=.5') => None
+findall('[一-鿿]+', 'x=1.5e-3, y=-2, z=.5') => []
+search('[一-鿿]+', 'a\nb\nc\n') => None
+findall('[一-鿿]+', 'a\nb\nc\n') => []
+search('[一-鿿]+', '  leading and trailing  ') => None
+findall('[一-鿿]+', '  leading and trailing  ') => []
+search('[一-鿿]+', 'tab\tsep\tvalues') => None
+findall('[一-鿿]+', 'tab\tsep\tvalues') => []
+search('[一-鿿]+', 'Prüfung der Spule') => None
+findall('[一-鿿]+', 'Prüfung der Spule') => []
+search('[一-鿿]+', '20°C und 5 µm') => None
+findall('[一-鿿]+', '20°C und 5 µm') => []
+search('[一-鿿]+', 'ÄÖÜ äöü ß') => None
+findall('[一-鿿]+', 'ÄÖÜ äöü ß') => []
+search('[一-鿿]+', 'Ω = 50 μΗ') => None
+findall('[一-鿿]+', 'Ω = 50 μΗ') => []
+search('[一-鿿]+', '€ 1.234,56') => None
+findall('[一-鿿]+', '€ 1.234,56') => []
+search('[一-鿿]+', 'naïve café') => None
+findall('[一-鿿]+', 'naïve café') => []
+search('[一-鿿]+', 'Москва 2026') => None
+findall('[一-鿿]+', 'Москва 2026') => []
+search('[一-鿿]+', '中文 text 日本') => Match(span=(0, 2), group='中文', groups=())
+findall('[一-鿿]+', '中文 text 日本') => ['中文', '日本']
+search('[一-鿿]+', 'line1\r\nline2\r\n') => None
+findall('[一-鿿]+', 'line1\r\nline2\r\n') => []
+search('[一-鿿]+', 'a.b*c+d?e') => None
+findall('[一-鿿]+', 'a.b*c+d?e') => []
+search('[一-鿿]+', 'abÄÄcd') => None
+findall('[一-鿿]+', 'abÄÄcd') => []
+search('[一-鿿]+', 'éééx') => None
+findall('[一-鿿]+', 'éééx') => []
+search('[Ѐ-ӿ]+', '') => None
+findall('[Ѐ-ӿ]+', '') => []
+search('[Ѐ-ӿ]+', 'abc') => None
+findall('[Ѐ-ӿ]+', 'abc') => []
+search('[Ѐ-ӿ]+', 'a1 b22 c333') => None
+findall('[Ѐ-ӿ]+', 'a1 b22 c333') => []
+search('[Ѐ-ӿ]+', 'Hello, World!') => None
+findall('[Ѐ-ӿ]+', 'Hello, World!') => []
+search('[Ѐ-ӿ]+', 'x=1.5e-3, y=-2, z=.5') => None
+findall('[Ѐ-ӿ]+', 'x=1.5e-3, y=-2, z=.5') => []
+search('[Ѐ-ӿ]+', 'a\nb\nc\n') => None
+findall('[Ѐ-ӿ]+', 'a\nb\nc\n') => []
+search('[Ѐ-ӿ]+', '  leading and trailing  ') => None
+findall('[Ѐ-ӿ]+', '  leading and trailing  ') => []
+search('[Ѐ-ӿ]+', 'tab\tsep\tvalues') => None
+findall('[Ѐ-ӿ]+', 'tab\tsep\tvalues') => []
+search('[Ѐ-ӿ]+', 'Prüfung der Spule') => None
+findall('[Ѐ-ӿ]+', 'Prüfung der Spule') => []
+search('[Ѐ-ӿ]+', '20°C und 5 µm') => None
+findall('[Ѐ-ӿ]+', '20°C und 5 µm') => []
+search('[Ѐ-ӿ]+', 'ÄÖÜ äöü ß') => None
+findall('[Ѐ-ӿ]+', 'ÄÖÜ äöü ß') => []
+search('[Ѐ-ӿ]+', 'Ω = 50 μΗ') => None
+findall('[Ѐ-ӿ]+', 'Ω = 50 μΗ') => []
+search('[Ѐ-ӿ]+', '€ 1.234,56') => None
+findall('[Ѐ-ӿ]+', '€ 1.234,56') => []
+search('[Ѐ-ӿ]+', 'naïve café') => None
+findall('[Ѐ-ӿ]+', 'naïve café') => []
+search('[Ѐ-ӿ]+', 'Москва 2026') => Match(span=(0, 6), group='Москва', groups=())
+findall('[Ѐ-ӿ]+', 'Москва 2026') => ['Москва']
+search('[Ѐ-ӿ]+', '中文 text 日本') => None
+findall('[Ѐ-ӿ]+', '中文 text 日本') => []
+search('[Ѐ-ӿ]+', 'line1\r\nline2\r\n') => None
+findall('[Ѐ-ӿ]+', 'line1\r\nline2\r\n') => []
+search('[Ѐ-ӿ]+', 'a.b*c+d?e') => None
+findall('[Ѐ-ӿ]+', 'a.b*c+d?e') => []
+search('[Ѐ-ӿ]+', 'abÄÄcd') => None
+findall('[Ѐ-ӿ]+', 'abÄÄcd') => []
+search('[Ѐ-ӿ]+', 'éééx') => None
+findall('[Ѐ-ӿ]+', 'éééx') => []
+search('x*', '') => Match(span=(0, 0), group='', groups=())
+findall('x*', '') => ['']
+search('x*', 'abc') => Match(span=(0, 0), group='', groups=())
+findall('x*', 'abc') => ['', '', '', '']
+search('x*', 'a1 b22 c333') => Match(span=(0, 0), group='', groups=())
+findall('x*', 'a1 b22 c333') => ['', '', '', '', '', '', '', '', '', '', '', '']
+search('x*', 'Hello, World!') => Match(span=(0, 0), group='', groups=())
+findall('x*', 'Hello, World!') => ['', '', '', '', '', '', '', '', '', '', '', '', '', '']
+search('x*', 'x=1.5e-3, y=-2, z=.5') => Match(span=(0, 1), group='x', groups=())
+findall('x*', 'x=1.5e-3, y=-2, z=.5') => ['x', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']
+search('x*', 'a\nb\nc\n') => Match(span=(0, 0), group='', groups=())
+findall('x*', 'a\nb\nc\n') => ['', '', '', '', '', '', '']
+search('x*', '  leading and trailing  ') => Match(span=(0, 0), group='', groups=())
+findall('x*', '  leading and trailing  ') => ['', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']
+search('x*', 'tab\tsep\tvalues') => Match(span=(0, 0), group='', groups=())
+findall('x*', 'tab\tsep\tvalues') => ['', '', '', '', '', '', '', '', '', '', '', '', '', '', '']
+search('x*', 'Prüfung der Spule') => Match(span=(0, 0), group='', groups=())
+findall('x*', 'Prüfung der Spule') => ['', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']
+search('x*', '20°C und 5 µm') => Match(span=(0, 0), group='', groups=())
+findall('x*', '20°C und 5 µm') => ['', '', '', '', '', '', '', '', '', '', '', '', '', '']
+search('x*', 'ÄÖÜ äöü ß') => Match(span=(0, 0), group='', groups=())
+findall('x*', 'ÄÖÜ äöü ß') => ['', '', '', '', '', '', '', '', '', '']
+search('x*', 'Ω = 50 μΗ') => Match(span=(0, 0), group='', groups=())
+findall('x*', 'Ω = 50 μΗ') => ['', '', '', '', '', '', '', '', '', '']
+search('x*', '€ 1.234,56') => Match(span=(0, 0), group='', groups=())
+findall('x*', '€ 1.234,56') => ['', '', '', '', '', '', '', '', '', '', '']
+search('x*', 'naïve café') => Match(span=(0, 0), group='', groups=())
+findall('x*', 'naïve café') => ['', '', '', '', '', '', '', '', '', '', '']
+search('x*', 'Москва 2026') => Match(span=(0, 0), group='', groups=())
+findall('x*', 'Москва 2026') => ['', '', '', '', '', '', '', '', '', '', '', '']
+search('x*', '中文 text 日本') => Match(span=(0, 0), group='', groups=())
+findall('x*', '中文 text 日本') => ['', '', '', '', '', 'x', '', '', '', '', '']
+search('x*', 'line1\r\nline2\r\n') => Match(span=(0, 0), group='', groups=())
+findall('x*', 'line1\r\nline2\r\n') => ['', '', '', '', '', '', '', '', '', '', '', '', '', '', '']
+search('x*', 'a.b*c+d?e') => Match(span=(0, 0), group='', groups=())
+findall('x*', 'a.b*c+d?e') => ['', '', '', '', '', '', '', '', '', '']
+search('x*', 'abÄÄcd') => Match(span=(0, 0), group='', groups=())
+findall('x*', 'abÄÄcd') => ['', '', '', '', '', '', '']
+search('x*', 'éééx') => Match(span=(0, 0), group='', groups=())
+findall('x*', 'éééx') => ['', '', '', 'x', '']
+search('\\$|\\^', '') => None
+findall('\\$|\\^', '') => []
+search('\\$|\\^', 'abc') => None
+findall('\\$|\\^', 'abc') => []
+search('\\$|\\^', 'a1 b22 c333') => None
+findall('\\$|\\^', 'a1 b22 c333') => []
+search('\\$|\\^', 'Hello, World!') => None
+findall('\\$|\\^', 'Hello, World!') => []
+search('\\$|\\^', 'x=1.5e-3, y=-2, z=.5') => None
+findall('\\$|\\^', 'x=1.5e-3, y=-2, z=.5') => []
+search('\\$|\\^', 'a\nb\nc\n') => None
+findall('\\$|\\^', 'a\nb\nc\n') => []
+search('\\$|\\^', '  leading and trailing  ') => None
+findall('\\$|\\^', '  leading and trailing  ') => []
+search('\\$|\\^', 'tab\tsep\tvalues') => None
+findall('\\$|\\^', 'tab\tsep\tvalues') => []
+search('\\$|\\^', 'Prüfung der Spule') => None
+findall('\\$|\\^', 'Prüfung der Spule') => []
+search('\\$|\\^', '20°C und 5 µm') => None
+findall('\\$|\\^', '20°C und 5 µm') => []
+search('\\$|\\^', 'ÄÖÜ äöü ß') => None
+findall('\\$|\\^', 'ÄÖÜ äöü ß') => []
+search('\\$|\\^', 'Ω = 50 μΗ') => None
+findall('\\$|\\^', 'Ω = 50 μΗ') => []
+search('\\$|\\^', '€ 1.234,56') => None
+findall('\\$|\\^', '€ 1.234,56') => []
+search('\\$|\\^', 'naïve café') => None
+findall('\\$|\\^', 'naïve café') => []
+search('\\$|\\^', 'Москва 2026') => None
+findall('\\$|\\^', 'Москва 2026') => []
+search('\\$|\\^', '中文 text 日本') => None
+findall('\\$|\\^', '中文 text 日本') => []
+search('\\$|\\^', 'line1\r\nline2\r\n') => None
+findall('\\$|\\^', 'line1\r\nline2\r\n') => []
+search('\\$|\\^', 'a.b*c+d?e') => None
+findall('\\$|\\^', 'a.b*c+d?e') => []
+search('\\$|\\^', 'abÄÄcd') => None
+findall('\\$|\\^', 'abÄÄcd') => []
+search('\\$|\\^', 'éééx') => None
+findall('\\$|\\^', 'éééx') => []
+search('[\\]\\[]', '') => None
+findall('[\\]\\[]', '') => []
+search('[\\]\\[]', 'abc') => None
+findall('[\\]\\[]', 'abc') => []
+search('[\\]\\[]', 'a1 b22 c333') => None
+findall('[\\]\\[]', 'a1 b22 c333') => []
+search('[\\]\\[]', 'Hello, World!') => None
+findall('[\\]\\[]', 'Hello, World!') => []
+search('[\\]\\[]', 'x=1.5e-3, y=-2, z=.5') => None
+findall('[\\]\\[]', 'x=1.5e-3, y=-2, z=.5') => []
+search('[\\]\\[]', 'a\nb\nc\n') => None
+findall('[\\]\\[]', 'a\nb\nc\n') => []
+search('[\\]\\[]', '  leading and trailing  ') => None
+findall('[\\]\\[]', '  leading and trailing  ') => []
+search('[\\]\\[]', 'tab\tsep\tvalues') => None
+findall('[\\]\\[]', 'tab\tsep\tvalues') => []
+search('[\\]\\[]', 'Prüfung der Spule') => None
+findall('[\\]\\[]', 'Prüfung der Spule') => []
+search('[\\]\\[]', '20°C und 5 µm') => None
+findall('[\\]\\[]', '20°C und 5 µm') => []
+search('[\\]\\[]', 'ÄÖÜ äöü ß') => None
+findall('[\\]\\[]', 'ÄÖÜ äöü ß') => []
+search('[\\]\\[]', 'Ω = 50 μΗ') => None
+findall('[\\]\\[]', 'Ω = 50 μΗ') => []
+search('[\\]\\[]', '€ 1.234,56') => None
+findall('[\\]\\[]', '€ 1.234,56') => []
+search('[\\]\\[]', 'naïve café') => None
+findall('[\\]\\[]', 'naïve café') => []
+search('[\\]\\[]', 'Москва 2026') => None
+findall('[\\]\\[]', 'Москва 2026') => []
+search('[\\]\\[]', '中文 text 日本') => None
+findall('[\\]\\[]', '中文 text 日本') => []
+search('[\\]\\[]', 'line1\r\nline2\r\n') => None
+findall('[\\]\\[]', 'line1\r\nline2\r\n') => []
+search('[\\]\\[]', 'a.b*c+d?e') => None
+findall('[\\]\\[]', 'a.b*c+d?e') => []
+search('[\\]\\[]', 'abÄÄcd') => None
+findall('[\\]\\[]', 'abÄÄcd') => []
+search('[\\]\\[]', 'éééx') => None
+findall('[\\]\\[]', 'éééx') => []
+search('hello', 'HeLLo world', 2) => Match(span=(0, 5), group='HeLLo', groups=())
+findall('hello', 'HeLLo world', 2) => ['HeLLo']
+search('[a-c]+', 'xABCabcx', 2) => Match(span=(1, 7), group='ABCabc', groups=())
+findall('[a-c]+', 'xABCabcx', 2) => ['ABCabc']
+search('äö', 'ÄÖ', 2) => Match(span=(0, 2), group='ÄÖ', groups=())
+findall('äö', 'ÄÖ', 2) => ['ÄÖ']
+search('[à-ÿ]+', 'ÀÉé', 2) => Match(span=(0, 3), group='ÀÉé', groups=())
+findall('[à-ÿ]+', 'ÀÉé', 2) => ['ÀÉé']
+search('straße', 'STRAßE', 2) => Match(span=(0, 6), group='STRAßE', groups=())
+findall('straße', 'STRAßE', 2) => ['STRAßE']
+search('ω', 'Ω', 2) => Match(span=(0, 1), group='Ω', groups=())
+findall('ω', 'Ω', 2) => ['Ω']
+search('[^a]+', 'bAaB', 2) => Match(span=(0, 1), group='b', groups=())
+findall('[^a]+', 'bAaB', 2) => ['b', 'B']
+search('k', 'K', 2) => Match(span=(0, 1), group='K', groups=())
+findall('k', 'K', 2) => ['K']
+search('a.b', 'a\nb', 16) => Match(span=(0, 3), group='a\nb', groups=())
+findall('a.b', 'a\nb', 16) => ['a\nb']
+search('a.b', 'a\nb', 0) => None
+findall('a.b', 'a\nb', 0) => []
+search('.+', 'x\ny', 16) => Match(span=(0, 3), group='x\ny', groups=())
+findall('.+', 'x\ny', 16) => ['x\ny']
+search('a  b # comment', 'ab', 64) => Match(span=(0, 2), group='ab', groups=())
+findall('a  b # comment', 'ab', 64) => ['ab']
+search('(\\d+) \\s* = \\s* (\\d+)   # pairs', '3 = 4', 64) => Match(span=(0, 5), group='3 = 4', groups=('3', '4'))
+findall('(\\d+) \\s* = \\s* (\\d+)   # pairs', '3 = 4', 64) => [('3', '4')]
+search('[ ]x', ' x', 64) => Match(span=(0, 2), group=' x', groups=())
+findall('[ ]x', ' x', 64) => [' x']
+search('a\\ b', 'a b', 64) => Match(span=(0, 3), group='a b', groups=())
+findall('a\\ b', 'a b', 64) => ['a b']
+search('\\w+', 'äbc', 256) => Match(span=(1, 3), group='bc', groups=())
+findall('\\w+', 'äbc', 256) => ['bc']
+search('(?i)abc', 'ABC', 0) => Match(span=(0, 3), group='ABC', groups=())
+findall('(?i)abc', 'ABC', 0) => ['ABC']
+search('(?s)a.b', 'a\nb', 0) => Match(span=(0, 3), group='a\nb', groups=())
+findall('(?s)a.b', 'a\nb', 0) => ['a\nb']
+search('(?x) a b ', 'ab', 0) => Match(span=(0, 2), group='ab', groups=())
+findall('(?x) a b ', 'ab', 0) => ['ab']
+search('(?a)\\w+', 'äb', 0) => Match(span=(1, 2), group='b', groups=())
+findall('(?a)\\w+', 'äb', 0) => ['b']
+search('(?is)a.B', 'A\nb', 0) => Match(span=(0, 3), group='A\nb', groups=())
+findall('(?is)a.B', 'A\nb', 0) => ['A\nb']
+search('[\\d]+', '12a', 2) => Match(span=(0, 2), group='12', groups=())
+findall('[\\d]+', '12a', 2) => ['12']
+search('b$', 'ab\n') => Match(span=(1, 2), group='b', groups=())
+findall('b$', 'ab\n') => ['b']
+match('b$', 'ab\n') => None
+search('b$', 'ab') => Match(span=(1, 2), group='b', groups=())
+findall('b$', 'ab') => ['b']
+match('b$', 'ab') => None
+search('b$', 'ab\n\n') => None
+findall('b$', 'ab\n\n') => []
+match('b$', 'ab\n\n') => None
+search('(\\d+)$', 'x 42\n') => Match(span=(2, 4), group='42', groups=('42',))
+findall('(\\d+)$', 'x 42\n') => ['42']
+match('(\\d+)$', 'x 42\n') => None
+search('^\\s*(\\S+)\\s*$', '  value  \n') => Match(span=(0, 10), group='  value  \n', groups=('value',))
+findall('^\\s*(\\S+)\\s*$', '  value  \n') => ['value']
+match('^\\s*(\\S+)\\s*$', '  value  \n') => Match(span=(0, 10), group='  value  \n', groups=('value',))
+search('\\n$', 'a\n') => Match(span=(1, 2), group='\n', groups=())
+findall('\\n$', 'a\n') => ['\n']
+match('\\n$', 'a\n') => None
+search('$', 'a\n') => Match(span=(1, 1), group='', groups=())
+findall('$', 'a\n') => ['', '']
+match('$', 'a\n') => None
+search('a$', 'a\nb') => None
+findall('a$', 'a\nb') => []
+match('a$', 'a\nb') => None
+match('\\d+', '12ab') => Match(span=(0, 2), group='12', groups=())
+fullmatch('\\d+', '12ab') => None
+match('\\d+', 'ab12') => None
+fullmatch('\\d+', 'ab12') => None
+match('\\w+', 'äöü!') => Match(span=(0, 3), group='äöü', groups=())
+fullmatch('\\w+', 'äöü!') => None
+match('.', 'é') => Match(span=(0, 1), group='é', groups=())
+fullmatch('.', 'é') => Match(span=(0, 1), group='é', groups=())
+match('a+', 'aaa') => Match(span=(0, 3), group='aaa', groups=())
+fullmatch('a+', 'aaa') => Match(span=(0, 3), group='aaa', groups=())
+match('a+', 'aaab') => Match(span=(0, 3), group='aaa', groups=())
+fullmatch('a+', 'aaab') => None
+match('(a)(b)?', 'a') => Match(span=(0, 1), group='a', groups=('a', None))
+fullmatch('(a)(b)?', 'a') => Match(span=(0, 1), group='a', groups=('a', None))
+Pattern.search pos => Match(span=(3, 5), group='üß', groups=())
+Pattern.search pos endpos => Match(span=(3, 5), group='üß', groups=())
+Pattern.match pos => Match(span=(3, 5), group='üß', groups=())
+Pattern.fullmatch pos endpos => Match(span=(3, 5), group='üß', groups=())
+Pattern.findall pos => ['ö', 'üß', 'xy']
+spans on non-ASCII => [(0, 2), (3, 5), (6, 8)]
+start end => (3, 5, 3, 5)
+group() => 'äb=12'
+group(1, 2) => ('äb', '12')
+group(0, 3) => ('äb=12', None)
+m[2] => '12'
+groups() => ('äb', '12', None)
+groups('-') => ('äb', '12', '-')
+groupdict() => {}
+span(1) => (4, 6)
+span(3) => (-1, -1)
+lastindex => 2
+lastgroup => None
+string pos endpos => ('key äb=12;', 0, 10)
+re => '(\\w+)=(\\d+)(x)?'
+expand => '<12|äb|äb=12>\n'
+group(4) => RAISES IndexError
+group(-1) => RAISES IndexError
+bool => True
+repr => "<re.Match object; span=(0, 2), match='ab'>"
+lastindex nested => 1
+pattern => '(\\d+)-(\\d+)'
+groups => 2
+groupindex => {}
+repr => "re.compile('\\\\d+')"
+repr flags => "re.compile('a', re.IGNORECASE|re.DOTALL)"
+compile(compiled) => True
+compile(compiled, flags) => RAISES ValueError
+flags I => 2
+split(',', 'a,b,,c') => ['a', 'b', '', 'c']
+split(',\\s*', 'a, b,c') => ['a', 'b', 'c']
+split('(,)', 'a,b') => ['a', ',', 'b']
+split('\\s+', '  a b  ') => ['', 'a', 'b', '']
+split('x*', 'axbc') => ['', 'a', '', 'b', 'c', '']
+split('', 'abc') => ['', 'a', 'b', 'c', '']
+split('(\\s)|(,)', 'a b,c') => ['a', ' ', None, 'b', None, ',', 'c']
+split('\\W+', 'Prüfung, der Spule!') => ['Prüfung', 'der', 'Spule', '']
+split('ß', 'Straße groß') => ['Stra', 'e gro', '']
+split('(?:)', 'ab') => ['', 'a', 'b', '']
+split maxsplit => ['a', 'b', 'c,d']
+split positional maxsplit => ['a', 'b,c,d']
+sub('\\d+', '#', 'a1b22c') => 'a#b#c'
+subn('\\d+', '#', 'a1b22c') => ('a#b#c', 2)
+sub('(\\w+)=(\\d+)', '\\2=\\1', 'x=1 y=2') => '1=x 2=y'
+subn('(\\w+)=(\\d+)', '\\2=\\1', 'x=1 y=2') => ('1=x 2=y', 2)
+sub('x*', '-', 'abxd') => '-a-b--d-'
+subn('x*', '-', 'abxd') => ('-a-b--d-', 5)
+sub('a', '\\n', 'bab') => 'b\nb'
+subn('a', '\\n', 'bab') => ('b\nb', 1)
+sub('(\\w+)', '\\g<1>!', 'hi there') => 'hi! there!'
+subn('(\\w+)', '\\g<1>!', 'hi there') => ('hi! there!', 2)
+sub('(\\w+)', '[\\g<0>]', 'äö ü') => '[äö] [ü]'
+subn('(\\w+)', '[\\g<0>]', 'äö ü') => ('[äö] [ü]', 2)
+sub('\\s+', ' ', 'a  \t b\n c') => 'a b c'
+subn('\\s+', ' ', 'a  \t b\n c') => ('a b c', 2)
+sub('(a)|b', '<\\1>', 'ab') => '<a><>'
+subn('(a)|b', '<\\1>', 'ab') => ('<a><>', 2)
+sub('', '-', 'ab') => '-a-b-'
+subn('', '-', 'ab') => ('-a-b-', 3)
+sub('ä', 'ae', 'Käse und Bär') => 'Kaese und Baer'
+subn('ä', 'ae', 'Käse und Bär') => ('Kaese und Baer', 2)
+sub('(\\d)', '\\\\\\1', 'a1') => 'a\\1'
+subn('(\\d)', '\\\\\\1', 'a1') => ('a\\1', 1)
+sub count => 'bba'
+sub function => 'a2b44'
+sub function non-ASCII => '3 3 2'
+sub bad group => RAISES error
+sub bad escape => RAISES error
+subn count => ('bba', 2)
+findall empty matches => ['', 'aa', '', '']
+findall one group => ['1', '2']
+findall groups => [('1', 'a'), ('2', '')]
+finditer spans => [(1, 2), (4, 6)]
+finditer empty => [(0, 0), (1, 2), (2, 2), (3, 3)]
+escape('a.b') => 'a\\.b'
+escape round trip 'a.b' => True
+escape('1+1=2') => '1\\+1=2'
+escape round trip '1+1=2' => True
+escape('[x]') => '\\[x\\]'
+escape round trip '[x]' => True
+escape('ä ö') => 'ä\\ ö'
+escape round trip 'ä ö' => True
+escape('a-b_c') => 'a\\-b_c'
+escape round trip 'a-b_c' => True
+escape('tab\there') => 'tab\\\there'
+escape round trip 'tab\there' => True
+escape('(*)') => '\\(\\*\\)'
+escape round trip '(*)' => True
+escape('100%') => '100%'
+escape round trip '100%' => True
+escape('a/b\\c') => 'a/b\\\\c'
+escape round trip 'a/b\\c' => True
+bytes search => Match(span=(2, 4), group=b'12', groups=())
+bytes findall => [b'ab', b'cd']
+bytes dot high byte => Match(span=(0, 3), group=b'a\xffb', groups=())
+bytes sub => RAISES error
+bytes on str => RAISES TypeError
+str on bytes => RAISES TypeError
+compile('(') => RAISES error
+compile(')') => RAISES error
+compile('[a') => RAISES error
+compile('a**') => RAISES error
+compile('*a') => RAISES error
+compile('a{2}{3}') => RAISES error
+compile('\\q') => RAISES error
+compile('[b-a]') => RAISES error
+compile('(?<x') => RAISES error
+compile('\\x4') => RAISES error
+compile('\\u00') => RAISES error
+error is PatternError => True
+flags values => (2, 8, 16, 64, 256, 32, 4)

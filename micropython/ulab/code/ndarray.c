@@ -333,7 +333,10 @@ static void ndarray_print_element(const mp_print_t *print, ndarray_obj_t *ndarra
             // imaginary part
             array += ndarray->itemsize / 2;
             fvalue = *(mp_float_t *)array;
-            if(fvalue >= MICROPY_FLOAT_CONST(0.0) || isnan(fvalue)) {
+            // femm-qt (FEMM-MODIFICATIONS.md item 47): the sign BIT decides, as
+            // the repr that follows writes it. Upstream tested fvalue >= 0,
+            // which is true of -0.0, and printed "+-0.0j".
+            if(!signbit(fvalue) || isnan(fvalue)) {
                 mp_print_str(print, "+");
             }
             array += ndarray->itemsize / 2;
@@ -507,12 +510,21 @@ void ndarray_assign_elements(ndarray_obj_t *ndarray, mp_obj_t iterable, uint8_t 
 
 bool ndarray_is_dense(ndarray_obj_t *ndarray) {
     // returns true, if the array is dense, false otherwise
-    // the array should be dense, if the very first stride can be calculated from shape
+    // femm-qt (FEMM-MODIFICATIONS.md item 24): EVERY stride is checked, as
+    // numpy's C-contiguity test checks them (a dimension of length 1 has no
+    // stride that matters). Upstream compared only the outermost one, so a
+    // view with its columns reversed, F2[:, ::-1] -- outer stride a whole row,
+    // inner stride negative -- passed for dense, and everything that then read
+    // it as contiguous from its start pointer read the wrong memory, past the
+    // end of the data: F2[:, ::-1].reshape((12,)) gave [0.5, 4.0, 0.0, ...].
     int32_t stride = ndarray->itemsize;
-    for(uint8_t i = ULAB_MAX_DIMS - 1; i > ULAB_MAX_DIMS-ndarray->ndim; i--) {
-        stride *= ndarray->shape[i];
+    for(uint8_t i = ULAB_MAX_DIMS; i > ULAB_MAX_DIMS - ndarray->ndim; i--) {
+        if((ndarray->shape[i - 1] > 1) && (ndarray->strides[i - 1] != stride)) {
+            return false;
+        }
+        stride *= (int32_t)ndarray->shape[i - 1];
     }
-    return stride == ndarray->strides[ULAB_MAX_DIMS-ndarray->ndim] ? true : false;
+    return true;
 }
 
 static size_t multiply_size(size_t a, size_t b) {
@@ -669,12 +681,50 @@ ndarray_obj_t *ndarray_copy_view(ndarray_obj_t *source) {
 
 ndarray_obj_t *ndarray_copy_view_convert_type(ndarray_obj_t *source, uint8_t dtype) {
     // creates a copy, similar to ndarray_copy_view, but it also converts the dtype, if necessary
+    // femm-qt (FEMM-MODIFICATIONS.md item 53): a Boolean array is stored as
+    // uint8 with its boolean flag set, and NDARRAY_BOOL is never a stored
+    // dtype. So dtype=bool never equalled the source's dtype, the copy went
+    // element by element through ndarray_set_value('?'), which writes
+    // nothing, and np.array(mask, dtype=bool) came back all False; and
+    // dtype=uint8 of a Boolean array matched the storage and came back still
+    // Boolean. A bool target is now a truth test of every value (numpy's
+    // cast: any nonzero is True), and a numeric target of a Boolean source is
+    // its 0s and 1s, numeric.
+    if(dtype == NDARRAY_BOOL) {
+        if(source->boolean) {
+            return ndarray_copy_view(source);
+        }
+        #if ULAB_SUPPORTS_COMPLEX
+        if(source->dtype == NDARRAY_COMPLEX) {
+            mp_raise_TypeError(MP_ERROR_TEXT("cannot convert complex type"));
+        }
+        #endif
+        ndarray_obj_t *bres = ndarray_new_dense_ndarray(source->ndim, source->shape, NDARRAY_BOOL);
+        uint8_t *sarray = (uint8_t *)source->array;
+        uint8_t *barray = (uint8_t *)bres->array;
+        if(source->len == 0) {
+            return bres;                         // the iterator is do-while: it would run once
+        }
+        ITERATOR_HEAD()
+            *barray++ = (ndarray_get_float_value(sarray, source->dtype) != MICROPY_FLOAT_CONST(0.0)) ? 1 : 0;
+        ITERATOR_TAIL(source, sarray);
+        return bres;
+    }
     if(dtype == source->dtype) {
-        return ndarray_copy_view(source);
+        ndarray_obj_t *same = ndarray_copy_view(source);
+        if(source->boolean && (dtype == NDARRAY_UINT8)) {
+            same->boolean = NDARRAY_NUMERIC;     // uint8 asked for: numbers, not a mask
+        }
+        return same;
     }
     ndarray_obj_t *ndarray = ndarray_new_dense_ndarray(source->ndim, source->shape, dtype);
     uint8_t *sarray = (uint8_t *)source->array;
     uint8_t *array = (uint8_t *)ndarray->array;
+    if(source->len == 0) {
+        // femm-qt (item 53): the iterator is do-while and would convert one
+        // element of an empty array, writing past the new array's end
+        return ndarray;
+    }
 
     #if ULAB_SUPPORTS_COMPLEX
     uint8_t complex_size = 2 * sizeof(mp_float_t);
@@ -691,10 +741,18 @@ ndarray_obj_t *ndarray_copy_view_convert_type(ndarray_obj_t *source, uint8_t dty
             }
         } else {
         #endif
-            if((source->dtype == NDARRAY_FLOAT) && (dtype != NDARRAY_FLOAT)) {
+            // femm-qt (FEMM-MODIFICATIONS.md item 18): float -> complex keeps
+            // the value. Upstream sent it down the integer branch below, so
+            // np.array(x, dtype=complex) truncated 1.5 to 1+0j.
+            if((source->dtype == NDARRAY_FLOAT) && (dtype == NDARRAY_COMPLEX)) {
+                item = mp_obj_new_float(ndarray_get_float_value(sarray, source->dtype));
+            } else if((source->dtype == NDARRAY_FLOAT) && (dtype != NDARRAY_FLOAT)) {
                 // floats must be treated separately, because they can't directly be converted to integer types
+                // femm-qt (FEMM-MODIFICATIONS.md item 15): TRUNCATE, as numpy
+                // casts. Upstream rounded, so np.array(x, dtype=int16),
+                // x.astype(int16) and a[1:3] = 2.7 gave 3 where numpy gives 2.
                 mp_float_t f = ndarray_get_float_value(sarray, source->dtype);
-                item = mp_obj_new_int((int32_t)MICROPY_FLOAT_C_FUN(round)(f));
+                item = mp_obj_new_int((int32_t)f);
             } else {
                 item = mp_binary_get_val_array(source->dtype, sarray, 0);
             }
@@ -768,10 +826,13 @@ MP_DEFINE_CONST_FUN_OBJ_1(ndarray_copy_obj, ndarray_copy);
 #endif
 
 ndarray_obj_t *ndarray_new_linear_array(size_t len, uint8_t dtype) {
-    size_t *shape = m_new(size_t, ULAB_MAX_DIMS);
-    if(len == 0) {
-        return ndarray_new_dense_ndarray(0, shape, dtype);
-    }
+    // femm-qt (FEMM-MODIFICATIONS.md item 37): an empty linear array has one
+    // dimension, of length 0 -- numpy's shape (0,), ndim 1. Upstream gave it
+    // NO dimensions (and an uninitialised shape), the same as the scalar left
+    // by indexing every dimension away, so code indexing shape[MAX - ndim + i]
+    // read past the shape array: np.zeros(0)[::-1] was an access violation,
+    // and E1.ndim was 0.
+    size_t *shape = m_new0(size_t, ULAB_MAX_DIMS);
     shape[ULAB_MAX_DIMS-1] = len;
     return ndarray_new_dense_ndarray(1, shape, dtype);
 }
@@ -1113,7 +1174,8 @@ void ndarray_assign_view(ndarray_obj_t *view, ndarray_obj_t *values) {
 static mp_obj_t ndarray_from_boolean_index(ndarray_obj_t *ndarray, ndarray_obj_t *index) {
     // returns a 1D array, indexed by a Boolean array
     if(ndarray->len != index->len) {
-        mp_raise_ValueError(MP_ERROR_TEXT("array and index length must be equal"));
+        // femm-qt: IndexError, as numpy raises (upstream: ValueError)
+        mp_raise_msg(&mp_type_IndexError, MP_ERROR_TEXT("boolean index did not match indexed array along axis 0"));
     }
     uint8_t *iarray = (uint8_t *)index->array;
     // first we have to find out how many trues there are
@@ -1141,6 +1203,12 @@ static mp_obj_t ndarray_from_boolean_index(ndarray_obj_t *ndarray, ndarray_obj_t
 
 static mp_obj_t ndarray_assign_from_boolean_index(ndarray_obj_t *ndarray, ndarray_obj_t *index, ndarray_obj_t *values) {
     // assigns values to a Boolean-indexed array
+    // femm-qt: upstream did not compare the lengths, and the loops below walk
+    // the mask for the length of the ARRAY: a shorter mask was read past its
+    // end, and a longer one partly ignored
+    if(ndarray->len != index->len) {
+        mp_raise_msg(&mp_type_IndexError, MP_ERROR_TEXT("boolean index did not match indexed array along axis 0"));
+    }
     // first we have to find out how many trues there are
     uint8_t *iarray = (uint8_t *)index->array;
     size_t istride = index->strides[ULAB_MAX_DIMS - 1];
@@ -1157,9 +1225,14 @@ static mp_obj_t ndarray_assign_from_boolean_index(ndarray_obj_t *ndarray, ndarra
     if(count == values->len) {
         // there are as many values as true indices
         vstride = values->strides[ULAB_MAX_DIMS - 1];
-    } else {
+    } else if(values->len == 1) {
         // there is a single value
         vstride = 0;
+    } else {
+        // femm-qt: upstream took the first value for every true index whatever
+        // the number of values, so a[mask] = [1, 2] with three trues set all
+        // three to 1. numpy refuses it; so does this now.
+        mp_raise_ValueError(MP_ERROR_TEXT("shape mismatch: value array could not be broadcast to indexing result"));
     }
 
     #if ULAB_SUPPORTS_COMPLEX
@@ -1276,17 +1349,536 @@ static mp_obj_t ndarray_assign_from_boolean_index(ndarray_obj_t *ndarray, ndarra
     return MP_OBJ_FROM_PTR(ndarray);
 }
 
+// ---------------------------------------------------------------------------
+// femm-qt addition (FEMM-MODIFICATIONS.md, item 12): the indexing numpy has and
+// upstream ulab does not. Upstream takes an int, a slice, a tuple of those, or a
+// 1-D Boolean array on a 1-D array; everything else raised. Added:
+//
+//   a[[2, 0, 2]], a[np.array([...], dtype=int)]   integer arrays and lists, on
+//                                                  the first axis, negative
+//                                                  indices counting from the end
+//   a2d[mask1d]                                   a Boolean mask picking rows
+//   a2d[mask2d]                                   a Boolean mask of a's own
+//                                                  shape, picking elements (1-D)
+//   a[[True, False, ...]]                         a list of bools is a mask
+//   a[:, None], a[None, :], a[None]               None (numpy.newaxis) adds a
+//                                                  length-1 axis: a view
+//
+// and assignment through all of them. Reading returns a copy, as numpy's
+// advanced indexing does; None returns a view, as numpy's basic indexing does.
+// Values assigned follow numpy: broadcast against the indexed result or raise,
+// a float into an integer array truncates, anything into a Boolean array is
+// "nonzero", complex into a real array is refused.
+//
+// The 1-D Boolean mask on a 1-D array keeps upstream's own code
+// (ndarray_from_boolean_index), apart from one check added there below.
+
+static mp_int_t femm_read_index(uint8_t dtype, uint8_t *p) {
+    switch(dtype) {
+        case NDARRAY_UINT8: { uint8_t v; memcpy(&v, p, 1); return v; }
+        case NDARRAY_INT8: { int8_t v; memcpy(&v, p, 1); return v; }
+        case NDARRAY_UINT16: { uint16_t v; memcpy(&v, p, 2); return v; }
+        case NDARRAY_INT16: { int16_t v; memcpy(&v, p, 2); return v; }
+        case NDARRAY_INT32: { int32_t v; memcpy(&v, p, 4); return v; }
+        default:
+            mp_raise_msg(&mp_type_IndexError, MP_ERROR_TEXT("arrays used as indices must be of integer (or boolean) type"));
+    }
+    return 0;
+}
+
+// The values of an assignment, as a dense array of the target's dtype, converted
+// the way numpy converts them (see above).
+static ndarray_obj_t *femm_values_for(ndarray_obj_t *target, ndarray_obj_t *values) {
+    bool to_int = (target->dtype != NDARRAY_FLOAT)
+    #if ULAB_SUPPORTS_COMPLEX
+        && (target->dtype != NDARRAY_COMPLEX)
+    #endif
+        ;
+    if(!target->boolean && !(to_int && (values->dtype == NDARRAY_FLOAT))) {
+        // ulab's own conversion; it refuses complex into a real dtype
+        return ndarray_copy_view_convert_type(values, target->dtype);
+    }
+    #if ULAB_SUPPORTS_COMPLEX
+    if(values->dtype == NDARRAY_COMPLEX) {
+        mp_raise_TypeError(MP_ERROR_TEXT("cannot convert complex type"));
+    }
+    #endif
+    ndarray_obj_t *v = ndarray_copy_view(values);   // dense, same dtype
+    ndarray_obj_t *out = ndarray_new_dense_ndarray(v->ndim, v->shape, target->boolean ? NDARRAY_BOOL : target->dtype);
+    uint8_t *vp = (uint8_t *)v->array;
+    for(size_t i = 0; i < v->len; i++) {
+        mp_float_t f = ndarray_get_float_value(vp, v->dtype);
+        if(target->boolean) {
+            ((uint8_t *)out->array)[i] = (f != MICROPY_FLOAT_CONST(0.0)) ? 1 : 0;
+        } else {
+            ndarray_set_value(target->dtype, out->array, i, mp_obj_new_int((mp_int_t)f));
+        }
+        vp += v->itemsize;
+    }
+    return out;
+}
+
+// Gather (values == NULL) or scatter `count` items of `ndarray`. Item k starts at
+// byte offset offsets[k] and is `row_items` elements `row_stride` bytes apart.
+// The indexed result has res_ndim dimensions: (count,), or (count, row_items).
+static mp_obj_t femm_gather_scatter(ndarray_obj_t *ndarray, int32_t *offsets, size_t count,
+                                    size_t row_items, int32_t row_stride, uint8_t res_ndim,
+                                    ndarray_obj_t *values) {
+    uint8_t *array = (uint8_t *)ndarray->array;
+    size_t itemsize = ndarray->itemsize;
+    if(values == NULL) {
+        size_t *shape = m_new0(size_t, ULAB_MAX_DIMS);
+        shape[ULAB_MAX_DIMS - 1] = (res_ndim == 1) ? count : row_items;
+        if(res_ndim == 2) {
+            shape[ULAB_MAX_DIMS - 2] = count;
+        }
+        ndarray_obj_t *results = ndarray_new_dense_ndarray(res_ndim, shape, ndarray->boolean ? NDARRAY_BOOL : ndarray->dtype);
+        m_del(size_t, shape, ULAB_MAX_DIMS);
+        uint8_t *r = (uint8_t *)results->array;
+        for(size_t k = 0; k < count; k++) {
+            for(size_t j = 0; j < row_items; j++) {
+                memcpy(r, array + offsets[k] + (int32_t)j * row_stride, itemsize);
+                r += itemsize;
+            }
+        }
+        return MP_OBJ_FROM_PTR(results);
+    }
+    // assignment: broadcast the values against the indexed result's shape
+    ndarray_obj_t *v = femm_values_for(ndarray, values);
+    size_t rlast = (res_ndim == 1) ? count : row_items;
+    size_t vlast = (v->ndim > 0) ? v->shape[ULAB_MAX_DIMS - 1] : 1;
+    size_t vfirst = (v->ndim > 1) ? v->shape[ULAB_MAX_DIMS - 2] : 1;
+    bool ok = v->ndim <= res_ndim;
+    int32_t s_last = 0, s_first = 0;
+    if(vlast == rlast) {
+        s_last = (v->ndim > 0) ? v->strides[ULAB_MAX_DIMS - 1] : 0;
+    } else if(vlast != 1) {
+        ok = false;
+    }
+    if(res_ndim == 2) {
+        if(vfirst == count) {
+            s_first = (v->ndim > 1) ? v->strides[ULAB_MAX_DIMS - 2] : 0;
+        } else if(vfirst != 1) {
+            ok = false;
+        }
+    }
+    if(!ok) {
+        mp_raise_ValueError(MP_ERROR_TEXT("shape mismatch: value array could not be broadcast to indexing result"));
+    }
+    // (count,): the values' last axis runs along the items; (count, n): along a row
+    int32_t s_item = (res_ndim == 1) ? s_last : s_first;
+    int32_t s_elem = (res_ndim == 1) ? 0 : s_last;
+    uint8_t *vbase = (uint8_t *)v->array;
+    for(size_t k = 0; k < count; k++) {
+        for(size_t j = 0; j < row_items; j++) {
+            memcpy(array + offsets[k] + (int32_t)j * row_stride,
+                   vbase + (int32_t)k * s_item + (int32_t)j * s_elem, itemsize);
+        }
+    }
+    return mp_const_none;
+}
+
+// a list used as an index: all bools is a mask, all integers an index array
+static ndarray_obj_t *femm_index_from_list(mp_obj_t list) {
+    size_t n;
+    mp_obj_t *items;
+    mp_obj_list_get(list, &n, &items);
+    bool all_bool = n > 0;
+    for(size_t i = 0; i < n; i++) {
+        if(!mp_obj_is_bool(items[i])) {
+            all_bool = false;
+            if(!mp_obj_is_int(items[i])) {
+                mp_raise_msg(&mp_type_IndexError, MP_ERROR_TEXT("only integers, slices, None, and integer or boolean arrays are valid indices"));
+            }
+        }
+    }
+    ndarray_obj_t *index = ndarray_new_linear_array(n, all_bool ? NDARRAY_BOOL : NDARRAY_INT32);
+    for(size_t i = 0; i < n; i++) {
+        if(all_bool) {
+            ((uint8_t *)index->array)[i] = (items[i] == mp_const_true) ? 1 : 0;
+        } else {
+            mp_int_t k = mp_obj_get_int(items[i]);   // a bool among integers counts as 0/1, as in numpy
+            if((k < (mp_int_t)INT32_MIN) || (k > (mp_int_t)INT32_MAX)) {
+                mp_raise_msg(&mp_type_IndexError, MP_ERROR_TEXT("index is out of bounds"));
+            }
+            ((int32_t *)index->array)[i] = (int32_t)k;
+        }
+    }
+    return index;
+}
+
+// an index array other than a 1-D mask on a 1-D array
+static mp_obj_t femm_array_index(ndarray_obj_t *ndarray, ndarray_obj_t *nindex, ndarray_obj_t *values) {
+    uint8_t nd = ndarray->ndim;
+    size_t n0 = ndarray->shape[ULAB_MAX_DIMS - nd];
+    int32_t s0 = ndarray->strides[ULAB_MAX_DIMS - nd];
+    size_t row_items = (nd == 2) ? ndarray->shape[ULAB_MAX_DIMS - 1] : 1;
+    int32_t row_stride = (nd == 2) ? ndarray->strides[ULAB_MAX_DIMS - 1] : 0;
+    int32_t *offsets;
+    size_t count = 0;
+
+    // an EMPTY index is an empty integer index whatever its dtype, as numpy
+    // treats it: a[np.zeros(0) > 1] is a[[]]
+    if(nindex->boolean && (nindex->len == 0)) {
+        offsets = m_new(int32_t, 1);
+        mp_obj_t r = femm_gather_scatter(ndarray, offsets, 0, row_items, row_stride, nd, values);
+        m_del(int32_t, offsets, 1);
+        return r;
+    }
+
+    if(nindex->boolean) {
+        if((nd == 2) && (nindex->ndim == 2)) {
+            // a mask of the array's own shape: the elements, in order, as a 1-D array
+            if((nindex->shape[ULAB_MAX_DIMS - 2] != ndarray->shape[ULAB_MAX_DIMS - 2]) ||
+               (nindex->shape[ULAB_MAX_DIMS - 1] != ndarray->shape[ULAB_MAX_DIMS - 1])) {
+                mp_raise_msg(&mp_type_IndexError, MP_ERROR_TEXT("boolean index did not match indexed array"));
+            }
+            size_t n1 = ndarray->shape[ULAB_MAX_DIMS - 1];
+            int32_t s1 = ndarray->strides[ULAB_MAX_DIMS - 1];
+            int32_t m0 = nindex->strides[ULAB_MAX_DIMS - 2], m1 = nindex->strides[ULAB_MAX_DIMS - 1];
+            uint8_t *mask = (uint8_t *)nindex->array;
+            for(size_t i = 0; i < n0; i++) {
+                for(size_t j = 0; j < n1; j++) {
+                    count += mask[(int32_t)i * m0 + (int32_t)j * m1] ? 1 : 0;
+                }
+            }
+            offsets = m_new(int32_t, MAX(1, count));
+            size_t c = 0;
+            for(size_t i = 0; i < n0; i++) {
+                for(size_t j = 0; j < n1; j++) {
+                    if(mask[(int32_t)i * m0 + (int32_t)j * m1]) {
+                        offsets[c++] = (int32_t)i * s0 + (int32_t)j * s1;
+                    }
+                }
+            }
+            mp_obj_t r = femm_gather_scatter(ndarray, offsets, count, 1, 0, 1, values);
+            m_del(int32_t, offsets, MAX(1, count));
+            return r;
+        }
+        if((nindex->ndim != 1) || (nindex->len != n0)) {
+            mp_raise_msg(&mp_type_IndexError, MP_ERROR_TEXT("boolean index did not match indexed array along axis 0"));
+        }
+        uint8_t *mask = (uint8_t *)nindex->array;
+        int32_t ms = nindex->strides[ULAB_MAX_DIMS - 1];
+        for(size_t i = 0; i < n0; i++) {
+            count += mask[(int32_t)i * ms] ? 1 : 0;
+        }
+        offsets = m_new(int32_t, MAX(1, count));
+        size_t c = 0;
+        for(size_t i = 0; i < n0; i++) {
+            if(mask[(int32_t)i * ms]) {
+                offsets[c++] = (int32_t)i * s0;
+            }
+        }
+    } else {
+        // (an empty index array, a[[]], has no dimensions in ulab: count 0)
+        if(nindex->ndim > 1) {
+            mp_raise_NotImplementedError(MP_ERROR_TEXT("integer index arrays must be one-dimensional"));
+        }
+        count = nindex->len;
+        offsets = m_new(int32_t, MAX(1, count));
+        uint8_t *ip = (uint8_t *)nindex->array;
+        int32_t is = nindex->strides[ULAB_MAX_DIMS - 1];
+        for(size_t i = 0; i < count; i++) {
+            mp_int_t k = femm_read_index(nindex->dtype, ip + (int32_t)i * is);
+            mp_int_t kk = (k < 0) ? k + (mp_int_t)n0 : k;
+            if((kk < 0) || (kk >= (mp_int_t)n0)) {
+                mp_raise_msg_varg(&mp_type_IndexError, MP_ERROR_TEXT("index %d is out of bounds for axis 0 with size %d"),
+                                  (int)k, (int)n0);
+            }
+            offsets[i] = (int32_t)kk * s0;
+        }
+    }
+    mp_obj_t r = femm_gather_scatter(ndarray, offsets, count, row_items, row_stride, nd, values);
+    m_del(int32_t, offsets, MAX(1, count));
+    return r;
+}
+
+// an index that is None, or a tuple holding a None: a view with length-1 axes added
+static mp_obj_t femm_newaxis_index(ndarray_obj_t *ndarray, mp_obj_t index, ndarray_obj_t *values) {
+    size_t n;
+    mp_obj_t *items;
+    if(mp_obj_is_type(index, &mp_type_tuple)) {
+        mp_obj_tuple_get(index, &n, &items);
+    } else {
+        n = 1;
+        items = &index;
+    }
+    // the index without its Nones gives the view to which the axes are added
+    mp_obj_t *rest = m_new(mp_obj_t, MAX(1, n));
+    size_t m = 0;
+    for(size_t i = 0; i < n; i++) {
+        if(items[i] == mp_const_none) {
+            continue;
+        }
+        if(!mp_obj_is_int(items[i]) && !mp_obj_is_type(items[i], &mp_type_slice)) {
+            mp_raise_NotImplementedError(MP_ERROR_TEXT("None can only be combined with integers and slices"));
+        }
+        rest[m++] = items[i];
+    }
+    if(m > ndarray->ndim) {
+        mp_raise_msg(&mp_type_IndexError, MP_ERROR_TEXT("too many indices"));
+    }
+    ndarray_obj_t *view = ndarray_view_from_slices(ndarray, MP_OBJ_TO_PTR(mp_obj_new_tuple(m, rest)));
+    m_del(mp_obj_t, rest, MAX(1, n));
+
+    // the result's axes in order: a None adds one, a slice keeps the view's next
+    // axis, an integer has already removed its axis; the axes not indexed follow
+    size_t oshape[2 * ULAB_MAX_DIMS + 8];
+    int32_t ostrides[2 * ULAB_MAX_DIMS + 8];
+    bool added[2 * ULAB_MAX_DIMS + 8];
+    uint8_t out = 0, vd = 0;
+    for(size_t i = 0; i < n + ULAB_MAX_DIMS; i++) {
+        bool is_new;
+        if(i < n) {
+            if(mp_obj_is_int(items[i])) {
+                continue;                      // its axis is already gone
+            }
+            is_new = (items[i] == mp_const_none);
+        } else {
+            is_new = false;                    // the axes no item indexed
+        }
+        if(!is_new && (vd >= view->ndim)) {
+            continue;
+        }
+        if(out >= ULAB_MAX_DIMS) {
+            mp_raise_ValueError(MP_ERROR_TEXT("too many dimensions: arrays have at most " MP_STRINGIFY(ULAB_MAX_DIMS)));
+        }
+        if(is_new) {
+            oshape[out] = 1;
+            ostrides[out] = 0;
+            added[out++] = true;
+        } else {
+            oshape[out] = view->shape[ULAB_MAX_DIMS - view->ndim + vd];
+            ostrides[out] = view->strides[ULAB_MAX_DIMS - view->ndim + vd];
+            added[out++] = false;
+            vd++;
+        }
+    }
+    // an added axis gets the stride that keeps a dense array dense
+    for(int k = out - 1; k >= 0; k--) {
+        if(added[k]) {
+            ostrides[k] = (k == out - 1) ? (int32_t)ndarray->itemsize : ostrides[k + 1] * (int32_t)oshape[k + 1];
+        }
+    }
+    size_t *shape = m_new0(size_t, ULAB_MAX_DIMS);
+    int32_t *strides = m_new0(int32_t, ULAB_MAX_DIMS);
+    for(uint8_t k = 0; k < out; k++) {
+        shape[ULAB_MAX_DIMS - out + k] = oshape[k];
+        strides[ULAB_MAX_DIMS - out + k] = ostrides[k];
+    }
+    int32_t offset = (int32_t)((uint8_t *)view->array - (uint8_t *)ndarray->array);
+    ndarray_obj_t *result = ndarray_new_view(ndarray, out, shape, strides, offset);
+    if(values != NULL) {
+        ndarray_assign_view(result, values);
+        return mp_const_none;
+    }
+    if(out == 0) {
+        return ndarray_get_item(result, result->array);
+    }
+    return MP_OBJ_FROM_PTR(result);
+}
+
+static bool femm_has_none(mp_obj_t index) {
+    if(index == mp_const_none) {
+        return true;
+    }
+    if(mp_obj_is_type(index, &mp_type_tuple)) {
+        size_t n;
+        mp_obj_t *items;
+        mp_obj_tuple_get(index, &n, &items);
+        for(size_t i = 0; i < n; i++) {
+            if(items[i] == mp_const_none) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+// --------------------------------------------------- end of femm-qt addition
+
+// femm-qt (FEMM-MODIFICATIONS.md item 42): a 2-D array indexed by a pair with an
+// index array in it -- a[:, [0, 2]] (columns), a[[0, 2], 1], a[1, [0, 3]], and
+// two arrays paired element by element, a[[0, 1], [1, 2]]. Upstream's tuple
+// path handed the list to the slice code, which refused it. Each component is
+// an integer, a slice, or an integer or Boolean index (list or ndarray); with
+// two index arrays they pair (one of length 1 broadcasts), otherwise the
+// result is their outer product, as numpy's. Reads and assignments both go
+// through femm_gather_scatter, with the offsets of every selected element.
+static bool femm_is_index_array(mp_obj_t o) {
+    return mp_obj_is_type(o, &mp_type_list) || mp_obj_is_type(o, &ulab_ndarray_type);
+}
+// the positions an index component selects along an axis of length n
+static int32_t *femm_axis_positions(mp_obj_t o, size_t n, size_t *count) {
+    if(mp_obj_is_int(o)) {
+        mp_int_t k = mp_obj_get_int(o);
+        if(k < 0) k += n;
+        if((k < 0) || ((size_t)k >= n)) {
+            mp_raise_msg(&mp_type_IndexError, MP_ERROR_TEXT("index is out of bounds"));
+        }
+        int32_t *p = m_new(int32_t, 1);
+        p[0] = (int32_t)k;
+        *count = 1;
+        return p;
+    }
+    if(mp_obj_is_type(o, &mp_type_slice)) {
+        mp_bound_slice_t s;
+        mp_obj_slice_indices(o, n, &s);
+        size_t len = slice_length(s);
+        int32_t *p = m_new(int32_t, MAX(1, len));
+        for(size_t i = 0; i < len; i++) {
+            p[i] = (int32_t)(s.start + (mp_int_t)i * s.step);
+        }
+        *count = len;
+        return p;
+    }
+    ndarray_obj_t *ix = mp_obj_is_type(o, &mp_type_list) ? femm_index_from_list(o) : MP_OBJ_TO_PTR(o);
+    if(ix->ndim > 1) {
+        mp_raise_NotImplementedError(MP_ERROR_TEXT("a 2-D index array in a pair is not supported"));
+    }
+    if(ix->boolean) {
+        if(ix->len != n) {
+            mp_raise_msg(&mp_type_IndexError, MP_ERROR_TEXT("boolean index did not match indexed array along axis"));
+        }
+        size_t c = 0;
+        int32_t *p = m_new(int32_t, MAX(1, n));
+        uint8_t *b = (uint8_t *)ix->array;
+        for(size_t i = 0; i < n; i++) {
+            if(b[i * ix->strides[ULAB_MAX_DIMS - 1]]) {
+                p[c++] = (int32_t)i;
+            }
+        }
+        *count = c;
+        return p;
+    }
+    int32_t *p = m_new(int32_t, MAX(1, ix->len));
+    uint8_t *a = (uint8_t *)ix->array;
+    for(size_t i = 0; i < ix->len; i++) {
+        mp_int_t k = femm_read_index(ix->dtype, a + i * ix->strides[ULAB_MAX_DIMS - 1]);
+        if(k < 0) k += n;
+        if((k < 0) || ((size_t)k >= n)) {
+            mp_raise_msg(&mp_type_IndexError, MP_ERROR_TEXT("index is out of bounds"));
+        }
+        p[i] = (int32_t)k;
+    }
+    *count = ix->len;
+    return p;
+}
+static mp_obj_t femm_pair_index(ndarray_obj_t *ndarray, mp_obj_t i0, mp_obj_t i1, ndarray_obj_t *values) {
+    size_t n0 = ndarray->shape[ULAB_MAX_DIMS - 2], n1 = ndarray->shape[ULAB_MAX_DIMS - 1];
+    int32_t s0 = ndarray->strides[ULAB_MAX_DIMS - 2], s1 = ndarray->strides[ULAB_MAX_DIMS - 1];
+    size_t c0, c1;
+    int32_t *p0 = femm_axis_positions(i0, n0, &c0);
+    int32_t *p1 = femm_axis_positions(i1, n1, &c1);
+    bool a0 = femm_is_index_array(i0), a1 = femm_is_index_array(i1);
+    size_t count;
+    size_t rshape[2];
+    uint8_t rnd;
+    int32_t *offsets;
+    if(a0 && a1) {
+        // paired: equal lengths, or one of length 1
+        if((c0 != c1) && (c0 != 1) && (c1 != 1)) {
+            mp_raise_msg(&mp_type_IndexError, MP_ERROR_TEXT("shape mismatch: indexing arrays could not be broadcast together"));
+        }
+        count = MAX(c0, c1);
+        if((c0 == 0) || (c1 == 0)) {
+            count = 0;
+        }
+        offsets = m_new(int32_t, MAX(1, count));
+        for(size_t k = 0; k < count; k++) {
+            offsets[k] = p0[c0 == 1 ? 0 : k] * s0 + p1[c1 == 1 ? 0 : k] * s1;
+        }
+        rnd = 1;
+        rshape[0] = count;
+    } else {
+        count = c0 * c1;
+        offsets = m_new(int32_t, MAX(1, count));
+        for(size_t i = 0; i < c0; i++) {
+            for(size_t j = 0; j < c1; j++) {
+                offsets[i * c1 + j] = p0[i] * s0 + p1[j] * s1;
+            }
+        }
+        // an integer component removes its axis; a slice or an array keeps it
+        if(mp_obj_is_int(i0)) {
+            rnd = 1; rshape[0] = c1;
+        } else if(mp_obj_is_int(i1)) {
+            rnd = 1; rshape[0] = c0;
+        } else {
+            rnd = 2; rshape[0] = c0; rshape[1] = c1;
+        }
+    }
+    if(values == NULL) {
+        mp_obj_t flat = femm_gather_scatter(ndarray, offsets, count, 1, 0, 1, NULL);
+        if(rnd == 1) {
+            return flat;
+        }
+        size_t *shape = m_new0(size_t, ULAB_MAX_DIMS);
+        shape[ULAB_MAX_DIMS - 2] = rshape[0];
+        shape[ULAB_MAX_DIMS - 1] = rshape[1];
+        ndarray_obj_t *f = MP_OBJ_TO_PTR(flat);
+        return MP_OBJ_FROM_PTR(ndarray_new_view(f, 2, shape, strides_from_shape(shape, f->dtype), 0));
+    }
+    // assignment: the values broadcast to the result's shape, then flattened
+    size_t *shape = m_new0(size_t, ULAB_MAX_DIMS);
+    if(rnd == 1) {
+        shape[ULAB_MAX_DIMS - 1] = rshape[0];
+    } else {
+        shape[ULAB_MAX_DIMS - 2] = rshape[0];
+        shape[ULAB_MAX_DIMS - 1] = rshape[1];
+    }
+    ndarray_obj_t *target = ndarray_new_dense_ndarray(rnd, shape, values->dtype);
+    ndarray_assign_view(target, values);
+    size_t *fshape = m_new0(size_t, ULAB_MAX_DIMS);
+    fshape[ULAB_MAX_DIMS - 1] = count;
+    ndarray_obj_t *flatv = ndarray_new_view(target, 1, fshape, strides_from_shape(fshape, target->dtype), 0);
+    return femm_gather_scatter(ndarray, offsets, count, 1, 0, 1, flatv);
+}
+
 static mp_obj_t ndarray_get_slice(ndarray_obj_t *ndarray, mp_obj_t index, ndarray_obj_t *values) {
+    // femm-qt item 42: a pair with an index array in it, on a 2-D array
+    if(mp_obj_is_type(index, &mp_type_tuple) && (ndarray->ndim == 2) && !femm_has_none(index)) {
+        mp_obj_tuple_t *t = MP_OBJ_TO_PTR(index);
+        if((t->len == 2) && (femm_is_index_array(t->items[0]) || femm_is_index_array(t->items[1]))) {
+            return femm_pair_index(ndarray, t->items[0], t->items[1], values);
+        }
+    }
+    // femm-qt: None, lists, and index arrays other than a 1-D mask on a 1-D array
+    if(femm_has_none(index)) {
+        return femm_newaxis_index(ndarray, index, values);
+    }
+    if(mp_obj_is_type(index, &mp_type_list)) {
+        index = MP_OBJ_FROM_PTR(femm_index_from_list(index));
+    }
     if(mp_obj_is_type(index, &ulab_ndarray_type)) {
         ndarray_obj_t *nindex = MP_OBJ_TO_PTR(index);
-        if((nindex->ndim > 1) || (nindex->boolean == false)) {
-            mp_raise_NotImplementedError(MP_ERROR_TEXT("operation is implemented for 1D Boolean arrays only"));
+        if(ndarray->len == 0) {
+            // an empty array (femm-qt item 37: now shape (0,), ndim 1; it had no
+            // dimensions). Only an empty index applies to it, and gives it back.
+            if(nindex->len != 0) {
+                if(nindex->boolean) {
+                    mp_raise_msg(&mp_type_IndexError, MP_ERROR_TEXT("boolean index did not match indexed array along axis 0"));
+                }
+                mp_raise_msg(&mp_type_IndexError, MP_ERROR_TEXT("index is out of bounds for axis 0 with size 0"));
+            }
+            if(values == NULL) {
+                return MP_OBJ_FROM_PTR(ndarray_new_linear_array(0, ndarray->boolean ? NDARRAY_BOOL : ndarray->dtype));
+            }
+            return mp_const_none;
+        }
+        // femm-qt item 37: an EMPTY index of either kind selects nothing, as an
+        // empty integer index (numpy: a1[np.zeros(0) > 1] is empty). It used to
+        // arrive with no dimensions and take this route by that accident.
+        if(!(nindex->boolean && (nindex->ndim == 1) && (ndarray->ndim == 1)) || (nindex->len == 0)) {
+            return femm_array_index(ndarray, nindex, values);
         }
         if(values == NULL) { // return value(s)
             return ndarray_from_boolean_index(ndarray, nindex);
         } else { // assign value(s)
             ndarray_assign_from_boolean_index(ndarray, nindex, values);
         }
+        // femm-qt: done; upstream went on to the tests below, which an array index
+        // never matches, and returned None from the end of the function
+        return mp_const_none;
     }
     if(mp_obj_is_type(index, &mp_type_tuple) || mp_obj_is_int(index) || mp_obj_is_type(index, &mp_type_slice)) {
         mp_obj_tuple_t *tuple;
@@ -1549,6 +2141,33 @@ ndarray_obj_t *ndarray_from_mp_obj(mp_obj_t obj, uint8_t other_type) {
     ndarray_obj_t *ndarray;
 
     if(mp_obj_is_int(obj)) {
+        // femm-qt (FEMM-MODIFICATIONS.md item 56): numpy 2's rule for a
+        // Python int beside an integer array (other_type, which only the
+        // binary operators pass): it takes the array's type, and one that type
+        // cannot hold is an OverflowError -- int8_array + 200 is refused, not
+        // promoted to int16 as it was. (A Boolean array meets a Python int as
+        // int32, converted before this.)
+        if((other_type == NDARRAY_INT8) || (other_type == NDARRAY_UINT8) || (other_type == NDARRAY_INT16) ||
+           (other_type == NDARRAY_UINT16) || (other_type == NDARRAY_INT32)) {
+            mp_int_t lo, hi;
+            const char *tname;
+            switch(other_type) {
+                case NDARRAY_INT8: lo = -128; hi = 127; tname = "int8"; break;
+                case NDARRAY_UINT8: lo = 0; hi = 255; tname = "uint8"; break;
+                case NDARRAY_INT16: lo = -32768; hi = 32767; tname = "int16"; break;
+                case NDARRAY_UINT16: lo = 0; hi = 65535; tname = "uint16"; break;
+                default: lo = (mp_int_t)INT32_MIN; hi = (mp_int_t)INT32_MAX; tname = "int32"; break;
+            }
+            mp_int_t v = mp_obj_is_small_int(obj) ? MP_OBJ_SMALL_INT_VALUE(obj) : 0;
+            // past a C int the value is not printed (%d would truncate it)
+            bool big = !mp_obj_is_small_int(obj) || (v < (mp_int_t)INT32_MIN) || (v > (mp_int_t)INT32_MAX);
+            if(big || v < lo || v > hi) {
+                if(big) {
+                    mp_raise_msg_varg(&mp_type_OverflowError, MP_ERROR_TEXT("Python integer out of bounds for %s"), tname);
+                }
+                mp_raise_msg_varg(&mp_type_OverflowError, MP_ERROR_TEXT("Python integer %d out of bounds for %s"), (int)v, tname);
+            }
+        }
         mp_int_t ivalue = mp_obj_get_int(obj);
         // femm-qt: this function predates int32 and was never taught about it,
         // which is why `int32_array - 1` used to leave the integer domain: the
@@ -1619,14 +2238,160 @@ ndarray_obj_t *ndarray_from_mp_obj(mp_obj_t obj, uint8_t other_type) {
 
 #if NDARRAY_HAS_BINARY_OPS || NDARRAY_HAS_INPLACE_OPS
 mp_obj_t ndarray_binary_op(mp_binary_op_t _op, mp_obj_t lobj, mp_obj_t robj) {
+    // femm-qt (FEMM-MODIFICATIONS.md item 35): `x in a` is numpy's
+    // (a == x).any(). ulab had no case for it, so MicroPython walked a's rows
+    // and took the truth of each comparison -- True for any non-empty row,
+    // whatever its values, and a ValueError once an array's truth became
+    // numpy's. MicroPython delivers the container on the left.
+    if(_op == MP_BINARY_OP_CONTAINS) {
+        mp_obj_t eq = ndarray_binary_op(MP_BINARY_OP_EQUAL, lobj, robj);
+        if(mp_obj_is_type(eq, &ulab_ndarray_type)) {
+            ndarray_obj_t *e = MP_OBJ_TO_PTR(eq);
+            uint8_t *p = (uint8_t *)e->array;
+            for(size_t i = 0; i < e->len; i++) {
+                if(p[i]) {
+                    return mp_const_true;
+                }
+            }
+            return mp_const_false;
+        }
+        return mp_obj_is_true(eq) ? mp_const_true : mp_const_false;
+    }
+    // femm-qt (FEMM-MODIFICATIONS.md item 43): numpy's Boolean arithmetic. ulab
+    // keeps a Boolean array as uint8 with a flag, and computed with it as uint8:
+    // B + B was 2 (numpy: True, a logical or), B - 3 was 254 (numpy: an int),
+    // B & B lost its Boolean flag. Two Booleans: + and | are or, * and & are
+    // and, ^ is xor, all Boolean; - is refused, as numpy refuses it. A
+    // Boolean array with a Python int: the array is taken as integers first.
+    {
+        bool lb = mp_obj_is_bool(lobj) || (mp_obj_is_type(lobj, &ulab_ndarray_type) && ((ndarray_obj_t *)MP_OBJ_TO_PTR(lobj))->boolean);
+        bool rb = mp_obj_is_bool(robj) || (mp_obj_is_type(robj, &ulab_ndarray_type) && ((ndarray_obj_t *)MP_OBJ_TO_PTR(robj))->boolean);
+        bool larr = mp_obj_is_type(lobj, &ulab_ndarray_type), rarr = mp_obj_is_type(robj, &ulab_ndarray_type);
+        if(lb && rb && (larr || rarr)) {
+            mp_binary_op_t plain = _op;
+            bool inplace = (_op >= MP_BINARY_OP_INPLACE_OR) && (_op <= MP_BINARY_OP_INPLACE_POWER);
+            bool reverse = (_op >= MP_BINARY_OP_REVERSE_OR) && (_op <= MP_BINARY_OP_REVERSE_POWER);
+            if(inplace) {
+                plain = (mp_binary_op_t)(_op - (MP_BINARY_OP_INPLACE_OR - MP_BINARY_OP_OR));
+            } else if(reverse) {
+                plain = (mp_binary_op_t)(_op - (MP_BINARY_OP_REVERSE_OR - MP_BINARY_OP_OR));
+            }
+            mp_binary_op_t as = plain;
+            if(plain == MP_BINARY_OP_ADD) {
+                as = MP_BINARY_OP_OR;
+            } else if(plain == MP_BINARY_OP_MULTIPLY) {
+                as = MP_BINARY_OP_AND;
+            } else if(plain == MP_BINARY_OP_SUBTRACT) {
+                mp_raise_TypeError(MP_ERROR_TEXT("numpy boolean subtract, the `-` operator, is not supported, "
+                                                 "use the bitwise_xor, the `^` operator, or the logical_xor function instead."));
+            }
+            if((as == MP_BINARY_OP_OR) || (as == MP_BINARY_OP_AND) || (as == MP_BINARY_OP_XOR)) {
+                mp_obj_t l = reverse ? robj : lobj, r = reverse ? lobj : robj;
+                // the operands as uint8 0/1, so that ulab's bitwise kernels take them
+                ndarray_obj_t *la = mp_obj_is_type(l, &ulab_ndarray_type) ? MP_OBJ_TO_PTR(l) : NULL;
+                ndarray_obj_t *ra = mp_obj_is_type(r, &ulab_ndarray_type) ? MP_OBJ_TO_PTR(r) : NULL;
+                mp_obj_t lo = la ? MP_OBJ_FROM_PTR(ndarray_copy_view(la)) : mp_obj_new_int(l == mp_const_true ? 1 : 0);
+                mp_obj_t ro = ra ? MP_OBJ_FROM_PTR(ndarray_copy_view(ra)) : mp_obj_new_int(r == mp_const_true ? 1 : 0);
+                if(la) ((ndarray_obj_t *)MP_OBJ_TO_PTR(lo))->boolean = 0;
+                if(ra) ((ndarray_obj_t *)MP_OBJ_TO_PTR(ro))->boolean = 0;
+                mp_obj_t res = ndarray_binary_op(as, lo, ro);
+                if(!mp_obj_is_type(res, &ulab_ndarray_type)) {
+                    return res;                 // never mark anything but an array (item 44)
+                }
+                ndarray_obj_t *rr = MP_OBJ_TO_PTR(res);
+                rr->boolean = 1;
+                if(inplace && larr) {
+                    ndarray_assign_view(MP_OBJ_TO_PTR(lobj), rr);
+                    return lobj;
+                }
+                return res;
+            }
+            if(((as == MP_BINARY_OP_FLOOR_DIVIDE) || (as == MP_BINARY_OP_MODULO)) && !inplace) {
+                // femm-qt (item 57): numpy's Boolean // and % are int8 (ulab:
+                // uint8, its Boolean storage)
+                mp_obj_t l = reverse ? robj : lobj, r = reverse ? lobj : robj;
+                ndarray_obj_t *la = mp_obj_is_type(l, &ulab_ndarray_type) ? MP_OBJ_TO_PTR(l) : NULL;
+                ndarray_obj_t *ra = mp_obj_is_type(r, &ulab_ndarray_type) ? MP_OBJ_TO_PTR(r) : NULL;
+                mp_obj_t lo = la ? MP_OBJ_FROM_PTR(ndarray_copy_view_convert_type(la, NDARRAY_INT8)) : mp_obj_new_int(l == mp_const_true ? 1 : 0);
+                mp_obj_t ro = ra ? MP_OBJ_FROM_PTR(ndarray_copy_view_convert_type(ra, NDARRAY_INT8)) : mp_obj_new_int(r == mp_const_true ? 1 : 0);
+                if(la) ((ndarray_obj_t *)MP_OBJ_TO_PTR(lo))->boolean = 0;
+                if(ra) ((ndarray_obj_t *)MP_OBJ_TO_PTR(ro))->boolean = 0;
+                return ndarray_binary_op(as, lo, ro);
+            }
+        } else if(larr && rarr && (lb != rb) &&
+                  (((ndarray_obj_t *)MP_OBJ_TO_PTR(lb ? robj : lobj))->dtype == NDARRAY_INT8) &&
+                  !((_op >= MP_BINARY_OP_INPLACE_OR) && (_op <= MP_BINARY_OP_INPLACE_POWER))) {
+            // femm-qt (item 57): a Boolean array with an int8 array is int8, as
+            // numpy -- ulab took the Boolean as uint8, and uint8 with int8 is
+            // int16. (With every other type ulab's uint8 rule is numpy's.)
+            ndarray_obj_t *as_int = ndarray_copy_view_convert_type(MP_OBJ_TO_PTR(lb ? lobj : robj), NDARRAY_INT8);
+            as_int->boolean = 0;
+            return lb ? ndarray_binary_op(_op, MP_OBJ_FROM_PTR(as_int), robj)
+                      : ndarray_binary_op(_op, lobj, MP_OBJ_FROM_PTR(as_int));
+        } else if((lb && larr && mp_obj_is_int(robj) && !mp_obj_is_bool(robj)) ||
+                  (rb && rarr && mp_obj_is_int(lobj) && !mp_obj_is_bool(lobj))) {
+            // a Boolean array with a Python int: integers, as numpy (its int64;
+            // int32 here, the widest integer type)
+            bool on_left = lb && larr;
+            uint8_t t = NDARRAY_INT32;
+            ndarray_obj_t *b = MP_OBJ_TO_PTR(on_left ? lobj : robj);
+            ndarray_obj_t *as_int = ndarray_copy_view_convert_type(b, t);
+            as_int->boolean = 0;
+            bool inplace = (_op >= MP_BINARY_OP_INPLACE_OR) && (_op <= MP_BINARY_OP_INPLACE_POWER);
+            if(!inplace) {
+                return on_left ? ndarray_binary_op(_op, MP_OBJ_FROM_PTR(as_int), robj)
+                               : ndarray_binary_op(_op, lobj, MP_OBJ_FROM_PTR(as_int));
+            }
+        }
+    }
+    // femm-qt (FEMM-MODIFICATIONS.md item 57): a comparison or a true division
+    // of an integer array with a Python int its type cannot hold is no
+    // OverflowError (item 56's rule is for the operators whose result has the
+    // array's type): numpy compares the values, and divides as floats --
+    // uint8_array > -1 is all True. Both are taken as floats here.
+    if((_op == MP_BINARY_OP_LESS) || (_op == MP_BINARY_OP_MORE) || (_op == MP_BINARY_OP_EQUAL) ||
+       (_op == MP_BINARY_OP_LESS_EQUAL) || (_op == MP_BINARY_OP_MORE_EQUAL) || (_op == MP_BINARY_OP_NOT_EQUAL) ||
+       (_op == MP_BINARY_OP_TRUE_DIVIDE) || (_op == MP_BINARY_OP_REVERSE_TRUE_DIVIDE)) {
+        bool larr = mp_obj_is_type(lobj, &ulab_ndarray_type);
+        mp_obj_t arr = larr ? lobj : robj, sc = larr ? robj : lobj;
+        if(mp_obj_is_type(arr, &ulab_ndarray_type) && mp_obj_is_int(sc) && !mp_obj_is_bool(sc)) {
+            ndarray_obj_t *a = MP_OBJ_TO_PTR(arr);
+            mp_int_t lo = 0, hi = -1;
+            switch(a->boolean ? 0 : a->dtype) {
+                case NDARRAY_INT8: lo = -128; hi = 127; break;
+                case NDARRAY_UINT8: lo = 0; hi = 255; break;
+                case NDARRAY_INT16: lo = -32768; hi = 32767; break;
+                case NDARRAY_UINT16: lo = 0; hi = 65535; break;
+                case NDARRAY_INT32: lo = (mp_int_t)INT32_MIN; hi = (mp_int_t)INT32_MAX; break;
+                default: break;
+            }
+            if(lo <= hi) {
+                mp_int_t v = mp_obj_is_small_int(sc) ? MP_OBJ_SMALL_INT_VALUE(sc) : 0;
+                if(!mp_obj_is_small_int(sc) || (v < lo) || (v > hi)) {
+                    ndarray_obj_t *af = ndarray_copy_view_convert_type(a, NDARRAY_FLOAT);
+                    mp_obj_t sf = mp_obj_new_float(mp_obj_get_float(sc));
+                    return larr ? ndarray_binary_op(_op, MP_OBJ_FROM_PTR(af), sf)
+                                : ndarray_binary_op(_op, sf, MP_OBJ_FROM_PTR(af));
+                }
+            }
+        }
+    }
     // TODO: implement in-place operators
     // if the ndarray stands on the right hand side of the expression, simply swap the operands
     ndarray_obj_t *lhs, *rhs;
     mp_binary_op_t op = _op;
-    if((op == MP_BINARY_OP_REVERSE_ADD) || (op == MP_BINARY_OP_REVERSE_MULTIPLY) ||
-        (op == MP_BINARY_OP_REVERSE_POWER) || (op == MP_BINARY_OP_REVERSE_SUBTRACT) ||
-        (op == MP_BINARY_OP_REVERSE_TRUE_DIVIDE)) {
-        lhs = ndarray_from_mp_obj(robj, 0);
+    // femm-qt (FEMM-MODIFICATIONS.md item 39): EVERY reflected operator but @
+    // (whose own code below swaps its operands): an ndarray on the right of
+    // %, //, &, |, ^, << or >> -- 10 % a, 7 // a, 1 & mask -- raised
+    // "unsupported types", as upstream took only + - * / ** reflected
+    if((op >= MP_BINARY_OP_REVERSE_OR) && (op <= MP_BINARY_OP_REVERSE_POWER) &&
+        (op != MP_BINARY_OP_REVERSE_MAT_MULTIPLY)) {
+        // femm-qt (item 56): the scalar takes the ARRAY's type as its hint,
+        // as in the forward case below -- converted first, with no hint, a
+        // reflected 2 ** int8_array or 2 - int8_array made the 2 a uint8 and
+        // promoted the result to int16 (numpy: int8)
+        lhs = ndarray_from_mp_obj(robj, mp_obj_is_type(lobj, &ulab_ndarray_type) ?
+                                  ((ndarray_obj_t *)MP_OBJ_TO_PTR(lobj))->dtype : 0);
         rhs = ndarray_from_mp_obj(lobj, lhs->dtype);
     } else {
         lhs = ndarray_from_mp_obj(lobj, 0);
@@ -1709,16 +2474,10 @@ mp_obj_t ndarray_binary_op(mp_binary_op_t _op, mp_obj_t lobj, mp_obj_t robj) {
     }
     #endif
 
-    if(op == MP_BINARY_OP_REVERSE_ADD) {
-        op = MP_BINARY_OP_ADD;
-    } else if(op == MP_BINARY_OP_REVERSE_MULTIPLY) {
-        op = MP_BINARY_OP_MULTIPLY;
-    } else if(op == MP_BINARY_OP_REVERSE_POWER) {
-        op = MP_BINARY_OP_POWER;
-    } else if(op == MP_BINARY_OP_REVERSE_SUBTRACT) {
-        op = MP_BINARY_OP_SUBTRACT;
-    } else if(op == MP_BINARY_OP_REVERSE_TRUE_DIVIDE) {
-        op = MP_BINARY_OP_TRUE_DIVIDE;
+    // femm-qt item 39: the operands were swapped above; the operator is the plain one
+    if((op >= MP_BINARY_OP_REVERSE_OR) && (op <= MP_BINARY_OP_REVERSE_POWER) &&
+        (op != MP_BINARY_OP_REVERSE_MAT_MULTIPLY)) {
+        op = (mp_binary_op_t)(op - (MP_BINARY_OP_REVERSE_OR - MP_BINARY_OP_OR));
     }
 
     uint8_t ndim = 0;
@@ -1775,6 +2534,29 @@ mp_obj_t ndarray_binary_op(mp_binary_op_t _op, mp_obj_t lobj, mp_obj_t robj) {
                 nd->boolean = 1;
                 return MP_OBJ_FROM_PTR(nd);
 
+            // femm-qt (FEMM-MODIFICATIONS.md item 44): every other elementwise
+            // operator gives an empty array too -- upstream returned None here,
+            // so np.logical_and(E1, E1) and E1 % E1 were None, and item 43's
+            // Boolean path then wrote into that None and crashed
+            case MP_BINARY_OP_AND:
+            case MP_BINARY_OP_OR:
+            case MP_BINARY_OP_XOR:
+            case MP_BINARY_OP_INPLACE_AND:
+            case MP_BINARY_OP_INPLACE_OR:
+            case MP_BINARY_OP_INPLACE_XOR:
+                nd = ndarray_new_linear_array(0, ndarray_upcast_dtype(lhs->dtype, rhs->dtype));
+                nd->boolean = lhs->boolean && rhs->boolean;
+                return MP_OBJ_FROM_PTR(nd);
+            case MP_BINARY_OP_FLOOR_DIVIDE:
+            case MP_BINARY_OP_MODULO:
+            case MP_BINARY_OP_INPLACE_FLOOR_DIVIDE:
+            case MP_BINARY_OP_INPLACE_MODULO:
+                dtype = ndarray_upcast_dtype(lhs->dtype, rhs->dtype);
+                if((lhs->dtype == NDARRAY_FLOAT) || (rhs->dtype == NDARRAY_FLOAT)) {
+                    dtype = NDARRAY_FLOAT;
+                }
+                return MP_OBJ_FROM_PTR(ndarray_new_linear_array(0, dtype));
+
             default:
                 return mp_const_none;
                 break;
@@ -1794,8 +2576,14 @@ mp_obj_t ndarray_binary_op(mp_binary_op_t _op, mp_obj_t lobj, mp_obj_t robj) {
     // would reinterpret the bytes. The kernel itself needs nothing: it reads
     // each operand through ndarray_get_int32_function(), which already covers
     // every integer dtype.
-    if((lhs->dtype == NDARRAY_INT32) || (rhs->dtype == NDARRAY_INT32) ||
-       (ndarray_upcast_dtype(lhs->dtype, rhs->dtype) == NDARRAY_INT32)) {
+    // femm-qt item 20: a true division never comes here. int32 operands of one
+    // were widened to float above, and a pair that only PROMOTES to int32
+    // (uint16 / int16, int8 / uint16) raised "unsupported types" in the int32
+    // kernel, which has no division; ndarray_binary_true_divide() reads any
+    // integer operand as a float.
+    if((op != MP_BINARY_OP_TRUE_DIVIDE) &&
+       ((lhs->dtype == NDARRAY_INT32) || (rhs->dtype == NDARRAY_INT32) ||
+        (ndarray_upcast_dtype(lhs->dtype, rhs->dtype) == NDARRAY_INT32))) {
         if((op == MP_BINARY_OP_INPLACE_ADD) || (op == MP_BINARY_OP_INPLACE_SUBTRACT) ||
            (op == MP_BINARY_OP_INPLACE_MULTIPLY) || (op == MP_BINARY_OP_INPLACE_MODULO) ||
            (op == MP_BINARY_OP_INPLACE_POWER) || (op == MP_BINARY_OP_INPLACE_TRUE_DIVIDE)) {
@@ -1803,6 +2591,40 @@ mp_obj_t ndarray_binary_op(mp_binary_op_t _op, mp_obj_t lobj, mp_obj_t robj) {
         }
         return ndarray_binary_int32(op, lhs, rhs, ndim, shape, lstrides, rstrides);
     }
+
+    #if ULAB_SUPPORTS_COMPLEX
+    // femm-qt (FEMM-MODIFICATIONS.md item 40): in-place + - * / ** with a complex
+    // operand -- z += 1j, z *= w -- which upstream refused ("not implemented for
+    // complex dtype"). The plain operator's result is assigned into the left
+    // array's own storage, so a view is updated in place as numpy's is. A real
+    // array with a complex right operand is refused, as numpy refuses it (the
+    // complex result cannot be stored into a float array).
+    if(((lhs->dtype == NDARRAY_COMPLEX) || (rhs->dtype == NDARRAY_COMPLEX)) &&
+       ((op == MP_BINARY_OP_INPLACE_ADD) || (op == MP_BINARY_OP_INPLACE_SUBTRACT) ||
+        (op == MP_BINARY_OP_INPLACE_MULTIPLY) || (op == MP_BINARY_OP_INPLACE_TRUE_DIVIDE) ||
+        (op == MP_BINARY_OP_INPLACE_POWER))) {
+        if(lhs->dtype != NDARRAY_COMPLEX) {
+            mp_raise_TypeError(MP_ERROR_TEXT("cannot cast a complex result into a real array in place"));
+        }
+        mp_binary_op_t plain = (mp_binary_op_t)(op - (MP_BINARY_OP_INPLACE_OR - MP_BINARY_OP_OR));
+        mp_obj_t res = ndarray_binary_op(plain, lobj, robj);
+        ndarray_assign_view(lhs, MP_OBJ_TO_PTR(res));
+        return lobj;
+    }
+    // femm-qt (FEMM-MODIFICATIONS.md item 33): ** and the orderings with a
+    // complex operand, femm_binary_complex(); % and // of one are refused, as
+    // numpy refuses them (upstream returned zeros for both)
+    if((lhs->dtype == NDARRAY_COMPLEX) || (rhs->dtype == NDARRAY_COMPLEX)) {
+        if((op == MP_BINARY_OP_POWER) || (op == MP_BINARY_OP_LESS) || (op == MP_BINARY_OP_LESS_EQUAL) ||
+           (op == MP_BINARY_OP_MORE) || (op == MP_BINARY_OP_MORE_EQUAL)) {
+            return femm_binary_complex(op, lhs, rhs, ndim, shape, lstrides, rstrides);
+        }
+        if((op == MP_BINARY_OP_MODULO) || (op == MP_BINARY_OP_FLOOR_DIVIDE) ||
+           (op == MP_BINARY_OP_INPLACE_MODULO) || (op == MP_BINARY_OP_INPLACE_FLOOR_DIVIDE)) {
+            mp_raise_TypeError(MP_ERROR_TEXT("% and // are not defined for complex numbers"));
+        }
+    }
+    #endif
 
     switch(op) {
         // first the in-place operators
@@ -1815,7 +2637,8 @@ mp_obj_t ndarray_binary_op(mp_binary_op_t _op, mp_obj_t lobj, mp_obj_t robj) {
         #if NDARRAY_HAS_INPLACE_MODULO
         case MP_BINARY_OP_INPLACE_MODULO:
             COMPLEX_DTYPE_NOT_IMPLEMENTED(lhs->dtype);
-            return ndarray_inplace_modulo(lhs, rhs, rstrides);
+            // femm-qt (item 17): numpy's definition, not C's
+            return femm_inplace_modulo(lhs, rhs, rstrides);
             break;
         #endif
         #if NDARRAY_HAS_INPLACE_MULTIPLY
@@ -1876,7 +2699,8 @@ mp_obj_t ndarray_binary_op(mp_binary_op_t _op, mp_obj_t lobj, mp_obj_t robj) {
         #if NDARRAY_HAS_BINARY_OP_MODULO
         case MP_BINARY_OP_MODULO:
             COMPLEX_DTYPE_NOT_IMPLEMENTED(lhs->dtype);
-            return ndarray_binary_modulo(lhs, rhs, ndim, shape, lstrides, rstrides);
+            // femm-qt (item 17): numpy's definition, not C's
+            return femm_binary_floormod(op, lhs, rhs, ndim, shape, lstrides, rstrides);
             break;
         #endif
         #if NDARRAY_HAS_BINARY_OP_MULTIPLY
@@ -1921,7 +2745,8 @@ mp_obj_t ndarray_binary_op(mp_binary_op_t _op, mp_obj_t lobj, mp_obj_t robj) {
         #if NDARRAY_HAS_BINARY_OP_FLOOR_DIVIDE
         case MP_BINARY_OP_FLOOR_DIVIDE:
             COMPLEX_DTYPE_NOT_IMPLEMENTED(lhs->dtype);
-            return ndarray_binary_floor_divide(lhs, rhs, ndim, shape, lstrides, rstrides);
+            // femm-qt (item 17): numpy's definition, and no crash on an integer 0
+            return femm_binary_floormod(op, lhs, rhs, ndim, shape, lstrides, rstrides);
             break;
         #endif
         default:
@@ -1964,10 +2789,17 @@ mp_obj_t ndarray_unary_op(mp_unary_op_t op, mp_obj_t self_in) {
                     for(size_t i=0; i < self->len; i++, array++) {
                         if(*array < 0) *array = -(*array);
                     }
-                } else {
+                } else if(self->dtype == NDARRAY_FLOAT) {
+                    // femm-qt (FEMM-MODIFICATIONS.md item 57): fabs, so that
+                    // abs(-0.0) is 0.0 as numpy's and C's (x < 0 left it -0.0).
+                    // And for floats only: this was a bare else, so a uint8,
+                    // uint16 or Boolean array -- "nothing to do", as the comment
+                    // above says -- had its bytes read and negated as doubles,
+                    // len of them, past the end of its buffer: abs of a uint8
+                    // array holding 128 gave 0 (the ufunc sweep, 29 Nov 2026)
                     mp_float_t *array = (mp_float_t *)ndarray->array;
                     for(size_t i=0; i < self->len; i++, array++) {
-                        if(*array < 0) *array = -(*array);
+                        *array = MICROPY_FLOAT_C_FUN(fabs)(*array);
                     }
                 }
             #if ULAB_SUPPORTS_COMPLEX
@@ -2002,8 +2834,33 @@ mp_obj_t ndarray_unary_op(mp_unary_op_t op, mp_obj_t self_in) {
             return mp_obj_new_int(self->shape[ULAB_MAX_DIMS - self->ndim]);
             break;
         #endif
+        // femm-qt (FEMM-MODIFICATIONS.md item 35): bool() of an array, as numpy.
+        // ulab had no case for it, so MicroPython fell back to len() != 0 and
+        // every non-empty array was True: bool(np.array([False])) was True,
+        // and `if a > 5:` on a one-element array always taken. One element: its
+        // own truth. None, or more than one: numpy's ValueError (numpy 2's
+        // rule for an empty array; numpy 1 said False with a warning).
+        case MP_UNARY_OP_BOOL: {
+            if(self->len == 0) {
+                mp_raise_ValueError(MP_ERROR_TEXT("the truth value of an empty array is ambiguous"));
+            }
+            if(self->len > 1) {
+                mp_raise_ValueError(MP_ERROR_TEXT("the truth value of an array with more than one element is ambiguous; use a.any() or a.all()"));
+            }
+            #if ULAB_SUPPORTS_COMPLEX
+            if(self->dtype == NDARRAY_COMPLEX) {
+                mp_float_t *c = (mp_float_t *)self->array;
+                return mp_obj_new_bool((c[0] != MICROPY_FLOAT_CONST(0.0)) || (c[1] != MICROPY_FLOAT_CONST(0.0)));
+            }
+            #endif
+            return mp_obj_new_bool(ndarray_get_float_value(self->array, self->dtype) != MICROPY_FLOAT_CONST(0.0));
+        }
         #if NDARRAY_HAS_UNARY_OP_NEGATIVE
         case MP_UNARY_OP_NEGATIVE:
+            // femm-qt item 43: numpy refuses - of a Boolean array (~ is its not)
+            if(self->boolean) {
+                mp_raise_TypeError(MP_ERROR_TEXT("The numpy boolean negative, the `-` operator, is not supported, use the `~` operator or the logical_not function instead."));
+            }
             ndarray = ndarray_copy_view(self); // from this point, this is a dense copy
             if(self->dtype == NDARRAY_UINT8) {
                 uint8_t *array = (uint8_t *)ndarray->array;

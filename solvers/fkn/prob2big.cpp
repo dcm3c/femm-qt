@@ -421,7 +421,16 @@ do{
 				ww[0]=-ww[0];
 				ww[5]=-ww[5];
 			}
-			if ((k==agelist[i].totalArcElements) && (agelist[i].BdryFormat==1))
+			// (the LAST element of the band is k+1 == totalArcElements, as
+			// prob1big has it. This test read k == totalArcElements, which
+			// the loop never reaches, so the far end of an anti-periodic
+			// band was joined to its image without the change of sign. It
+			// cost nothing with the rotor aligned, where those two weights
+			// are zero, and a few percent in the flux linkages with it
+			// turned. Inherited from FEMM 4.2's prob2big.cpp; found in
+			// November 2026, when the harmonic solver was first asked to
+			// agree with the static one on a skewed, one-pole model.)
+			if (((k+1)==agelist[i].totalArcElements) && (agelist[i].BdryFormat==1))
 			{
 				ww[4]=-ww[4];
 				ww[9]=-ww[9];
@@ -951,7 +960,17 @@ int CFemmeDocCore::WriteHarmonic2D(CBigComplexLinProb &L)
 		}
 	}
 
-	while(fgets(c,1024,fz)!=NULL) fputs(c,fp);
+	// A model file whose last line has no newline (hand-written, or written by
+	// another program) used to get the marker below glued onto that line, and
+	// the postprocessor then found no solution in the file at all: zero nodes,
+	// no error. End the echo on a line boundary whatever the input did.
+	bool echoEndsLine=true;
+	while(fgets(c,1024,fz)!=NULL){
+		fputs(c,fp);
+		size_t ecl=strlen(c);
+		if(ecl>0) echoEndsLine=(c[ecl-1]=='\n');
+	}
+	if(!echoEndsLine) fputc('\n',fp);
 	fclose(fz);
 
 	// then print out node, line, and element information

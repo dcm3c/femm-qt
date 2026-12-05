@@ -135,6 +135,62 @@ static mp_timestamp_t mp_time_mktime_local(mp_int_t year, mp_int_t mon, mp_int_t
     return (mp_timestamp_t)t;
 }
 
+// time.strftime(format[, t]). Upstream has no strftime at all, and a time
+// stamp in an output file's name is among the first things a script wants.
+// The formatting is not done here: the datetime module (pylib/datetime)
+// already has a strftime of its own, written in Python, in the C locale and
+// the same on every platform, and time.strftime hands the work to it so that
+// the two cannot disagree. (The C library's strftime was not used: its answers
+// vary with the platform and the locale, and Microsoft's aborts the process
+// on a directive it does not know.)
+static mp_obj_t femm_time_strftime(size_t n_args, const mp_obj_t *args) {
+    // (The two names are made at run time. Written as MP_QSTR_... inside this
+    // function they were NOT collected when the package was regenerated, and
+    // the build stopped on them undeclared, while the MP_QSTR_strftime of the
+    // table entry below, which expands inside modtime.c itself, was.)
+    mp_obj_t mod = mp_import_name(qstr_from_str("datetime"), mp_const_none, MP_OBJ_NEW_SMALL_INT(0));
+    mp_obj_t fn = mp_load_attr(mod, qstr_from_str("_strftime_struct"));
+    return mp_call_function_2(fn, args[0], (n_args > 1) ? args[1] : mp_const_none);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(femm_time_strftime_obj, 1, 2, femm_time_strftime);
+
+// time._tzinfo(t) -> (isdst, standard name, daylight name), for strftime's
+// %Z and %z (the datetime module does the rest). isdst is the C library's
+// verdict for the instant t, seconds since the epoch: 1 if daylight saving
+// time is in force then, 0 if not, and -1 where the C library cannot convert
+// t (before 1970 on Windows), so that the caller can ask about the same date
+// in a year it can. A time tuple here has no daylight flag of its own, and
+// this is where one comes from. Private: the underscore says so.
+size_t femm_tz_name(int isdst, char *buf, size_t n);   // femm_port_hooks.c
+static mp_obj_t femm_time_tzinfo(mp_obj_t secs_in) {
+    time_t t = (time_t)mp_obj_get_float(secs_in);
+    struct tm lt;
+    memset(&lt, 0, sizeof(lt));
+    int dst = -1;
+    #ifdef _WIN32
+    if (localtime_s(&lt, &t) == 0) dst = lt.tm_isdst > 0;
+    #else
+    if (localtime_r(&t, &lt) != NULL) dst = lt.tm_isdst > 0;
+    #endif
+    char name[2][128];
+    size_t len[2];
+    len[0] = femm_tz_name(0, name[0], sizeof(name[0]));
+    len[1] = femm_tz_name(1, name[1], sizeof(name[1]));
+    mp_obj_t items[3] = {
+        MP_OBJ_NEW_SMALL_INT(dst),
+        mp_obj_new_str(name[0], len[0]),
+        mp_obj_new_str(name[1], len[1]),
+    };
+    return mp_obj_new_tuple(3, items);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(femm_time_tzinfo_obj, femm_time_tzinfo);
+
+// modtime.c puts these into the module's table of names. (Names written here
+// are collected by the regen, because the table expands inside modtime.c.)
+#define MICROPY_PY_TIME_EXTRA_GLOBALS \
+    { MP_ROM_QSTR(MP_QSTR_strftime), MP_ROM_PTR(&femm_time_strftime_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR__tzinfo), MP_ROM_PTR(&femm_time_tzinfo_obj) },
+
 // Seconds since the epoch, as a float. Bare-metal ports return an integer
 // because they have no sub-second clock to offer; this one does, and a script
 // timing an analysis wants the fraction. Matches CPython's time.time().

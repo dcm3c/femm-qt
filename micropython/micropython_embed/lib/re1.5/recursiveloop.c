@@ -41,18 +41,22 @@ recursiveloop(char *pc, const char *sp, Subject *input, const char **subp, int n
 			continue;
 		case Match:
 			return 1;
+		// FEMM patch 24: a jump's offset is two bytes, little-endian
 		case Jmp:
-			off = (signed char)*pc++;
+			off = (int16_t)((unsigned char)pc[0] | ((unsigned char)pc[1] << 8));
+			pc += 2;
 			pc = pc + off;
 			continue;
 		case Split:
-			off = (signed char)*pc++;
+			off = (int16_t)((unsigned char)pc[0] | ((unsigned char)pc[1] << 8));
+			pc += 2;
 			if(recursiveloop(pc, sp, input, subp, nsubp))
 				return 1;
 			pc = pc + off;
 			continue;
 		case RSplit:
-			off = (signed char)*pc++;
+			off = (int16_t)((unsigned char)pc[0] | ((unsigned char)pc[1] << 8));
+			pc += 2;
 			if(recursiveloop(pc + off, sp, input, subp, nsubp))
 				return 1;
 			continue;

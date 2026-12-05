@@ -80,6 +80,16 @@ int LoadMeshFromTangle(CFemmeDocCore& Doc, const Mesh& tmesh)
             // step can re-pair at a new rotor angle without remeshing.
             int n = tage.n;
             if (n < 1) { Doc.agelist[i].totalArcElements = 0; continue; }
+            // The copy below reads n entries from BOTH rings. tangle 0.4.22
+            // refuses a band whose rings differ in length; before that an
+            // unbalanced band reached here and the shorter ring was read out
+            // of range. Checked here too so the loop is safe on its own.
+            if ((int)tage.innerNodes.size() != n || (int)tage.outerNodes.size() != n) {
+                fprintf(stderr, "Air-gap boundary '%s': inner and outer rings carry "
+                        "different numbers of nodes (%d and %d)\n", tage.name.c_str(),
+                        (int)tage.innerNodes.size(), (int)tage.outerNodes.size());
+                return FALSE;
+            }
             Doc.agelist[i].totalArcElements = n;
             Doc.agelist[i].ringInner = (int*)calloc(n, sizeof(int));
             Doc.agelist[i].ringOuter = (int*)calloc(n, sizeof(int));
@@ -94,8 +104,9 @@ int LoadMeshFromTangle(CFemmeDocCore& Doc, const Mesh& tmesh)
             }
             // tmesh coordinates and tage.cx/cy share the problem's units;
             // only differences enter the builder.
-            Doc.BuildAgeRing(Doc.agelist[i], ix.data(), iy.data(),
-                             ox.data(), oy.data(), tage.cx, tage.cy);
+            if (!Doc.BuildAgeRing(Doc.agelist[i], ix.data(), iy.data(),
+                                  ox.data(), oy.data(), tage.cx, tage.cy))
+                return FALSE;
         }
     }
 

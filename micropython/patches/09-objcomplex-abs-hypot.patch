@@ -1,0 +1,17 @@
+diff --git a/femm-qt/micropython/micropython_embed/py/objcomplex.c b/femm-qt/micropython/micropython_embed/py/objcomplex.c
+index 389910f..ab2f4d3 100644
+--- a/femm-qt/micropython/micropython_embed/py/objcomplex.c
++++ b/femm-qt/micropython/micropython_embed/py/objcomplex.c
+@@ -115,8 +124,11 @@ static mp_obj_t complex_unary_op(mp_unary_op_t op, mp_obj_t o_in) {
+             return o_in;
+         case MP_UNARY_OP_NEGATIVE:
+             return mp_obj_new_complex(-o->real, -o->imag);
++        // FEMM patch 09: hypot, as CPython uses. sqrt(re*re + im*im) squared
++        // the parts first, so abs(1e200+1e200j) was inf and abs(1e-200+1e-200j)
++        // was 0.0; hypot scales and is exact to the last bit or so.
+         case MP_UNARY_OP_ABS:
+-            return mp_obj_new_float(MICROPY_FLOAT_C_FUN(sqrt)(o->real * o->real + o->imag * o->imag));
++            return mp_obj_new_float(MICROPY_FLOAT_C_FUN(hypot)(o->real, o->imag));
+         // FEMM patch: int(z) extracts the real part and truncates to int.
+         case MP_UNARY_OP_INT_MAYBE:
+             return mp_obj_new_int_from_float(o->real);

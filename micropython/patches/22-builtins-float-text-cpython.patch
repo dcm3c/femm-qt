@@ -1,0 +1,1907 @@
+diff --git a/femm-qt/micropython/micropython_embed/extmod/modjson.c b/femm-qt/micropython/micropython_embed/extmod/modjson.c
+index 11aedd1..957626f 100644
+--- a/femm-qt/micropython/micropython_embed/extmod/modjson.c
++++ b/femm-qt/micropython/micropython_embed/extmod/modjson.c
+@@ -199,8 +199,10 @@ static mp_obj_t mod_json_load(mp_obj_t stream_obj) {
+                     goto fail;
+                 }
+                 break;
+-            case '"':
++            case '"': {
+                 vstr_reset(&vstr);
++                mp_uint_t json_hi = 0;      // FEMM patch 22: a high surrogate just added,
++                size_t json_hi_end = 0;     // and where it ends
+                 for (; !S_END(s) && S_CUR(s) != '"';) {
+                     byte c = S_CUR(s);
+                     if (c == '\\') {
+@@ -228,9 +230,32 @@ static mp_obj_t mod_json_load(mp_obj_t stream_obj) {
+                                     if (c > 9) {
+                                         c -= ('a' - ('9' + 1));
+                                     }
++                                    // FEMM patch 22: a bad hex digit is an error, as
++                                    // CPython's (it decoded as garbage)
++                                    if (c > 15) {
++                                        goto fail;
++                                    }
+                                     num = (num << 4) | c;
+                                 }
++                                // FEMM patch 22: a surrogate pair is one character, as
++                                // CPython's: json.loads('"\\ud83d\\ude00"') is U+1F600, the
++                                // way CPython's json.dumps writes it by default (it was two
++                                // lone surrogates). A low surrogate right after a high
++                                // one replaces it: no lookahead in a stream
++                                if (num >= 0xdc00 && num <= 0xdfff && json_hi && vstr.len == json_hi_end) {
++                                    vstr.len -= 3;
++                                    num = 0x10000 + ((json_hi - 0xd800) << 10) + (num - 0xdc00);
++                                    json_hi = 0;
++                                    vstr_add_char(&vstr, num);
++                                    goto str_cont;
++                                }
+                                 vstr_add_char(&vstr, num);
++                                if (num >= 0xd800 && num <= 0xdbff) {
++                                    json_hi = num;
++                                    json_hi_end = vstr.len;
++                                } else {
++                                    json_hi = 0;
++                                }
+                                 goto str_cont;
+                             }
+                         }
+@@ -245,6 +270,7 @@ static mp_obj_t mod_json_load(mp_obj_t stream_obj) {
+                 S_NEXT(s);
+                 next = mp_obj_new_str(vstr.buf, vstr.len);
+                 break;
++            }
+             case '-':
+             case '0':
+             case '1':
+diff --git a/femm-qt/micropython/micropython_embed/py/builtin.h b/femm-qt/micropython/micropython_embed/py/builtin.h
+index 388bc84..2ac41e5 100644
+--- a/femm-qt/micropython/micropython_embed/py/builtin.h
++++ b/femm-qt/micropython/micropython_embed/py/builtin.h
+@@ -111,12 +111,14 @@ MP_DECLARE_CONST_FUN_OBJ_1(mp_builtin_next_obj);
+ #endif
+ MP_DECLARE_CONST_FUN_OBJ_1(mp_builtin_oct_obj);
+ MP_DECLARE_CONST_FUN_OBJ_1(mp_builtin_ord_obj);
+-MP_DECLARE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_pow_obj);
++MP_DECLARE_CONST_FUN_OBJ_KW(mp_builtin_pow_obj);   // FEMM patch 22: base=, exp=, mod=
+ MP_DECLARE_CONST_FUN_OBJ_KW(mp_builtin_print_obj);
+ MP_DECLARE_CONST_FUN_OBJ_1(mp_builtin_repr_obj);
+-MP_DECLARE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_round_obj);
++MP_DECLARE_CONST_FUN_OBJ_KW(mp_builtin_round_obj);   // FEMM patch 22: number=, ndigits=
+ MP_DECLARE_CONST_FUN_OBJ_KW(mp_builtin_sorted_obj);
+-MP_DECLARE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_sum_obj);
++MP_DECLARE_CONST_FUN_OBJ_KW(mp_builtin_sum_obj);   // FEMM patch 22: start=
++MP_DECLARE_CONST_FUN_OBJ_1(mp_builtin_ascii_obj);   // FEMM patch 22
++MP_DECLARE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_format_obj);   // FEMM patch 22
+ MP_DECLARE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_input_obj);
+ 
+ MP_DECLARE_CONST_FUN_OBJ_2(mp_namedtuple_obj);
+diff --git a/femm-qt/micropython/micropython_embed/py/femm_printable.h b/femm-qt/micropython/micropython_embed/py/femm_printable.h
+new file mode 100644
+index 0000000..3f4fe7e
+--- /dev/null
++++ b/femm-qt/micropython/micropython_embed/py/femm_printable.h
+@@ -0,0 +1,215 @@
++// femm_printable.h -- FEMM patch 22: the code points past ASCII that
++// CPython's repr escapes (those for which str.isprintable() is false:
++// categories Cc, Cf, Cs, Co, Cn, Zl, Zp and Zs but the space), as 741 sorted, inclusive ranges.
++// Generated by CPython 3.15.2 from its Unicode 17.0.0 database
++// (C:/temp/sweep/p21/gen_printable.py: every code point from 0x80 up, not
++// chr(c).isprintable()). Included by objstrunicode.c only.
++#ifndef FEMM_PRINTABLE_H
++#define FEMM_PRINTABLE_H
++
++static const uint32_t femm_nonprintable[][2] = {
++    {0x00080, 0x000A0}, {0x000AD, 0x000AD}, {0x00378, 0x00379}, {0x00380, 0x00383},
++    {0x0038B, 0x0038B}, {0x0038D, 0x0038D}, {0x003A2, 0x003A2}, {0x00530, 0x00530},
++    {0x00557, 0x00558}, {0x0058B, 0x0058C}, {0x00590, 0x00590}, {0x005C8, 0x005CF},
++    {0x005EB, 0x005EE}, {0x005F5, 0x00605}, {0x0061C, 0x0061C}, {0x006DD, 0x006DD},
++    {0x0070E, 0x0070F}, {0x0074B, 0x0074C}, {0x007B2, 0x007BF}, {0x007FB, 0x007FC},
++    {0x0082E, 0x0082F}, {0x0083F, 0x0083F}, {0x0085C, 0x0085D}, {0x0085F, 0x0085F},
++    {0x0086B, 0x0086F}, {0x00890, 0x00896}, {0x008E2, 0x008E2}, {0x00984, 0x00984},
++    {0x0098D, 0x0098E}, {0x00991, 0x00992}, {0x009A9, 0x009A9}, {0x009B1, 0x009B1},
++    {0x009B3, 0x009B5}, {0x009BA, 0x009BB}, {0x009C5, 0x009C6}, {0x009C9, 0x009CA},
++    {0x009CF, 0x009D6}, {0x009D8, 0x009DB}, {0x009DE, 0x009DE}, {0x009E4, 0x009E5},
++    {0x009FF, 0x00A00}, {0x00A04, 0x00A04}, {0x00A0B, 0x00A0E}, {0x00A11, 0x00A12},
++    {0x00A29, 0x00A29}, {0x00A31, 0x00A31}, {0x00A34, 0x00A34}, {0x00A37, 0x00A37},
++    {0x00A3A, 0x00A3B}, {0x00A3D, 0x00A3D}, {0x00A43, 0x00A46}, {0x00A49, 0x00A4A},
++    {0x00A4E, 0x00A50}, {0x00A52, 0x00A58}, {0x00A5D, 0x00A5D}, {0x00A5F, 0x00A65},
++    {0x00A77, 0x00A80}, {0x00A84, 0x00A84}, {0x00A8E, 0x00A8E}, {0x00A92, 0x00A92},
++    {0x00AA9, 0x00AA9}, {0x00AB1, 0x00AB1}, {0x00AB4, 0x00AB4}, {0x00ABA, 0x00ABB},
++    {0x00AC6, 0x00AC6}, {0x00ACA, 0x00ACA}, {0x00ACE, 0x00ACF}, {0x00AD1, 0x00ADF},
++    {0x00AE4, 0x00AE5}, {0x00AF2, 0x00AF8}, {0x00B00, 0x00B00}, {0x00B04, 0x00B04},
++    {0x00B0D, 0x00B0E}, {0x00B11, 0x00B12}, {0x00B29, 0x00B29}, {0x00B31, 0x00B31},
++    {0x00B34, 0x00B34}, {0x00B3A, 0x00B3B}, {0x00B45, 0x00B46}, {0x00B49, 0x00B4A},
++    {0x00B4E, 0x00B54}, {0x00B58, 0x00B5B}, {0x00B5E, 0x00B5E}, {0x00B64, 0x00B65},
++    {0x00B78, 0x00B81}, {0x00B84, 0x00B84}, {0x00B8B, 0x00B8D}, {0x00B91, 0x00B91},
++    {0x00B96, 0x00B98}, {0x00B9B, 0x00B9B}, {0x00B9D, 0x00B9D}, {0x00BA0, 0x00BA2},
++    {0x00BA5, 0x00BA7}, {0x00BAB, 0x00BAD}, {0x00BBA, 0x00BBD}, {0x00BC3, 0x00BC5},
++    {0x00BC9, 0x00BC9}, {0x00BCE, 0x00BCF}, {0x00BD1, 0x00BD6}, {0x00BD8, 0x00BE5},
++    {0x00BFB, 0x00BFF}, {0x00C0D, 0x00C0D}, {0x00C11, 0x00C11}, {0x00C29, 0x00C29},
++    {0x00C3A, 0x00C3B}, {0x00C45, 0x00C45}, {0x00C49, 0x00C49}, {0x00C4E, 0x00C54},
++    {0x00C57, 0x00C57}, {0x00C5B, 0x00C5B}, {0x00C5E, 0x00C5F}, {0x00C64, 0x00C65},
++    {0x00C70, 0x00C76}, {0x00C8D, 0x00C8D}, {0x00C91, 0x00C91}, {0x00CA9, 0x00CA9},
++    {0x00CB4, 0x00CB4}, {0x00CBA, 0x00CBB}, {0x00CC5, 0x00CC5}, {0x00CC9, 0x00CC9},
++    {0x00CCE, 0x00CD4}, {0x00CD7, 0x00CDB}, {0x00CDF, 0x00CDF}, {0x00CE4, 0x00CE5},
++    {0x00CF0, 0x00CF0}, {0x00CF4, 0x00CFF}, {0x00D0D, 0x00D0D}, {0x00D11, 0x00D11},
++    {0x00D45, 0x00D45}, {0x00D49, 0x00D49}, {0x00D50, 0x00D53}, {0x00D64, 0x00D65},
++    {0x00D80, 0x00D80}, {0x00D84, 0x00D84}, {0x00D97, 0x00D99}, {0x00DB2, 0x00DB2},
++    {0x00DBC, 0x00DBC}, {0x00DBE, 0x00DBF}, {0x00DC7, 0x00DC9}, {0x00DCB, 0x00DCE},
++    {0x00DD5, 0x00DD5}, {0x00DD7, 0x00DD7}, {0x00DE0, 0x00DE5}, {0x00DF0, 0x00DF1},
++    {0x00DF5, 0x00E00}, {0x00E3B, 0x00E3E}, {0x00E5C, 0x00E80}, {0x00E83, 0x00E83},
++    {0x00E85, 0x00E85}, {0x00E8B, 0x00E8B}, {0x00EA4, 0x00EA4}, {0x00EA6, 0x00EA6},
++    {0x00EBE, 0x00EBF}, {0x00EC5, 0x00EC5}, {0x00EC7, 0x00EC7}, {0x00ECF, 0x00ECF},
++    {0x00EDA, 0x00EDB}, {0x00EE0, 0x00EFF}, {0x00F48, 0x00F48}, {0x00F6D, 0x00F70},
++    {0x00F98, 0x00F98}, {0x00FBD, 0x00FBD}, {0x00FCD, 0x00FCD}, {0x00FDB, 0x00FFF},
++    {0x010C6, 0x010C6}, {0x010C8, 0x010CC}, {0x010CE, 0x010CF}, {0x01249, 0x01249},
++    {0x0124E, 0x0124F}, {0x01257, 0x01257}, {0x01259, 0x01259}, {0x0125E, 0x0125F},
++    {0x01289, 0x01289}, {0x0128E, 0x0128F}, {0x012B1, 0x012B1}, {0x012B6, 0x012B7},
++    {0x012BF, 0x012BF}, {0x012C1, 0x012C1}, {0x012C6, 0x012C7}, {0x012D7, 0x012D7},
++    {0x01311, 0x01311}, {0x01316, 0x01317}, {0x0135B, 0x0135C}, {0x0137D, 0x0137F},
++    {0x0139A, 0x0139F}, {0x013F6, 0x013F7}, {0x013FE, 0x013FF}, {0x01680, 0x01680},
++    {0x0169D, 0x0169F}, {0x016F9, 0x016FF}, {0x01716, 0x0171E}, {0x01737, 0x0173F},
++    {0x01754, 0x0175F}, {0x0176D, 0x0176D}, {0x01771, 0x01771}, {0x01774, 0x0177F},
++    {0x017DE, 0x017DF}, {0x017EA, 0x017EF}, {0x017FA, 0x017FF}, {0x0180E, 0x0180E},
++    {0x0181A, 0x0181F}, {0x01879, 0x0187F}, {0x018AB, 0x018AF}, {0x018F6, 0x018FF},
++    {0x0191F, 0x0191F}, {0x0192C, 0x0192F}, {0x0193C, 0x0193F}, {0x01941, 0x01943},
++    {0x0196E, 0x0196F}, {0x01975, 0x0197F}, {0x019AC, 0x019AF}, {0x019CA, 0x019CF},
++    {0x019DB, 0x019DD}, {0x01A1C, 0x01A1D}, {0x01A5F, 0x01A5F}, {0x01A7D, 0x01A7E},
++    {0x01A8A, 0x01A8F}, {0x01A9A, 0x01A9F}, {0x01AAE, 0x01AAF}, {0x01ADE, 0x01ADF},
++    {0x01AEC, 0x01AFF}, {0x01B4D, 0x01B4D}, {0x01BF4, 0x01BFB}, {0x01C38, 0x01C3A},
++    {0x01C4A, 0x01C4C}, {0x01C8B, 0x01C8F}, {0x01CBB, 0x01CBC}, {0x01CC8, 0x01CCF},
++    {0x01CFB, 0x01CFF}, {0x01F16, 0x01F17}, {0x01F1E, 0x01F1F}, {0x01F46, 0x01F47},
++    {0x01F4E, 0x01F4F}, {0x01F58, 0x01F58}, {0x01F5A, 0x01F5A}, {0x01F5C, 0x01F5C},
++    {0x01F5E, 0x01F5E}, {0x01F7E, 0x01F7F}, {0x01FB5, 0x01FB5}, {0x01FC5, 0x01FC5},
++    {0x01FD4, 0x01FD5}, {0x01FDC, 0x01FDC}, {0x01FF0, 0x01FF1}, {0x01FF5, 0x01FF5},
++    {0x01FFF, 0x0200F}, {0x02028, 0x0202F}, {0x0205F, 0x0206F}, {0x02072, 0x02073},
++    {0x0208F, 0x0208F}, {0x0209D, 0x0209F}, {0x020C2, 0x020CF}, {0x020F1, 0x020FF},
++    {0x0218C, 0x0218F}, {0x0242A, 0x0243F}, {0x0244B, 0x0245F}, {0x02B74, 0x02B75},
++    {0x02CF4, 0x02CF8}, {0x02D26, 0x02D26}, {0x02D28, 0x02D2C}, {0x02D2E, 0x02D2F},
++    {0x02D68, 0x02D6E}, {0x02D71, 0x02D7E}, {0x02D97, 0x02D9F}, {0x02DA7, 0x02DA7},
++    {0x02DAF, 0x02DAF}, {0x02DB7, 0x02DB7}, {0x02DBF, 0x02DBF}, {0x02DC7, 0x02DC7},
++    {0x02DCF, 0x02DCF}, {0x02DD7, 0x02DD7}, {0x02DDF, 0x02DDF}, {0x02E5E, 0x02E7F},
++    {0x02E9A, 0x02E9A}, {0x02EF4, 0x02EFF}, {0x02FD6, 0x02FEF}, {0x03000, 0x03000},
++    {0x03040, 0x03040}, {0x03097, 0x03098}, {0x03100, 0x03104}, {0x03130, 0x03130},
++    {0x0318F, 0x0318F}, {0x031E6, 0x031EE}, {0x0321F, 0x0321F}, {0x0A48D, 0x0A48F},
++    {0x0A4C7, 0x0A4CF}, {0x0A62C, 0x0A63F}, {0x0A6F8, 0x0A6FF}, {0x0A7DD, 0x0A7F0},
++    {0x0A82D, 0x0A82F}, {0x0A83A, 0x0A83F}, {0x0A878, 0x0A87F}, {0x0A8C6, 0x0A8CD},
++    {0x0A8DA, 0x0A8DF}, {0x0A954, 0x0A95E}, {0x0A97D, 0x0A97F}, {0x0A9CE, 0x0A9CE},
++    {0x0A9DA, 0x0A9DD}, {0x0A9FF, 0x0A9FF}, {0x0AA37, 0x0AA3F}, {0x0AA4E, 0x0AA4F},
++    {0x0AA5A, 0x0AA5B}, {0x0AAC3, 0x0AADA}, {0x0AAF7, 0x0AB00}, {0x0AB07, 0x0AB08},
++    {0x0AB0F, 0x0AB10}, {0x0AB17, 0x0AB1F}, {0x0AB27, 0x0AB27}, {0x0AB2F, 0x0AB2F},
++    {0x0AB6C, 0x0AB6F}, {0x0ABEE, 0x0ABEF}, {0x0ABFA, 0x0ABFF}, {0x0D7A4, 0x0D7AF},
++    {0x0D7C7, 0x0D7CA}, {0x0D7FC, 0x0F8FF}, {0x0FA6E, 0x0FA6F}, {0x0FADA, 0x0FAFF},
++    {0x0FB07, 0x0FB12}, {0x0FB18, 0x0FB1C}, {0x0FB37, 0x0FB37}, {0x0FB3D, 0x0FB3D},
++    {0x0FB3F, 0x0FB3F}, {0x0FB42, 0x0FB42}, {0x0FB45, 0x0FB45}, {0x0FDD0, 0x0FDEF},
++    {0x0FE1A, 0x0FE1F}, {0x0FE53, 0x0FE53}, {0x0FE67, 0x0FE67}, {0x0FE6C, 0x0FE6F},
++    {0x0FE75, 0x0FE75}, {0x0FEFD, 0x0FF00}, {0x0FFBF, 0x0FFC1}, {0x0FFC8, 0x0FFC9},
++    {0x0FFD0, 0x0FFD1}, {0x0FFD8, 0x0FFD9}, {0x0FFDD, 0x0FFDF}, {0x0FFE7, 0x0FFE7},
++    {0x0FFEF, 0x0FFFB}, {0x0FFFE, 0x0FFFF}, {0x1000C, 0x1000C}, {0x10027, 0x10027},
++    {0x1003B, 0x1003B}, {0x1003E, 0x1003E}, {0x1004E, 0x1004F}, {0x1005E, 0x1007F},
++    {0x100FB, 0x100FF}, {0x10103, 0x10106}, {0x10134, 0x10136}, {0x1018F, 0x1018F},
++    {0x1019D, 0x1019F}, {0x101A1, 0x101CF}, {0x101FE, 0x1027F}, {0x1029D, 0x1029F},
++    {0x102D1, 0x102DF}, {0x102FC, 0x102FF}, {0x10324, 0x1032C}, {0x1034B, 0x1034F},
++    {0x1037B, 0x1037F}, {0x1039E, 0x1039E}, {0x103C4, 0x103C7}, {0x103D6, 0x103FF},
++    {0x1049E, 0x1049F}, {0x104AA, 0x104AF}, {0x104D4, 0x104D7}, {0x104FC, 0x104FF},
++    {0x10528, 0x1052F}, {0x10564, 0x1056E}, {0x1057B, 0x1057B}, {0x1058B, 0x1058B},
++    {0x10593, 0x10593}, {0x10596, 0x10596}, {0x105A2, 0x105A2}, {0x105B2, 0x105B2},
++    {0x105BA, 0x105BA}, {0x105BD, 0x105BF}, {0x105F4, 0x105FF}, {0x10737, 0x1073F},
++    {0x10756, 0x1075F}, {0x10768, 0x1077F}, {0x10786, 0x10786}, {0x107B1, 0x107B1},
++    {0x107BB, 0x107FF}, {0x10806, 0x10807}, {0x10809, 0x10809}, {0x10836, 0x10836},
++    {0x10839, 0x1083B}, {0x1083D, 0x1083E}, {0x10856, 0x10856}, {0x1089F, 0x108A6},
++    {0x108B0, 0x108DF}, {0x108F3, 0x108F3}, {0x108F6, 0x108FA}, {0x1091C, 0x1091E},
++    {0x1093A, 0x1093E}, {0x1095A, 0x1097F}, {0x109B8, 0x109BB}, {0x109D0, 0x109D1},
++    {0x10A04, 0x10A04}, {0x10A07, 0x10A0B}, {0x10A14, 0x10A14}, {0x10A18, 0x10A18},
++    {0x10A36, 0x10A37}, {0x10A3B, 0x10A3E}, {0x10A49, 0x10A4F}, {0x10A59, 0x10A5F},
++    {0x10AA0, 0x10ABF}, {0x10AE7, 0x10AEA}, {0x10AF7, 0x10AFF}, {0x10B36, 0x10B38},
++    {0x10B56, 0x10B57}, {0x10B73, 0x10B77}, {0x10B92, 0x10B98}, {0x10B9D, 0x10BA8},
++    {0x10BB0, 0x10BFF}, {0x10C49, 0x10C7F}, {0x10CB3, 0x10CBF}, {0x10CF3, 0x10CF9},
++    {0x10D28, 0x10D2F}, {0x10D3A, 0x10D3F}, {0x10D66, 0x10D68}, {0x10D86, 0x10D8D},
++    {0x10D90, 0x10E5F}, {0x10E7F, 0x10E7F}, {0x10EAA, 0x10EAA}, {0x10EAE, 0x10EAF},
++    {0x10EB2, 0x10EC1}, {0x10EC8, 0x10ECF}, {0x10ED9, 0x10EF9}, {0x10F28, 0x10F2F},
++    {0x10F5A, 0x10F6F}, {0x10F8A, 0x10FAF}, {0x10FCC, 0x10FDF}, {0x10FF7, 0x10FFF},
++    {0x1104E, 0x11051}, {0x11076, 0x1107E}, {0x110BD, 0x110BD}, {0x110C3, 0x110CF},
++    {0x110E9, 0x110EF}, {0x110FA, 0x110FF}, {0x11135, 0x11135}, {0x11148, 0x1114F},
++    {0x11177, 0x1117F}, {0x111E0, 0x111E0}, {0x111F5, 0x111FF}, {0x11212, 0x11212},
++    {0x11242, 0x1127F}, {0x11287, 0x11287}, {0x11289, 0x11289}, {0x1128E, 0x1128E},
++    {0x1129E, 0x1129E}, {0x112AA, 0x112AF}, {0x112EB, 0x112EF}, {0x112FA, 0x112FF},
++    {0x11304, 0x11304}, {0x1130D, 0x1130E}, {0x11311, 0x11312}, {0x11329, 0x11329},
++    {0x11331, 0x11331}, {0x11334, 0x11334}, {0x1133A, 0x1133A}, {0x11345, 0x11346},
++    {0x11349, 0x1134A}, {0x1134E, 0x1134F}, {0x11351, 0x11356}, {0x11358, 0x1135C},
++    {0x11364, 0x11365}, {0x1136D, 0x1136F}, {0x11375, 0x1137F}, {0x1138A, 0x1138A},
++    {0x1138C, 0x1138D}, {0x1138F, 0x1138F}, {0x113B6, 0x113B6}, {0x113C1, 0x113C1},
++    {0x113C3, 0x113C4}, {0x113C6, 0x113C6}, {0x113CB, 0x113CB}, {0x113D6, 0x113D6},
++    {0x113D9, 0x113E0}, {0x113E3, 0x113FF}, {0x1145C, 0x1145C}, {0x11462, 0x1147F},
++    {0x114C8, 0x114CF}, {0x114DA, 0x1157F}, {0x115B6, 0x115B7}, {0x115DE, 0x115FF},
++    {0x11645, 0x1164F}, {0x1165A, 0x1165F}, {0x1166D, 0x1167F}, {0x116BA, 0x116BF},
++    {0x116CA, 0x116CF}, {0x116E4, 0x116FF}, {0x1171B, 0x1171C}, {0x1172C, 0x1172F},
++    {0x11747, 0x117FF}, {0x1183C, 0x1189F}, {0x118F3, 0x118FE}, {0x11907, 0x11908},
++    {0x1190A, 0x1190B}, {0x11914, 0x11914}, {0x11917, 0x11917}, {0x11936, 0x11936},
++    {0x11939, 0x1193A}, {0x11947, 0x1194F}, {0x1195A, 0x1199F}, {0x119A8, 0x119A9},
++    {0x119D8, 0x119D9}, {0x119E5, 0x119FF}, {0x11A48, 0x11A4F}, {0x11AA3, 0x11AAF},
++    {0x11AF9, 0x11AFF}, {0x11B0A, 0x11B5F}, {0x11B68, 0x11BBF}, {0x11BE2, 0x11BEF},
++    {0x11BFA, 0x11BFF}, {0x11C09, 0x11C09}, {0x11C37, 0x11C37}, {0x11C46, 0x11C4F},
++    {0x11C6D, 0x11C6F}, {0x11C90, 0x11C91}, {0x11CA8, 0x11CA8}, {0x11CB7, 0x11CFF},
++    {0x11D07, 0x11D07}, {0x11D0A, 0x11D0A}, {0x11D37, 0x11D39}, {0x11D3B, 0x11D3B},
++    {0x11D3E, 0x11D3E}, {0x11D48, 0x11D4F}, {0x11D5A, 0x11D5F}, {0x11D66, 0x11D66},
++    {0x11D69, 0x11D69}, {0x11D8F, 0x11D8F}, {0x11D92, 0x11D92}, {0x11D99, 0x11D9F},
++    {0x11DAA, 0x11DAF}, {0x11DDC, 0x11DDF}, {0x11DEA, 0x11EDF}, {0x11EF9, 0x11EFF},
++    {0x11F11, 0x11F11}, {0x11F3B, 0x11F3D}, {0x11F5B, 0x11FAF}, {0x11FB1, 0x11FBF},
++    {0x11FF2, 0x11FFE}, {0x1239A, 0x123FF}, {0x1246F, 0x1246F}, {0x12475, 0x1247F},
++    {0x12544, 0x12F8F}, {0x12FF3, 0x12FFF}, {0x13430, 0x1343F}, {0x13456, 0x1345F},
++    {0x143FB, 0x143FF}, {0x14647, 0x160FF}, {0x1613A, 0x167FF}, {0x16A39, 0x16A3F},
++    {0x16A5F, 0x16A5F}, {0x16A6A, 0x16A6D}, {0x16ABF, 0x16ABF}, {0x16ACA, 0x16ACF},
++    {0x16AEE, 0x16AEF}, {0x16AF6, 0x16AFF}, {0x16B46, 0x16B4F}, {0x16B5A, 0x16B5A},
++    {0x16B62, 0x16B62}, {0x16B78, 0x16B7C}, {0x16B90, 0x16D3F}, {0x16D7A, 0x16E3F},
++    {0x16E9B, 0x16E9F}, {0x16EB9, 0x16EBA}, {0x16ED4, 0x16EFF}, {0x16F4B, 0x16F4E},
++    {0x16F88, 0x16F8E}, {0x16FA0, 0x16FDF}, {0x16FE5, 0x16FEF}, {0x16FF7, 0x16FFF},
++    {0x18CD6, 0x18CFE}, {0x18D1F, 0x18D7F}, {0x18DF3, 0x1AFEF}, {0x1AFF4, 0x1AFF4},
++    {0x1AFFC, 0x1AFFC}, {0x1AFFF, 0x1AFFF}, {0x1B123, 0x1B131}, {0x1B133, 0x1B14F},
++    {0x1B153, 0x1B154}, {0x1B156, 0x1B163}, {0x1B168, 0x1B16F}, {0x1B2FC, 0x1BBFF},
++    {0x1BC6B, 0x1BC6F}, {0x1BC7D, 0x1BC7F}, {0x1BC89, 0x1BC8F}, {0x1BC9A, 0x1BC9B},
++    {0x1BCA0, 0x1CBFF}, {0x1CCFD, 0x1CCFF}, {0x1CEB4, 0x1CEB9}, {0x1CED1, 0x1CEDF},
++    {0x1CEF1, 0x1CEFF}, {0x1CF2E, 0x1CF2F}, {0x1CF47, 0x1CF4F}, {0x1CFC4, 0x1CFFF},
++    {0x1D0F6, 0x1D0FF}, {0x1D127, 0x1D128}, {0x1D173, 0x1D17A}, {0x1D1EB, 0x1D1FF},
++    {0x1D246, 0x1D2BF}, {0x1D2D4, 0x1D2DF}, {0x1D2F4, 0x1D2FF}, {0x1D357, 0x1D35F},
++    {0x1D379, 0x1D3FF}, {0x1D455, 0x1D455}, {0x1D49D, 0x1D49D}, {0x1D4A0, 0x1D4A1},
++    {0x1D4A3, 0x1D4A4}, {0x1D4A7, 0x1D4A8}, {0x1D4AD, 0x1D4AD}, {0x1D4BA, 0x1D4BA},
++    {0x1D4BC, 0x1D4BC}, {0x1D4C4, 0x1D4C4}, {0x1D506, 0x1D506}, {0x1D50B, 0x1D50C},
++    {0x1D515, 0x1D515}, {0x1D51D, 0x1D51D}, {0x1D53A, 0x1D53A}, {0x1D53F, 0x1D53F},
++    {0x1D545, 0x1D545}, {0x1D547, 0x1D549}, {0x1D551, 0x1D551}, {0x1D6A6, 0x1D6A7},
++    {0x1D7CC, 0x1D7CD}, {0x1DA8C, 0x1DA9A}, {0x1DAA0, 0x1DAA0}, {0x1DAB0, 0x1DEFF},
++    {0x1DF1F, 0x1DF24}, {0x1DF2B, 0x1DFFF}, {0x1E007, 0x1E007}, {0x1E019, 0x1E01A},
++    {0x1E022, 0x1E022}, {0x1E025, 0x1E025}, {0x1E02B, 0x1E02F}, {0x1E06E, 0x1E08E},
++    {0x1E090, 0x1E0FF}, {0x1E12D, 0x1E12F}, {0x1E13E, 0x1E13F}, {0x1E14A, 0x1E14D},
++    {0x1E150, 0x1E28F}, {0x1E2AF, 0x1E2BF}, {0x1E2FA, 0x1E2FE}, {0x1E300, 0x1E4CF},
++    {0x1E4FA, 0x1E5CF}, {0x1E5FB, 0x1E5FE}, {0x1E600, 0x1E6BF}, {0x1E6DF, 0x1E6DF},
++    {0x1E6F6, 0x1E6FD}, {0x1E700, 0x1E7DF}, {0x1E7E7, 0x1E7E7}, {0x1E7EC, 0x1E7EC},
++    {0x1E7EF, 0x1E7EF}, {0x1E7FF, 0x1E7FF}, {0x1E8C5, 0x1E8C6}, {0x1E8D7, 0x1E8FF},
++    {0x1E94C, 0x1E94F}, {0x1E95A, 0x1E95D}, {0x1E960, 0x1EC70}, {0x1ECB5, 0x1ED00},
++    {0x1ED3E, 0x1EDFF}, {0x1EE04, 0x1EE04}, {0x1EE20, 0x1EE20}, {0x1EE23, 0x1EE23},
++    {0x1EE25, 0x1EE26}, {0x1EE28, 0x1EE28}, {0x1EE33, 0x1EE33}, {0x1EE38, 0x1EE38},
++    {0x1EE3A, 0x1EE3A}, {0x1EE3C, 0x1EE41}, {0x1EE43, 0x1EE46}, {0x1EE48, 0x1EE48},
++    {0x1EE4A, 0x1EE4A}, {0x1EE4C, 0x1EE4C}, {0x1EE50, 0x1EE50}, {0x1EE53, 0x1EE53},
++    {0x1EE55, 0x1EE56}, {0x1EE58, 0x1EE58}, {0x1EE5A, 0x1EE5A}, {0x1EE5C, 0x1EE5C},
++    {0x1EE5E, 0x1EE5E}, {0x1EE60, 0x1EE60}, {0x1EE63, 0x1EE63}, {0x1EE65, 0x1EE66},
++    {0x1EE6B, 0x1EE6B}, {0x1EE73, 0x1EE73}, {0x1EE78, 0x1EE78}, {0x1EE7D, 0x1EE7D},
++    {0x1EE7F, 0x1EE7F}, {0x1EE8A, 0x1EE8A}, {0x1EE9C, 0x1EEA0}, {0x1EEA4, 0x1EEA4},
++    {0x1EEAA, 0x1EEAA}, {0x1EEBC, 0x1EEEF}, {0x1EEF2, 0x1EFFF}, {0x1F02C, 0x1F02F},
++    {0x1F094, 0x1F09F}, {0x1F0AF, 0x1F0B0}, {0x1F0C0, 0x1F0C0}, {0x1F0D0, 0x1F0D0},
++    {0x1F0F6, 0x1F0FF}, {0x1F1AE, 0x1F1E5}, {0x1F203, 0x1F20F}, {0x1F23C, 0x1F23F},
++    {0x1F249, 0x1F24F}, {0x1F252, 0x1F25F}, {0x1F266, 0x1F2FF}, {0x1F6D9, 0x1F6DB},
++    {0x1F6ED, 0x1F6EF}, {0x1F6FD, 0x1F6FF}, {0x1F7DA, 0x1F7DF}, {0x1F7EC, 0x1F7EF},
++    {0x1F7F1, 0x1F7FF}, {0x1F80C, 0x1F80F}, {0x1F848, 0x1F84F}, {0x1F85A, 0x1F85F},
++    {0x1F888, 0x1F88F}, {0x1F8AE, 0x1F8AF}, {0x1F8BC, 0x1F8BF}, {0x1F8C2, 0x1F8CF},
++    {0x1F8D9, 0x1F8FF}, {0x1FA58, 0x1FA5F}, {0x1FA6E, 0x1FA6F}, {0x1FA7D, 0x1FA7F},
++    {0x1FA8B, 0x1FA8D}, {0x1FAC7, 0x1FAC7}, {0x1FAC9, 0x1FACC}, {0x1FADD, 0x1FADE},
++    {0x1FAEB, 0x1FAEE}, {0x1FAF9, 0x1FAFF}, {0x1FB93, 0x1FB93}, {0x1FBFB, 0x1FFFF},
++    {0x2A6E0, 0x2A6FF}, {0x2B81E, 0x2B81F}, {0x2CEAE, 0x2CEAF}, {0x2EBE1, 0x2EBEF},
++    {0x2EE5E, 0x2F7FF}, {0x2FA1E, 0x2FFFF}, {0x3134B, 0x3134F}, {0x3347A, 0xE00FF},
++    {0xE01F0, 0x10FFFF},
++};
++
++// true when CPython's repr shows c as it is (c >= 0x80)
++static bool femm_unichar_isprintable(uint32_t c) {
++    size_t lo = 0, hi = sizeof(femm_nonprintable) / sizeof(femm_nonprintable[0]);
++    while (lo < hi) {
++        size_t mid = (lo + hi) / 2;
++        if (c < femm_nonprintable[mid][0]) {
++            hi = mid;
++        } else if (c > femm_nonprintable[mid][1]) {
++            lo = mid + 1;
++        } else {
++            return false;
++        }
++    }
++    return true;
++}
++
++#endif
+diff --git a/femm-qt/micropython/micropython_embed/py/formatfloat.c b/femm-qt/micropython/micropython_embed/py/formatfloat.c
+index efd906d..92c190c 100644
+--- a/femm-qt/micropython/micropython_embed/py/formatfloat.c
++++ b/femm-qt/micropython/micropython_embed/py/formatfloat.c
+@@ -754,4 +754,140 @@ try_again:
+     return buf + reprlen - buf_entry;
+ }
+ 
++
++#if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
++#include "femm_dtoa.h"
++#include "py/misc.h"
++// FEMM patch 22: %e, %f, %g (and E, F, G, and the format spec's '%') with a
++// precision as CPython's, through dtoa: CPython's format_float_short
++// (Python/pystrtod.c, PyOS_double_to_string), ported. MicroPython formatted
++// into a 36-character buffer, so a long %f switched to an exponent ('%.0f' %
++// 1e50 was '1e+50', CPython's 100000000000000007629769841091887003294964970946560)
++// and a long precision was cut ('%.50f' % 0 was '0'); the C library's digits
++// past the 17th were its own; and the '#' (alternate) form was not honoured.
++// code: e, E, f, F, g or G; prec >= 0; plus: a '+' on a non-negative value;
++// alt: '#'; add_dot_0: CPython's Py_DTSF_ADD_DOT_0, for 'g' (a float formatted
++// with no presentation type: 1.0 stays 1.0). The text is appended to out.
++void femm_format_float_cpython(vstr_t *out, double d, char code, int prec, bool plus, bool alt, bool add_dot_0) {
++    bool upper = code == 'E' || code == 'F' || code == 'G';
++    char fc = (char)(code | 0x20);
++    int mode;
++    if (fc == 'r') {
++        mode = 0;       // repr's shortest digits (a format spec with no type)
++        prec = 0;
++    } else if (fc == 'e') {
++        mode = 2;
++        prec++;
++    } else if (fc == 'f') {
++        mode = 3;
++    } else {
++        mode = 2;
++        if (prec == 0) {
++            prec = 1;
++        }
++    }
++    int decpt_i, sign;
++    char *digits_end;
++    char *digits = femm_dtoa_dtoa(d, mode, prec, &decpt_i, &sign, &digits_end);
++    if (digits == NULL) {
++        m_malloc_fail(0);
++    }
++    long decpt = decpt_i;
++    long digits_len = (long)(digits_end - digits);
++    if (digits_len && !(digits[0] >= '0' && digits[0] <= '9')) {
++        // infinities and nans; the sign of a nan is ignored
++        if (digits[0] == 'n' || digits[0] == 'N') {
++            sign = 0;
++        }
++        if (sign == 1) {
++            vstr_add_byte(out, '-');
++        } else if (plus) {
++            vstr_add_byte(out, '+');
++        }
++        const char *w = (digits[0] == 'i' || digits[0] == 'I') ? (upper ? "INF" : "inf") : (upper ? "NAN" : "nan");
++        vstr_add_str(out, w);
++        femm_dtoa_free(digits);
++        return;
++    }
++    long vdigits_end = digits_len, exp = 0;
++    bool use_exp = false;
++    if (fc == 'r') {
++        if (decpt <= -4 || decpt > 16) {
++            use_exp = true;
++        }
++    } else if (fc == 'e') {
++        use_exp = true;
++        vdigits_end = prec;
++    } else if (fc == 'f') {
++        vdigits_end = decpt + prec;
++    } else {
++        if (decpt <= -4 || decpt > (add_dot_0 ? prec - 1 : prec)) {
++            use_exp = true;
++        }
++        if (alt) {
++            vdigits_end = prec;
++        }
++    }
++    if (use_exp) {
++        exp = decpt - 1;
++        decpt = 1;
++    }
++    long vdigits_start = decpt <= 0 ? decpt - 1 : 0;
++    if (!use_exp && add_dot_0) {
++        vdigits_end = vdigits_end > decpt ? vdigits_end : decpt + 1;
++    } else {
++        vdigits_end = vdigits_end > decpt ? vdigits_end : decpt;
++    }
++    if (sign == 1) {
++        vstr_add_byte(out, '-');
++    } else if (plus) {
++        vstr_add_byte(out, '+');
++    }
++    size_t start = out->len;
++    if (decpt <= 0) {
++        for (long k = 0; k < decpt - vdigits_start; k++) {
++            vstr_add_byte(out, '0');
++        }
++        vstr_add_byte(out, '.');
++        for (long k = 0; k < -decpt; k++) {
++            vstr_add_byte(out, '0');
++        }
++    } else {
++        for (long k = 0; k < -vdigits_start; k++) {
++            vstr_add_byte(out, '0');
++        }
++    }
++    if (0 < decpt && decpt <= digits_len) {
++        vstr_add_strn(out, digits, (size_t)decpt);
++        vstr_add_byte(out, '.');
++        vstr_add_strn(out, digits + decpt, (size_t)(digits_len - decpt));
++    } else {
++        vstr_add_strn(out, digits, (size_t)digits_len);
++    }
++    if (digits_len < decpt) {
++        for (long k = 0; k < decpt - digits_len; k++) {
++            vstr_add_byte(out, '0');
++        }
++        vstr_add_byte(out, '.');
++        for (long k = 0; k < vdigits_end - decpt; k++) {
++            vstr_add_byte(out, '0');
++        }
++    } else {
++        for (long k = 0; k < vdigits_end - digits_len; k++) {
++            vstr_add_byte(out, '0');
++        }
++    }
++    // a trailing decimal point goes, unless in the alternate form
++    if (out->len > start && out->buf[out->len - 1] == '.' && !alt) {
++        out->len--;
++    }
++    if (use_exp) {
++        char e[16];
++        snprintf(e, sizeof(e), "%c%c%02ld", upper ? 'E' : 'e', exp < 0 ? '-' : '+', exp < 0 ? -exp : exp);
++        vstr_add_str(out, e);
++    }
++    femm_dtoa_free(digits);
++}
++#endif
++
+ #endif // MICROPY_FLOAT_IMPL != MICROPY_FLOAT_IMPL_NONE
+diff --git a/femm-qt/micropython/micropython_embed/py/formatfloat.h b/femm-qt/micropython/micropython_embed/py/formatfloat.h
+index 7b14146..a08cdad 100644
+--- a/femm-qt/micropython/micropython_embed/py/formatfloat.h
++++ b/femm-qt/micropython/micropython_embed/py/formatfloat.h
+@@ -31,6 +31,11 @@
+ #if MICROPY_PY_BUILTINS_FLOAT
+ #define MP_FLOAT_REPR_PREC (99) // magic `prec` value for optimal `repr` behaviour
+ int mp_format_float(mp_float_t f, char *buf, size_t bufSize, char fmt, int prec, char sign);
++#if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
++// FEMM patch 22: CPython's float formatting (format_float_short), appended to out
++struct _vstr_t;
++void femm_format_float_cpython(struct _vstr_t *out, double d, char code, int prec, bool plus, bool alt, bool add_dot_0);
++#endif
+ #endif
+ 
+ #endif // MICROPY_INCLUDED_PY_FORMATFLOAT_H
+diff --git a/femm-qt/micropython/micropython_embed/py/modbuiltins.c b/femm-qt/micropython/micropython_embed/py/modbuiltins.c
+index 6f085f2..ea5cb07 100644
+--- a/femm-qt/micropython/micropython_embed/py/modbuiltins.c
++++ b/femm-qt/micropython/micropython_embed/py/modbuiltins.c
+@@ -136,6 +136,11 @@ MP_DEFINE_CONST_FUN_OBJ_1(mp_builtin_callable_obj, mp_builtin_callable);
+ 
+ static mp_obj_t mp_builtin_chr(mp_obj_t o_in) {
+     #if MICROPY_PY_BUILTINS_STR_UNICODE
++    // FEMM patch 22: an int past a machine word is out of range too, a
++    // ValueError as CPython's (converting it raised OverflowError)
++    if (mp_obj_is_int(o_in) && !mp_obj_is_small_int(o_in)) {
++        mp_raise_ValueError(MP_ERROR_TEXT("chr() arg not in range(0x110000)"));
++    }
+     mp_uint_t c = mp_obj_get_int(o_in);
+     if (c >= 0x110000) {
+         mp_raise_ValueError(MP_ERROR_TEXT("chr() arg not in range(0x110000)"));
+@@ -248,7 +253,14 @@ MP_DEFINE_CONST_FUN_OBJ_1(mp_builtin_iter_obj, mp_builtin_iter);
+ static mp_obj_t mp_builtin_min_max(size_t n_args, const mp_obj_t *args, mp_map_t *kwargs, mp_uint_t op) {
+     mp_map_elem_t *key_elem = mp_map_lookup(kwargs, MP_OBJ_NEW_QSTR(MP_QSTR_key), MP_MAP_LOOKUP);
+     mp_map_elem_t *default_elem;
+-    mp_obj_t key_fn = key_elem == NULL ? MP_OBJ_NULL : key_elem->value;
++    // FEMM patch 22: key=None is no key, and default= with several positional
++    // arguments is refused, as CPython's
++    mp_obj_t key_fn = (key_elem == NULL || key_elem->value == mp_const_none) ? MP_OBJ_NULL : key_elem->value;
++    if (n_args > 1 && mp_map_lookup(kwargs, MP_OBJ_NEW_QSTR(MP_QSTR_default), MP_MAP_LOOKUP) != NULL) {
++        mp_raise_msg_varg(&mp_type_TypeError,
++            MP_ERROR_TEXT("Cannot specify a default for %s() with multiple positional arguments"),
++            op == MP_BINARY_OP_MORE ? "max" : "min");
++    }
+     if (n_args == 1) {
+         // given an iterable
+         mp_obj_iter_buf_t iter_buf;
+@@ -363,21 +375,87 @@ static mp_obj_t mp_builtin_ord(mp_obj_t o_in) {
+ }
+ MP_DEFINE_CONST_FUN_OBJ_1(mp_builtin_ord_obj, mp_builtin_ord);
+ 
+-static mp_obj_t mp_builtin_pow(size_t n_args, const mp_obj_t *args) {
+-    switch (n_args) {
+-        case 2:
+-            return mp_binary_op(MP_BINARY_OP_POWER, args[0], args[1]);
+-        default:
+-            #if !MICROPY_PY_BUILTINS_POW3
+-            mp_raise_NotImplementedError(MP_ERROR_TEXT("3-arg pow() not supported"));
+-            #elif MICROPY_LONGINT_IMPL != MICROPY_LONGINT_IMPL_MPZ
+-            return mp_binary_op(MP_BINARY_OP_MODULO, mp_binary_op(MP_BINARY_OP_POWER, args[0], args[1]), args[2]);
+-            #else
+-            return mp_obj_int_pow3(args[0], args[1], args[2]);
+-            #endif
++// FEMM patch 22: pow(base, exp, mod=None) as CPython's, keywords included.
++// Three arguments: all integers (a TypeError otherwise), mod not 0, a
++// negative exponent through the modular inverse of the base (a ValueError
++// when there is none), the result with mod's sign -- by square-and-multiply
++// in MicroPython's ints. MicroPython had no 3-argument pow at this ROM level.
++static bool femm_is_intlike(mp_obj_t o) {
++    return mp_obj_is_int(o) || mp_obj_is_bool(o);
++}
++
++static mp_obj_t femm_int_of(mp_obj_t o) {
++    return mp_obj_is_bool(o) ? MP_OBJ_NEW_SMALL_INT(o == mp_const_true) : o;
++}
++
++static bool femm_is_zero(mp_obj_t o) {
++    return mp_obj_is_true(mp_binary_op(MP_BINARY_OP_EQUAL, o, MP_OBJ_NEW_SMALL_INT(0)));
++}
++
++static bool femm_is_neg(mp_obj_t o) {
++    return mp_obj_is_true(mp_binary_op(MP_BINARY_OP_LESS, o, MP_OBJ_NEW_SMALL_INT(0)));
++}
++
++static mp_obj_t femm_pow3(mp_obj_t b, mp_obj_t e, mp_obj_t m) {
++    if (!femm_is_intlike(b) || !femm_is_intlike(e) || !femm_is_intlike(m)) {
++        mp_raise_TypeError(MP_ERROR_TEXT("pow() 3rd argument not allowed unless all arguments are integers"));
++    }
++    b = femm_int_of(b);
++    e = femm_int_of(e);
++    m = femm_int_of(m);
++    if (femm_is_zero(m)) {
++        mp_raise_ValueError(MP_ERROR_TEXT("pow() 3rd argument cannot be 0"));
++    }
++    bool mneg = femm_is_neg(m);
++    mp_obj_t am = mneg ? mp_unary_op(MP_UNARY_OP_NEGATIVE, m) : m;
++    b = mp_binary_op(MP_BINARY_OP_MODULO, b, am);
++    if (femm_is_neg(e)) {
++        // the inverse of b modulo am, by the extended Euclidean algorithm
++        mp_obj_t r0 = am, r1 = b, t0 = MP_OBJ_NEW_SMALL_INT(0), t1 = MP_OBJ_NEW_SMALL_INT(1);
++        while (!femm_is_zero(r1)) {
++            mp_obj_t q = mp_binary_op(MP_BINARY_OP_FLOOR_DIVIDE, r0, r1);
++            mp_obj_t r2 = mp_binary_op(MP_BINARY_OP_SUBTRACT, r0, mp_binary_op(MP_BINARY_OP_MULTIPLY, q, r1));
++            mp_obj_t t2 = mp_binary_op(MP_BINARY_OP_SUBTRACT, t0, mp_binary_op(MP_BINARY_OP_MULTIPLY, q, t1));
++            r0 = r1;
++            r1 = r2;
++            t0 = t1;
++            t1 = t2;
++        }
++        if (!mp_obj_is_true(mp_binary_op(MP_BINARY_OP_EQUAL, r0, MP_OBJ_NEW_SMALL_INT(1)))) {
++            mp_raise_ValueError(MP_ERROR_TEXT("base is not invertible for the given modulus"));
++        }
++        b = mp_binary_op(MP_BINARY_OP_MODULO, t0, am);
++        e = mp_unary_op(MP_UNARY_OP_NEGATIVE, e);
++    }
++    mp_obj_t r = mp_binary_op(MP_BINARY_OP_MODULO, MP_OBJ_NEW_SMALL_INT(1), am);
++    while (!femm_is_zero(e)) {
++        if (mp_obj_is_true(mp_binary_op(MP_BINARY_OP_AND, e, MP_OBJ_NEW_SMALL_INT(1)))) {
++            r = mp_binary_op(MP_BINARY_OP_MODULO, mp_binary_op(MP_BINARY_OP_MULTIPLY, r, b), am);
++        }
++        b = mp_binary_op(MP_BINARY_OP_MODULO, mp_binary_op(MP_BINARY_OP_MULTIPLY, b, b), am);
++        e = mp_binary_op(MP_BINARY_OP_RSHIFT, e, MP_OBJ_NEW_SMALL_INT(1));
++    }
++    if (mneg && !femm_is_zero(r)) {
++        r = mp_binary_op(MP_BINARY_OP_ADD, r, m);
++    }
++    return r;
++}
++
++static mp_obj_t mp_builtin_pow(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
++    enum { ARG_base, ARG_exp, ARG_mod };
++    static const mp_arg_t allowed_args[] = {
++        { MP_QSTR_base, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_rom_obj = MP_ROM_NONE} },
++        { MP_QSTR_exp, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_rom_obj = MP_ROM_NONE} },
++        { MP_QSTR_mod, MP_ARG_OBJ, {.u_rom_obj = MP_ROM_NONE} },
++    };
++    mp_arg_val_t args[MP_ARRAY_SIZE(allowed_args)];
++    mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed_args), allowed_args, args);
++    if (args[ARG_mod].u_obj == mp_const_none) {
++        return mp_binary_op(MP_BINARY_OP_POWER, args[ARG_base].u_obj, args[ARG_exp].u_obj);
+     }
++    return femm_pow3(args[ARG_base].u_obj, args[ARG_exp].u_obj, args[ARG_mod].u_obj);
+ }
+-MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_pow_obj, 2, 3, mp_builtin_pow);
++MP_DEFINE_CONST_FUN_OBJ_KW(mp_builtin_pow_obj, 0, mp_builtin_pow);
+ 
+ static mp_obj_t mp_builtin_print(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
+     enum { ARG_sep, ARG_end, ARG_file };
+@@ -453,20 +531,90 @@ static mp_obj_t mp_builtin_repr(mp_obj_t o_in) {
+ }
+ MP_DEFINE_CONST_FUN_OBJ_1(mp_builtin_repr_obj, mp_builtin_repr);
+ 
+-static mp_obj_t mp_builtin_round(size_t n_args, const mp_obj_t *args) {
+-    mp_obj_t o_in = args[0];
++// FEMM patch 22: round(number, ndigits=None) as CPython's (keywords too;
++// ndigits None is no ndigits). A float with ndigits is CPython's
++// double_round: the value rounded to ndigits decimals through dtoa's mode 3
++// (the exact binary value, so round(2.675, 2) is 2.67 and round(0.005, 2) is
++// 0.01) and read back with dtoa's strtod; past 323 decimals x itself, before
++// -308 a signed zero, an overflow an OverflowError. MicroPython multiplied by
++// 10**ndigits and rounded (round(0.005, 2) was 0.0, round(x, 324) nan).
++// Without ndigits a float is rounded half to even to an int, with CPython's
++// errors for an infinity and a nan. A huge ndigits is clamped, as CPython's.
++#include "femm_dtoa.h"
++#include <float.h>
++static mp_obj_t femm_float_to_int(mp_float_t r) {
++    if (isinf(r)) {
++        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("cannot convert float infinity to integer"));
++    }
++    if (isnan(r)) {
++        mp_raise_ValueError(MP_ERROR_TEXT("cannot convert float NaN to integer"));
++    }
++    return mp_obj_new_int_from_float(r);
++}
++
++static mp_float_t femm_double_round(mp_float_t x, int ndigits) {
++    int decpt, sign;
++    char *end;
++    char *digits = femm_dtoa_dtoa(x, 3, ndigits, &decpt, &sign, &end);
++    if (digits == NULL) {
++        m_malloc_fail(0);
++    }
++    size_t n = (size_t)(end - digits);
++    vstr_t vstr;
++    vstr_init(&vstr, n + 24);
++    vstr_printf(&vstr, "%s0%se%d", sign ? "-" : "", digits, decpt - (int)n);
++    femm_dtoa_free(digits);
++    mp_float_t rounded = (mp_float_t)femm_dtoa_strtod(vstr_null_terminated_str(&vstr), NULL);
++    vstr_clear(&vstr);
++    if (isinf(rounded)) {
++        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("rounded value too large to represent"));
++    }
++    return rounded;
++}
++
++static mp_obj_t mp_builtin_round(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
++    enum { ARG_number, ARG_ndigits };
++    static const mp_arg_t allowed_args[] = {
++        { MP_QSTR_number, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_rom_obj = MP_ROM_NONE} },
++        { MP_QSTR_ndigits, MP_ARG_OBJ, {.u_rom_obj = MP_ROM_NONE} },
++    };
++    mp_arg_val_t parsed[MP_ARRAY_SIZE(allowed_args)];
++    mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed_args), allowed_args, parsed);
++    mp_obj_t o_in = parsed[ARG_number].u_obj;
++    mp_obj_t nd_in = parsed[ARG_ndigits].u_obj;
++    bool have_nd = nd_in != mp_const_none;
++    mp_int_t num_dig = 0;
++    if (have_nd) {
++        if (mp_obj_is_bool(nd_in)) {
++            num_dig = nd_in == mp_const_true;
++        } else if (mp_obj_is_small_int(nd_in)) {
++            num_dig = MP_OBJ_SMALL_INT_VALUE(nd_in);
++        } else if (mp_obj_is_int(nd_in)) {
++            num_dig = mp_obj_int_sign(nd_in) < 0 ? -(1 << 30) : (1 << 30);
++        } else {
++            mp_raise_msg_varg(&mp_type_TypeError, MP_ERROR_TEXT("'%s' object cannot be interpreted as an integer"),
++                mp_obj_get_type_str(nd_in));
++        }
++    }
++    if (mp_obj_is_bool(o_in)) {
++        o_in = MP_OBJ_NEW_SMALL_INT(o_in == mp_const_true);
++    }
++    mp_obj_t args[2] = { o_in, MP_OBJ_NEW_SMALL_INT(num_dig) };
+     if (mp_obj_is_int(o_in)) {
+-        if (n_args <= 1) {
++        if (!have_nd) {
+             return o_in;
+         }
+ 
+         #if !MICROPY_PY_BUILTINS_ROUND_INT
+         mp_raise_NotImplementedError(NULL);
+         #else
+-        mp_int_t num_dig = mp_obj_get_int(args[1]);
+         if (num_dig >= 0) {
+             return o_in;
+         }
++        // past its own number of digits an int rounds to 0
++        if ((mp_int_t)femm_int_bit_length(o_in) * 30103 / 100000 + 2 < -num_dig) {
++            return MP_OBJ_NEW_SMALL_INT(0);
++        }
+ 
+         mp_obj_t mult = mp_binary_op(MP_BINARY_OP_POWER, MP_OBJ_NEW_SMALL_INT(10), MP_OBJ_NEW_SMALL_INT(-num_dig));
+         mp_obj_t half_mult = mp_binary_op(MP_BINARY_OP_FLOOR_DIVIDE, mult, MP_OBJ_NEW_SMALL_INT(2));
+@@ -488,42 +636,219 @@ static mp_obj_t mp_builtin_round(size_t n_args, const mp_obj_t *args) {
+         #endif
+     }
+     #if MICROPY_PY_BUILTINS_FLOAT
++    (void)args;
+     mp_float_t val = mp_obj_get_float(o_in);
+-    if (n_args > 1) {
+-        mp_int_t num_dig = mp_obj_get_int(args[1]);
+-        mp_float_t mult = MICROPY_FLOAT_C_FUN(pow)(10, (mp_float_t)num_dig);
+-        // TODO may lead to overflow
+-        mp_float_t rounded = MICROPY_FLOAT_C_FUN(nearbyint)(val * mult) / mult;
+-        return mp_obj_new_float(rounded);
+-    }
+-    mp_float_t rounded = MICROPY_FLOAT_C_FUN(nearbyint)(val);
+-    return mp_obj_new_int_from_float(rounded);
++    if (have_nd) {
++        // CPython's NDIGITS_MAX and NDIGITS_MIN for IEEE doubles
++        if (num_dig > 323) {
++            return mp_obj_new_float(val);
++        }
++        if (num_dig < -308) {
++            return mp_obj_new_float(MICROPY_FLOAT_CONST(0.0) * val);
++        }
++        if (val == 0 || !isfinite(val)) {
++            return mp_obj_new_float(val);
++        }
++        return mp_obj_new_float(femm_double_round(val, (int)num_dig));
++    }
++    mp_float_t rounded = MICROPY_FLOAT_C_FUN(round)(val);
++    if (MICROPY_FLOAT_C_FUN(fabs)(val - rounded) == MICROPY_FLOAT_CONST(0.5)) {
++        rounded = MICROPY_FLOAT_CONST(2.0) * MICROPY_FLOAT_C_FUN(round)(val / MICROPY_FLOAT_CONST(2.0));
++    }
++    return femm_float_to_int(rounded);
+     #else
+     mp_int_t r = mp_obj_get_int(o_in);
+     return mp_obj_new_int(r);
+     #endif
+ }
+-MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_round_obj, 1, 2, mp_builtin_round);
++MP_DEFINE_CONST_FUN_OBJ_KW(mp_builtin_round_obj, 0, mp_builtin_round);   // number= may be a keyword too
++
++// FEMM patch 22: sum(iterable, /, start=0) as CPython's (Python/
++// bltinmodule.c, builtin_sum_impl): a str, bytes or bytearray start is
++// refused; once the total is a float, floats and ints are added with
++// Neumaier's compensated summation, and once it is a complex, complexes,
++// floats and ints the same way in each part, until an item of another kind
++// comes (then plain + from there). sum([0.1] * 10) is 1.0, as in CPython
++// 3.12+ (it was 0.9999999999999999), and sum([1e100, 1.0, -1e100]) is 1.0.
++typedef struct {
++    mp_float_t hi, lo;
++} femm_csum_t;
++
++static void femm_cs_add(femm_csum_t *t, mp_float_t x) {
++    mp_float_t s = t->hi + x;
++    if (MICROPY_FLOAT_C_FUN(fabs)(t->hi) >= MICROPY_FLOAT_C_FUN(fabs)(x)) {
++        t->lo += (t->hi - s) + x;
++    } else {
++        t->lo += (x - s) + t->hi;
++    }
++    t->hi = s;
++}
++
++static mp_float_t femm_cs_value(const femm_csum_t *t) {
++    if (t->lo != 0 && isfinite(t->lo)) {
++        return t->hi + t->lo;
++    }
++    return t->hi;
++}
+ 
+-static mp_obj_t mp_builtin_sum(size_t n_args, const mp_obj_t *args) {
+-    mp_obj_t value;
+-    switch (n_args) {
+-        case 1:
+-            value = MP_OBJ_NEW_SMALL_INT(0);
+-            break;
+-        default:
+-            value = args[1];
+-            break;
++// an int item's value as a float, CPython's OverflowError past the float range
++static mp_float_t femm_sum_int_float(mp_obj_t item) {
++    if (mp_obj_is_bool(item)) {
++        return item == mp_const_true;
++    }
++    mp_float_t v = mp_obj_get_float(item);
++    if (isinf(v)) {
++        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("int too large to convert to float"));
+     }
++    return v;
++}
++
++static mp_obj_t mp_builtin_sum(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
++    enum { ARG_iterable, ARG_start };
++    static const mp_arg_t allowed_args[] = {
++        { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_rom_obj = MP_ROM_NONE} },
++        { MP_QSTR_start, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
++    };
++    mp_arg_val_t args[MP_ARRAY_SIZE(allowed_args)];
++    mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed_args), allowed_args, args);
++    mp_obj_t value = args[ARG_start].u_obj == MP_OBJ_NULL ? MP_OBJ_NEW_SMALL_INT(0) : args[ARG_start].u_obj;
++    if (mp_obj_is_str(value)) {
++        mp_raise_TypeError(MP_ERROR_TEXT("sum() can't sum strings [use ''.join(seq) instead]"));
++    }
++    if (mp_obj_is_type(value, &mp_type_bytes)) {
++        mp_raise_TypeError(MP_ERROR_TEXT("sum() can't sum bytes [use b''.join(seq) instead]"));
++    }
++    #if MICROPY_PY_BUILTINS_BYTEARRAY
++    if (mp_obj_is_type(value, &mp_type_bytearray)) {
++        mp_raise_TypeError(MP_ERROR_TEXT("sum() can't sum bytearray [use b''.join(seq) instead]"));
++    }
++    #endif
+     mp_obj_iter_buf_t iter_buf;
+-    mp_obj_t iterable = mp_getiter(args[0], &iter_buf);
++    mp_obj_t iterable = mp_getiter(args[ARG_iterable].u_obj, &iter_buf);
+     mp_obj_t item;
++    // ints (and anything else) by plain + until the total is a float
++    while (!mp_obj_is_float(value)
++           #if MICROPY_PY_BUILTINS_COMPLEX
++           && !mp_obj_is_type(value, &mp_type_complex)
++           #endif
++           ) {
++        if ((item = mp_iternext(iterable)) == MP_OBJ_STOP_ITERATION) {
++            return value;
++        }
++        value = mp_binary_op(MP_BINARY_OP_ADD, value, item);
++        if (!(mp_obj_is_int(value) || mp_obj_is_bool(value))) {
++            break;      // CPython leaves its int path for good on the first non-int
++        }
++    }
++    if (mp_obj_is_float(value)) {
++        femm_csum_t re = { mp_obj_float_get(value), 0 };
++        value = MP_OBJ_NULL;
++        while (value == MP_OBJ_NULL) {
++            if ((item = mp_iternext(iterable)) == MP_OBJ_STOP_ITERATION) {
++                return mp_obj_new_float(femm_cs_value(&re));
++            }
++            if (mp_obj_is_float(item)) {
++                femm_cs_add(&re, mp_obj_float_get(item));
++                continue;
++            }
++            if (mp_obj_is_int(item) || mp_obj_is_bool(item)) {
++                femm_cs_add(&re, femm_sum_int_float(item));
++                continue;
++            }
++            value = mp_binary_op(MP_BINARY_OP_ADD, mp_obj_new_float(femm_cs_value(&re)), item);
++        }
++    }
++    #if MICROPY_PY_BUILTINS_COMPLEX
++    if (mp_obj_is_type(value, &mp_type_complex)) {
++        mp_float_t zr, zi;
++        mp_obj_get_complex(value, &zr, &zi);
++        femm_csum_t re = { zr, 0 }, im = { zi, 0 };
++        value = MP_OBJ_NULL;
++        while (value == MP_OBJ_NULL) {
++            if ((item = mp_iternext(iterable)) == MP_OBJ_STOP_ITERATION) {
++                return mp_obj_new_complex(femm_cs_value(&re), femm_cs_value(&im));
++            }
++            if (mp_obj_is_type(item, &mp_type_complex)) {
++                mp_obj_get_complex(item, &zr, &zi);
++                femm_cs_add(&re, zr);
++                femm_cs_add(&im, zi);
++                continue;
++            }
++            if (mp_obj_is_int(item) || mp_obj_is_bool(item)) {
++                femm_cs_add(&re, femm_sum_int_float(item));
++                continue;
++            }
++            if (mp_obj_is_float(item)) {
++                femm_cs_add(&re, mp_obj_float_get(item));
++                continue;
++            }
++            value = mp_binary_op(MP_BINARY_OP_ADD, mp_obj_new_complex(femm_cs_value(&re), femm_cs_value(&im)), item);
++        }
++    }
++    #endif
+     while ((item = mp_iternext(iterable)) != MP_OBJ_STOP_ITERATION) {
+         value = mp_binary_op(MP_BINARY_OP_ADD, value, item);
+     }
+     return value;
+ }
+-MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_sum_obj, 1, 2, mp_builtin_sum);
++MP_DEFINE_CONST_FUN_OBJ_KW(mp_builtin_sum_obj, 1, mp_builtin_sum);
++
++// FEMM patch 22: format(value, format_spec=''), which MicroPython lacks: the
++// value through str.format's own machinery, as '{:spec}'.format(value) (so
++// the two can never disagree). A '{' or '}' in the spec is refused, since
++// str.format would read it as a nested field (CPython takes one as a fill).
++static mp_obj_t mp_builtin_format(size_t n_args, const mp_obj_t *args) {
++    mp_obj_t spec = n_args > 1 ? args[1] : MP_OBJ_NEW_QSTR(MP_QSTR_);
++    if (!mp_obj_is_str(spec)) {
++        mp_raise_msg_varg(&mp_type_TypeError, MP_ERROR_TEXT("format() argument 2 must be str, not %s"),
++            mp_obj_get_type_str(spec));
++    }
++    size_t len;
++    const char *s = mp_obj_str_get_data(spec, &len);
++    for (size_t k = 0; k < len; k++) {
++        if (s[k] == '{' || s[k] == '}') {
++            mp_raise_ValueError(MP_ERROR_TEXT("format(): '{' or '}' in the format spec is not supported"));
++        }
++    }
++    vstr_t t;
++    vstr_init(&t, len + 4);
++    vstr_add_str(&t, "{:");
++    vstr_add_strn(&t, s, len);
++    vstr_add_byte(&t, '}');
++    mp_obj_t a[2] = { mp_obj_new_str_from_vstr(&t), args[0] };
++    mp_map_t empty;
++    mp_map_init(&empty, 0);
++    return mp_obj_str_format(2, a, &empty);
++}
++MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_format_obj, 1, 2, mp_builtin_format);
++
++// FEMM patch 22: ascii(obj), CPython's: repr(obj) with every character past
++// ASCII escaped as \xhh, \uhhhh or \Uhhhhhhhh. MicroPython has no ascii().
++static mp_obj_t mp_builtin_ascii(mp_obj_t o_in) {
++    vstr_t r;
++    mp_print_t print;
++    vstr_init_print(&r, 16, &print);
++    mp_obj_print_helper(&print, o_in, PRINT_REPR);
++    vstr_t out;
++    vstr_init(&out, r.len);
++    const byte *s = (const byte *)r.buf, *top = s + r.len;
++    while (s < top) {
++        unichar c = utf8_get_char(s);
++        s = utf8_next_char(s);
++        if (c < 0x80) {
++            vstr_add_byte(&out, (byte)c);
++        } else if (c < 0x100) {
++            vstr_printf(&out, "\\x%02x", (unsigned)c);
++        } else if (c < 0x10000) {
++            vstr_printf(&out, "\\u%04x", (unsigned)c);
++        } else {
++            vstr_printf(&out, "\\U%08x", (unsigned)c);
++        }
++    }
++    vstr_clear(&r);
++    return mp_obj_new_str_from_vstr(&out);
++}
++MP_DEFINE_CONST_FUN_OBJ_1(mp_builtin_ascii_obj, mp_builtin_ascii);
+ 
+ static mp_obj_t mp_builtin_sorted(size_t n_args, const mp_obj_t *args, mp_map_t *kwargs) {
+     if (n_args > 1) {
+@@ -724,6 +1049,8 @@ static const mp_rom_map_elem_t mp_module_builtins_globals_table[] = {
+     { MP_ROM_QSTR(MP_QSTR_pow), MP_ROM_PTR(&mp_builtin_pow_obj) },
+     { MP_ROM_QSTR(MP_QSTR_print), MP_ROM_PTR(&mp_builtin_print_obj) },
+     { MP_ROM_QSTR(MP_QSTR_repr), MP_ROM_PTR(&mp_builtin_repr_obj) },
++    { MP_ROM_QSTR(MP_QSTR_ascii), MP_ROM_PTR(&mp_builtin_ascii_obj) },   // FEMM patch 22
++    { MP_ROM_QSTR(MP_QSTR_format), MP_ROM_PTR(&mp_builtin_format_obj) },   // FEMM patch 22
+     { MP_ROM_QSTR(MP_QSTR_round), MP_ROM_PTR(&mp_builtin_round_obj) },
+     { MP_ROM_QSTR(MP_QSTR_sorted), MP_ROM_PTR(&mp_builtin_sorted_obj) },
+     { MP_ROM_QSTR(MP_QSTR_sum), MP_ROM_PTR(&mp_builtin_sum_obj) },
+diff --git a/femm-qt/micropython/micropython_embed/py/mpprint.c b/femm-qt/micropython/micropython_embed/py/mpprint.c
+index fa37a4d..c4798ed 100644
+--- a/femm-qt/micropython/micropython_embed/py/mpprint.c
++++ b/femm-qt/micropython/micropython_embed/py/mpprint.c
+@@ -29,6 +29,7 @@
+ #include <stdint.h>
+ #include <stdio.h>
+ #include <string.h>
++#include <math.h>     // FEMM patch 22: signbit (a macro in glibc)
+ 
+ #include "py/mphal.h"
+ #include "py/mpprint.h"
+@@ -371,6 +372,105 @@ int mp_print_float(const mp_print_t *print, mp_float_t f, char fmt, unsigned int
+     char sign = '\0';
+     int chrs = 0;
+ 
++    #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
++    // FEMM patch 22: e, f, g (E, F, G) with a precision are CPython's
++    // (femm_format_float_cpython, formatfloat.c): any length, CPython's
++    // digits, and the '#' form (PF_FLAG_SHOW_PREFIX). repr's precision keeps
++    // patch 19's path below.
++    {
++        char lo = (char)(fmt | 0x20);
++        if (prec != MP_FLOAT_REPR_PREC && (lo == 'e' || lo == 'f' || lo == 'g' || lo == 'r')) {
++            vstr_t v;
++            vstr_init(&v, 40);
++            if ((flags & PF_FLAG_SPACE_SIGN) && !(flags & PF_FLAG_SHOW_SIGN) && !signbit(f)) {
++                vstr_add_byte(&v, ' ');
++            }
++            femm_format_float_cpython(&v, (double)f, fmt, lo == 'r' ? 0 : (prec < 0 ? 6 : prec),
++                (flags & PF_FLAG_SHOW_SIGN) != 0, (flags & PF_FLAG_SHOW_PREFIX) != 0,
++                (flags & PF_FLAG_ADD_DOT_0) != 0);
++            // FEMM patch 22: CPython's grouping -- of the integer part (',' or
++            // '_' every three digits from the decimal point leftwards), of the
++            // fraction (CPython 3.14: every three rightwards), and, where '0'
++            // pads, of the padding zeros too ('021_._f' % 123456.123456 is
++            // 0_000_123_456.123_456)
++            char isep = (char)((flags >> PF_FLAG_SEP_POS) & 0xff);
++            char fsep = (char)((flags >> PF_FLAG_FRAC_SEP_POS) & 0xff);
++            if ((isep || fsep) && v.len) {
++                size_t i0 = 0;
++                while (i0 < v.len && (v.buf[i0] == '-' || v.buf[i0] == '+' || v.buf[i0] == ' ')) {
++                    i0++;
++                }
++                size_t i1 = i0;
++                while (i1 < v.len && v.buf[i1] >= '0' && v.buf[i1] <= '9') {
++                    i1++;
++                }
++                if (i1 > i0) {
++                    size_t f0 = i1, f1 = i1;
++                    if (f0 < v.len && v.buf[f0] == '.') {
++                        f0++;
++                        f1 = f0;
++                        while (f1 < v.len && v.buf[f1] >= '0' && v.buf[f1] <= '9') {
++                            f1++;
++                        }
++                    }
++                    size_t nint = i1 - i0;
++                    // padding zeros counted as integer digits
++                    size_t zeros = 0;
++                    if (isep && (flags & PF_FLAG_PAD_AFTER_SIGN) && fill == '0' && width > 0) {
++                        size_t fraclen = f1 > f0 ? (f1 - f0) + (fsep ? (f1 - f0 - 1) / 3 : 0) : 0;
++                        size_t rest = (v.len - f1) + (f1 > i1 ? 1 : 0) + fraclen + (flags & PF_FLAG_ADD_PERCENT ? 1 : 0);
++                        while (i0 + (nint + zeros) + (nint + zeros - 1) / 3 + rest < (size_t)width) {
++                            zeros++;
++                        }
++                    }
++                    vstr_t g;
++                    vstr_init(&g, v.len + 16);
++                    vstr_add_strn(&g, v.buf, i0);
++                    size_t total = nint + zeros;
++                    for (size_t k = 0; k < total; k++) {
++                        char d = k < zeros ? '0' : v.buf[i0 + (k - zeros)];
++                        if (isep && k > 0 && (total - k) % 3 == 0) {
++                            vstr_add_byte(&g, isep);
++                        }
++                        vstr_add_byte(&g, d);
++                    }
++                    if (f1 > i1) {
++                        vstr_add_byte(&g, '.');
++                        for (size_t k = f0; k < f1; k++) {
++                            if (fsep && k > f0 && (k - f0) % 3 == 0) {
++                                vstr_add_byte(&g, fsep);
++                            }
++                            vstr_add_byte(&g, v.buf[k]);
++                        }
++                    }
++                    vstr_add_strn(&g, v.buf + f1, v.len - f1);
++                    vstr_clear(&v);
++                    v = g;
++                }
++            }
++            if (flags & PF_FLAG_ADD_PERCENT) {
++                vstr_add_byte(&v, '%');
++            }
++            const char *s = v.buf;
++            size_t len = v.len;
++            // a sign before the padding, for '=' and the '0' flag
++            if ((flags & PF_FLAG_PAD_AFTER_SIGN) && len && (s[0] == '-' || s[0] == '+' || s[0] == ' ')) {
++                chrs += mp_print_strn(print, s, 1, 0, 0, 1);
++                s++;
++                len--;
++                width--;
++            }
++            // the grouping is done (above, padding zeros included): the
++            // separator bits are not passed on, or mp_print_strn would group
++            // the padding again
++            unsigned int pflags = flags & ~((0xffu << PF_FLAG_SEP_POS) | (0xffu << PF_FLAG_FRAC_SEP_POS) | PF_FLAG_ADD_DOT_0);
++            chrs += mp_print_strn(print, s, len, pflags, fill, width);
++            vstr_clear(&v);
++            return chrs;
++        }
++    }
++    #endif
++
+     if (flags & PF_FLAG_SHOW_SIGN) {
+         sign = '+';
+     } else
+diff --git a/femm-qt/micropython/micropython_embed/py/mpprint.h b/femm-qt/micropython/micropython_embed/py/mpprint.h
+index 250ea24..4272a6d 100644
+--- a/femm-qt/micropython/micropython_embed/py/mpprint.h
++++ b/femm-qt/micropython/micropython_embed/py/mpprint.h
+@@ -38,6 +38,11 @@
+ #define PF_FLAG_SHOW_OCTAL_LETTER (0x080)
+ #define PF_FLAG_ALWAYS_DECIMAL    (0x100)
+ #define PF_FLAG_SEP_POS           (9) // must be above all the above PF_FLAGs
++// FEMM patch 22: the fraction's grouping character (CPython 3.14's '.3,f')
++// in the 8 bits above the integer part's, and CPython's Py_DTSF_ADD_DOT_0
++// (a float formatted with no presentation type keeps its '.0') above that
++#define PF_FLAG_FRAC_SEP_POS      (17)
++#define PF_FLAG_ADD_DOT_0         (1u << 25)
+ 
+ #if MICROPY_PY_IO && MICROPY_PY_SYS_STDFILES
+ #define MP_PYTHON_PRINTER &mp_sys_stdout_print
+diff --git a/femm-qt/micropython/micropython_embed/py/objcomplex.c b/femm-qt/micropython/micropython_embed/py/objcomplex.c
+index 2cb61ec..98daf17 100644
+--- a/femm-qt/micropython/micropython_embed/py/objcomplex.c
++++ b/femm-qt/micropython/micropython_embed/py/objcomplex.c
+@@ -370,10 +370,25 @@ mp_obj_t mp_obj_complex_binary_op(mp_binary_op_t op, mp_float_t lhs_real, mp_flo
+             // as CPython does; any other zero base is computed like any other
+             // base, as CPython computes it (so (-0j)**2 is 0j). This tested
+             // sqrt(re^2+im^2) == 0, which underflows, so (1e-200)**0.5 was 0.
++            // FEMM patch 22: CPython 3.15's message, and its errno rules after
++            // the power: a ** -n of a power a ** n that underflowed to zero is
++            // 1 / 0, its ZeroDivisionError (c_quot's EDOM), and an infinite
++            // part is its OverflowError (_Py_ADJUST_ERANGE2), infinite operands
++            // included -- (1e200j)**2 was -inf+nanj, (1e-200j)**-2 inf+nanj
+             if (lhs_real == 0 && lhs_imag == 0 && !(rhs_imag == 0 && rhs_real >= 0)) {
+-                mp_raise_msg(&mp_type_ZeroDivisionError, MP_ERROR_TEXT("0.0 to a complex power"));
++                mp_raise_msg(&mp_type_ZeroDivisionError, MP_ERROR_TEXT("zero to a negative or complex power"));
++            }
++            if (rhs_imag == 0 && rhs_real < 0 && rhs_real >= -100 && rhs_real == MICROPY_FLOAT_C_FUN(floor)(rhs_real)) {
++                mp_float_t pr, pi;
++                femm_cpow(lhs_real, lhs_imag, -rhs_real, 0, &pr, &pi);
++                if (pr == 0 && pi == 0) {
++                    mp_raise_msg(&mp_type_ZeroDivisionError, MP_ERROR_TEXT("zero to a negative or complex power"));
++                }
+             }
+             femm_cpow(lhs_real, lhs_imag, rhs_real, rhs_imag, &lhs_real, &lhs_imag);
++            if (isinf(lhs_real) || isinf(lhs_imag)) {
++                mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("complex exponentiation"));
++            }
+             break;
+         }
+ 
+diff --git a/femm-qt/micropython/micropython_embed/py/objfloat.c b/femm-qt/micropython/micropython_embed/py/objfloat.c
+index 65e3a78..5d12353 100644
+--- a/femm-qt/micropython/micropython_embed/py/objfloat.c
++++ b/femm-qt/micropython/micropython_embed/py/objfloat.c
+@@ -660,7 +660,10 @@ mp_obj_t mp_obj_float_binary_op(mp_binary_op_t op, mp_float_t lhs_val, mp_obj_t
+             if (lhs_val == 0 && rhs_val < 0 && !isinf(rhs_val)) {
+                 goto zero_division_error;
+             }
+-            if (lhs_val < 0 && rhs_val != MICROPY_FLOAT_C_FUN(floor)(rhs_val) && !isnan(rhs_val)) {
++            // FEMM patch 22: not for -inf, whose powers are IEEE's special
++            // values, as CPython's float_pow takes them first: (-inf) ** 0.5 is
++            // inf, (-inf) ** -0.5 is 0.0 (they came out complex)
++            if (lhs_val < 0 && !isinf(lhs_val) && rhs_val != MICROPY_FLOAT_C_FUN(floor)(rhs_val) && !isnan(rhs_val)) {
+                 #if MICROPY_PY_BUILTINS_COMPLEX
+                 return mp_obj_complex_binary_op(MP_BINARY_OP_POWER, lhs_val, 0, rhs_in);
+                 #else
+@@ -677,7 +680,17 @@ mp_obj_t mp_obj_float_binary_op(mp_binary_op_t op, mp_float_t lhs_val, mp_obj_t
+                 break;
+             }
+             #endif
+-            lhs_val = MICROPY_FLOAT_C_FUN(pow)(lhs_val, rhs_val);
++            {
++                mp_float_t base = lhs_val;
++                lhs_val = MICROPY_FLOAT_C_FUN(pow)(lhs_val, rhs_val);
++                // FEMM patch 22: an infinity from finite numbers is CPython's
++                // OverflowError(34, 'Result too large'), as math.pow's (patch
++                // 21); 10.0 ** 400 was inf
++                if (isinf(lhs_val) && isfinite(base) && isfinite(rhs_val)) {
++                    mp_obj_t eargs[2] = {MP_OBJ_NEW_SMALL_INT(34), mp_obj_new_str("Result too large", 16)};
++                    nlr_raise(mp_obj_new_exception_args(&mp_type_OverflowError, 2, eargs));
++                }
++            }
+             break;
+         case MP_BINARY_OP_DIVMOD: {
+             if (rhs_val == 0) {
+diff --git a/femm-qt/micropython/micropython_embed/py/objint.c b/femm-qt/micropython/micropython_embed/py/objint.c
+index 21df8f4..11d50c2 100644
+--- a/femm-qt/micropython/micropython_embed/py/objint.c
++++ b/femm-qt/micropython/micropython_embed/py/objint.c
+@@ -507,6 +507,78 @@ size_t femm_int_bit_length(mp_obj_t self_in) {
+     #endif
+ }
+ 
++#if MICROPY_PY_BUILTINS_FLOAT
++// FEMM patch 22: a / b for ints, correctly rounded, as CPython's
++// long_true_divide: the exact quotient to about 60 bits, a sticky bit for
++// the rest, then one rounding (half to even) to the double's precision -- or
++// to the subnormal grid below 2**-1022 -- and an OverflowError past the
++// largest double. MicroPython divided the two as doubles: 10**400 / 10**399
++// was inf / inf, a nan (CPython: 10.0), and ints past 2**53 were rounded
++// twice. Called for operands a double cannot hold exactly; b is not 0.
++mp_obj_t femm_int_true_divide(mp_obj_t a, mp_obj_t b) {
++    #define FEMM_OP(o, x, y) mp_binary_op(MP_BINARY_OP_##o, x, y)
++    #define FEMM_SI(v) MP_OBJ_NEW_SMALL_INT(v)
++    bool neg = (mp_obj_int_sign(a) < 0) != (mp_obj_int_sign(b) < 0);
++    if (mp_obj_int_sign(a) < 0) {
++        a = mp_unary_op(MP_UNARY_OP_NEGATIVE, a);
++    }
++    if (mp_obj_int_sign(b) < 0) {
++        b = mp_unary_op(MP_UNARY_OP_NEGATIVE, b);
++    }
++    if (mp_obj_int_sign(a) == 0) {
++        return mp_obj_new_float(neg ? -0.0 : 0.0);
++    }
++    mp_int_t diff = (mp_int_t)femm_int_bit_length(a) - (mp_int_t)femm_int_bit_length(b);
++    if (diff > 1025) {
++        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("integer division result too large for a float"));
++    }
++    if (diff < -1080) {
++        return mp_obj_new_float(neg ? -0.0 : 0.0);
++    }
++    // q = floor(a * 2**k / b), about 60 bits; sticky: anything left over
++    mp_int_t k = 60 - diff;
++    mp_obj_t num = k >= 0 ? FEMM_OP(LSHIFT, a, FEMM_SI(k)) : a;
++    mp_obj_t den = k >= 0 ? b : FEMM_OP(LSHIFT, b, FEMM_SI(-k));
++    mp_obj_t q = FEMM_OP(FLOOR_DIVIDE, num, den);
++    bool sticky = mp_obj_int_sign(FEMM_OP(MODULO, num, den)) != 0;
++    mp_int_t L = (mp_int_t)femm_int_bit_length(q);
++    mp_int_t top = L - 1 - k;                   // the exponent of q's top bit
++    mp_int_t m = 53;                            // bits to keep
++    if (top < -1022) {
++        m = 53 - (-1022 - top);                 // fewer below the normal range
++    }
++    mp_int_t d = L - m;                         // bits to drop, >= 1 here
++    mp_obj_t low;
++    if (d >= L + 1) {
++        low = q;
++        q = FEMM_SI(0);
++    } else {
++        low = FEMM_OP(AND, q, FEMM_OP(SUBTRACT, FEMM_OP(LSHIFT, FEMM_SI(1), FEMM_SI(d)), FEMM_SI(1)));
++        q = FEMM_OP(RSHIFT, q, FEMM_SI(d));
++    }
++    mp_obj_t half = FEMM_OP(LSHIFT, FEMM_SI(1), FEMM_SI(d - 1));
++    bool up;
++    if (mp_obj_is_true(FEMM_OP(MORE, low, half))) {
++        up = true;
++    } else if (mp_obj_is_true(FEMM_OP(EQUAL, low, half))) {
++        up = sticky || mp_obj_is_true(FEMM_OP(AND, q, FEMM_SI(1)));
++    } else {
++        up = false;
++    }
++    if (up) {
++        q = FEMM_OP(ADD, q, FEMM_SI(1));
++    }
++    // q now has at most 54 bits (53, and the carry), exact as a double
++    mp_float_t r = MICROPY_FLOAT_C_FUN(ldexp)(mp_obj_get_float(q), (int)(d - k));
++    if (isinf(r)) {
++        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("integer division result too large for a float"));
++    }
++    return mp_obj_new_float(neg ? -r : r);
++    #undef FEMM_OP
++    #undef FEMM_SI
++}
++#endif
++
+ static mp_obj_t int_bit_length(mp_obj_t self_in) {
+     return MP_OBJ_NEW_SMALL_INT(femm_int_bit_length(self_in));
+ }
+diff --git a/femm-qt/micropython/micropython_embed/py/objint.h b/femm-qt/micropython/micropython_embed/py/objint.h
+index eee82d8..611db9b 100644
+--- a/femm-qt/micropython/micropython_embed/py/objint.h
++++ b/femm-qt/micropython/micropython_embed/py/objint.h
+@@ -60,6 +60,8 @@ bool mp_obj_int_to_bytes_impl(mp_obj_t self_in, bool big_endian, size_t len, byt
+ int mp_obj_int_sign(mp_obj_t self_in);
+ // FEMM patch 21: the number of bits in abs(x), as int.bit_length() (math.log of a huge int uses it)
+ size_t femm_int_bit_length(mp_obj_t self_in);
++// FEMM patch 22: a / b for ints, correctly rounded (b not 0)
++mp_obj_t femm_int_true_divide(mp_obj_t a, mp_obj_t b);
+ mp_obj_t mp_obj_int_unary_op(mp_unary_op_t op, mp_obj_t o_in);
+ mp_obj_t mp_obj_int_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t rhs_in);
+ mp_obj_t mp_obj_int_binary_op_extra_cases(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t rhs_in);
+diff --git a/femm-qt/micropython/micropython_embed/py/objint_mpz.c b/femm-qt/micropython/micropython_embed/py/objint_mpz.c
+index 456c925..35eef08 100644
+--- a/femm-qt/micropython/micropython_embed/py/objint_mpz.c
++++ b/femm-qt/micropython/micropython_embed/py/objint_mpz.c
+@@ -218,9 +218,8 @@ mp_obj_t mp_obj_int_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t rhs_i
+         if (mpz_is_zero(zrhs)) {
+             goto zero_division_error;
+         }
+-        mp_float_t flhs = mpz_as_float(zlhs);
+-        mp_float_t frhs = mpz_as_float(zrhs);
+-        return mp_obj_new_float(flhs / frhs);
++        // FEMM patch 22: exactly, and rounded once (CPython's long_true_divide)
++        return femm_int_true_divide(lhs_in, rhs_in);
+     }
+     #endif
+ 
+diff --git a/femm-qt/micropython/micropython_embed/py/objstr.c b/femm-qt/micropython/micropython_embed/py/objstr.c
+index 27c51ca..804777b 100644
+--- a/femm-qt/micropython/micropython_embed/py/objstr.c
++++ b/femm-qt/micropython/micropython_embed/py/objstr.c
+@@ -31,6 +31,7 @@
+ #include "py/unicode.h"
+ #include "py/objstr.h"
+ #include "py/objlist.h"
++#include "py/builtin.h"  // FEMM patch 22: ascii() for %a and !a
+ #include "py/runtime.h"
+ #include "py/cstack.h"
+ #include "py/objtuple.h"
+@@ -1059,16 +1060,70 @@ static MP_DEFINE_CONST_FUN_OBJ_2(femm_str_zfill_obj, femm_str_zfill);
+ // *num if at least one digit was parsed.
+ static const char *str_to_int(const char *str, const char *top, int *num) {
+     if (str < top && '0' <= *str && *str <= '9') {
+-        *num = 0;
++        // FEMM patch 22: CPython's ValueError past a Py_ssize_t (the number
++        // overflowed, silently); past an int it is INT_MAX, which a width
++        // takes as CPython's MemoryError and an index as out of range
++        long long v = 0;
+         do {
+-            *num = *num * 10 + (*str - '0');
++            if (v > (0x7fffffffffffffffLL - (*str - '0')) / 10) {
++                mp_raise_ValueError(MP_ERROR_TEXT("Too many decimal digits in format string"));
++            }
++            v = v * 10 + (*str - '0');
+             str++;
+         }
+         while (str < top && '0' <= *str && *str <= '9');
++        *num = v > 0x7fffffff ? 0x7fffffff : (int)v;
+     }
+     return str;
+ }
+ 
++// FEMM patch 22: the widths and precisions of a str count characters, as
++// CPython's do. They counted bytes: '%4s' % '\u00e9' had two spaces, not
++// three, and '%.1s' % '\u00e9\u00e8' cut the first character in half.
++// femm_utf8_prefix: the bytes in the first nchars characters of s.
++static size_t femm_utf8_prefix(const char *s, size_t len, size_t nchars) {
++    const byte *p = (const byte *)s, *top = p + len;
++    while (nchars > 0 && p < top) {
++        p = utf8_next_char(p);
++        nchars--;
++    }
++    return p > top ? len : (size_t)(p - (const byte *)s);
++}
++// femm_utf8_width: the width in bytes that pads s (len bytes) to width characters
++static int femm_utf8_width(int width, const char *s, size_t len) {
++    return width > 0 ? width + (int)(len - utf8_charlen((const byte *)s, len)) : width;
++}
++
++// FEMM patch 22: a format spec's fill may be any character, as CPython's:
++// format(1, '\u2605^5'). The printers pad with one byte, so they pad with
++// 0xff -- a byte valid UTF-8 never holds -- and femm_fill_flush then puts the
++// fill's bytes in its place, in the text from *from on.
++static void femm_fill_flush(vstr_t *vstr, size_t *from, const byte *fill, size_t flen) {
++    if (*from == (size_t)-1) {
++        return;
++    }
++    size_t n = 0;
++    for (size_t i = *from; i < vstr->len; i++) {
++        n += (byte)vstr->buf[i] == 0xff;
++    }
++    if (n > 0) {
++        size_t r = vstr->len;
++        vstr_add_len(vstr, n * (flen - 1));
++        char *b = vstr->buf;
++        size_t w = vstr->len;
++        while (r > *from) {
++            r--;
++            if ((byte)b[r] == 0xff) {
++                w -= flen;
++                memcpy(b + w, fill, flen);
++            } else {
++                b[--w] = b[r];
++            }
++        }
++    }
++    *from = (size_t)-1;
++}
++
+ static bool isalignment(char ch) {
+     return ch && strchr("<>=^", ch) != NULL;
+ }
+@@ -1115,15 +1170,43 @@ static void femm_print_complex(const mp_print_t *print, mp_obj_t arg, char type,
+     mp_float_t re, im;
+     mp_obj_complex_get(arg, &re, &im);
+ 
+-    mp_print_float(&vstr_print, re, type, 0, 0, 0, prec);
+-    // Negative zero counts as negative, as it does in CPython: 3-0.0j prints
+-    // "3-0j". Comparing 1/im catches it without needing signbit().
+-    bool neg = (im < 0) || (im == 0 && (mp_float_t)1 / im < 0);
+-    mp_print_str(&vstr_print, neg ? "-" : "+");
+-    mp_print_float(&vstr_print, neg ? -im : im, type, 0, 0, 0, prec);
+-    mp_print_str(&vstr_print, "j");
++    // FEMM patch 22: CPython's complex_format. No type ('Z' here, set by
++    // str.format) is str()'s layout: repr digits, or 'g' given a precision,
++    // in parentheses -- or the imaginary part alone when the real part is
++    // +0.0: format(3+4j, '^12') is '   (3+4j)   ' (it was '    3+4j    '),
++    // format(1e20j, '') is '1e+20j' (it was '0+1e+20j'). The sign, '#' and
++    // the grouping apply to each part, the imaginary always signed unless it
++    // stands alone. A '0' fill and '=' alignment are ValueErrors.
++    if (fill == '0') {
++        mp_raise_ValueError(MP_ERROR_TEXT("Zero padding is not allowed in complex format specifier"));
++    }
++    if (flags & PF_FLAG_PAD_AFTER_SIGN) {
++        mp_raise_ValueError(MP_ERROR_TEXT("'=' alignment flag is not allowed in complex format specifier"));
++    }
++    bool parens = false, skip_re = false;
++    if (type == 'Z') {
++        type = prec < 0 ? 'r' : 'g';
++        if (re == 0 && (mp_float_t)1 / re > 0) {
++            skip_re = true;
++        } else {
++            parens = true;
++        }
++    } else if (type == 'n') {
++        type = 'g';
++    }
++    unsigned int part = flags & ~(PF_FLAG_LEFT_ADJUST | PF_FLAG_CENTER_ADJUST | PF_FLAG_PAD_AFTER_SIGN);
++    if (parens) {
++        mp_print_str(&vstr_print, "(");
++    }
++    if (!skip_re) {
++        mp_print_float(&vstr_print, re, type, part, ' ', 0, prec);
++        part = (part & ~PF_FLAG_SPACE_SIGN) | PF_FLAG_SHOW_SIGN;
++    }
++    // the sign from the sign bit: 3-0.0j is "3-0j", as in CPython
++    mp_print_float(&vstr_print, im, type, part, ' ', 0, prec);
++    mp_print_str(&vstr_print, parens ? "j)" : "j");
+ 
+-    mp_print_strn(print, vstr.buf, vstr.len, flags, fill, width);
++    mp_print_strn(print, vstr.buf, vstr.len, flags & (PF_FLAG_LEFT_ADJUST | PF_FLAG_CENTER_ADJUST), fill, width);
+     vstr_clear(&vstr);
+ }
+ #endif
+@@ -1152,8 +1235,13 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
+     vstr_t vstr;
+     mp_print_t print;
+     vstr_init_print(&vstr, 16, &print);
++    // FEMM patch 22: a field padded with a multi-byte fill (femm_fill_flush)
++    size_t femm_mb_from = (size_t)-1;
++    byte femm_mb_fill[4];
++    size_t femm_mb_len = 0;
+ 
+     for (; str < top; str++) {
++        femm_fill_flush(&vstr, &femm_mb_from, femm_mb_fill, femm_mb_len);
+         if (*str == '}') {
+             str++;
+             if (str < top && *str == '}') {
+@@ -1196,7 +1284,8 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
+ 
+         if (str < top && *str == '!') {
+             str++;
+-            if (str < top && (*str == 'r' || *str == 's')) {
++            // FEMM patch 22: and '!a', CPython's ascii()
++            if (str < top && (*str == 'r' || *str == 's' || *str == 'a')) {
+                 conversion = *str++;
+             } else {
+                 #if MICROPY_ERROR_REPORTING <= MICROPY_ERROR_REPORTING_TERSE
+@@ -1308,14 +1397,18 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
+             if (conversion == 's') {
+                 print_kind = PRINT_STR;
+             } else {
+-                assert(conversion == 'r');
++                assert(conversion == 'r' || conversion == 'a');
+                 print_kind = PRINT_REPR;
+             }
+-            vstr_t arg_vstr;
+-            mp_print_t arg_print;
+-            vstr_init_print(&arg_vstr, 16, &arg_print);
+-            mp_obj_print_helper(&arg_print, arg, print_kind);
+-            arg = mp_obj_new_str_type_from_vstr(&mp_type_str, &arg_vstr);
++            if (conversion == 'a') {
++                arg = mp_call_function_1(MP_OBJ_FROM_PTR(&mp_builtin_ascii_obj), arg);
++            } else {
++                vstr_t arg_vstr;
++                mp_print_t arg_print;
++                vstr_init_print(&arg_vstr, 16, &arg_print);
++                mp_obj_print_helper(&arg_print, arg, print_kind);
++                arg = mp_obj_new_str_type_from_vstr(&mp_type_str, &arg_vstr);
++            }
+         }
+ 
+         char fill = '\0';
+@@ -1341,7 +1434,15 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
+             vstr_t format_spec_vstr = mp_obj_str_format_helper(format_spec, str, arg_i, n_args, args, kwargs);
+             const char *s = vstr_null_terminated_str(&format_spec_vstr);
+             const char *stop = s + format_spec_vstr.len;
+-            if (isalignment(*s)) {
++            size_t femm_lead = (byte)*s >= 0xf0 ? 4 : (byte)*s >= 0xe0 ? 3 : (byte)*s >= 0xc0 ? 2 : 0;
++            if (femm_lead && mp_obj_is_str(args[0]) && s + femm_lead < stop && isalignment(s[femm_lead])) {
++                // FEMM patch 22: a fill of more than one byte (femm_fill_flush)
++                memcpy(femm_mb_fill, s, femm_lead);
++                femm_mb_len = femm_lead;
++                fill = (char)0xff;
++                s += femm_lead;
++                align = *s++;
++            } else if (isalignment(*s)) {
+                 align = *s++;
+             } else if (*s && isalignment(s[1])) {
+                 fill = *s++;
+@@ -1368,6 +1469,9 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
+                 }
+             }
+             s = str_to_int(s, stop, &width);
++            if (width == 0x7fffffff) {
++                mp_raise_type(&mp_type_MemoryError);    // FEMM patch 22 (str_to_int)
++            }
+             if (*s == ',' || *s == '_') {
+                 MP_STATIC_ASSERT((unsigned)'_' << PF_FLAG_SEP_POS >> PF_FLAG_SEP_POS == '_');
+                 flags |= (unsigned)*s << PF_FLAG_SEP_POS;
+@@ -1375,7 +1479,30 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
+             }
+             if (*s == '.') {
+                 s++;
+-                s = str_to_int(s, stop, &precision);
++                // FEMM patch 22: CPython's precision: at most INT_MAX - 1024
++                // (a ValueError past it, where it overflowed), then CPython
++                // 3.14's grouping of the fraction ('.3,f', '._f');
++                // '.' with neither is refused
++                const char *p0 = s;
++                long long prec_ll = 0;
++                while (*s >= '0' && *s <= '9') {
++                    if (prec_ll < 0x7fffffffLL) {
++                        prec_ll = prec_ll * 10 + (*s - '0');
++                    }
++                    s++;
++                }
++                if (prec_ll > 0x7fffffffLL - 1024) {
++                    mp_raise_ValueError(MP_ERROR_TEXT("precision too big"));
++                }
++                if (s > p0) {
++                    precision = (int)prec_ll;
++                }
++                if (*s == ',' || *s == '_') {
++                    flags |= (unsigned)*s << PF_FLAG_FRAC_SEP_POS;
++                    s++;
++                } else if (s == p0) {
++                    mp_raise_ValueError(MP_ERROR_TEXT("Format specifier missing precision"));
++                }
+             }
+             if (istype(*s)) {
+                 type = *s++;
+@@ -1406,6 +1533,9 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
+         if (!fill) {
+             fill = ' ';
+         }
++        if (fill == (char)0xff && femm_mb_len) {
++            femm_mb_from = vstr.len;    // FEMM patch 22: flushed at the next field
++        }
+ 
+         if (flags & (PF_FLAG_SHOW_SIGN | PF_FLAG_SPACE_SIGN)) {
+             if (type == 's') {
+@@ -1444,8 +1574,15 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
+                     continue;
+ 
+                 case 'c': {
+-                    char ch = mp_obj_get_int(arg);
+-                    mp_print_strn(&print, &ch, 1, flags, fill, width);
++                    // FEMM patch 22: a code point, as CPython's: '{:c}'.format(0x20ac)
++                    // is the euro sign (it was one byte, 0xac)
++                    mp_int_t cp;
++                    if (!mp_obj_get_int_maybe(arg, &cp) || cp < 0 || cp >= 0x110000) {
++                        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("%c arg not in range(0x110000)"));
++                    }
++                    VSTR_FIXED(cbuf, 4);
++                    vstr_add_char(&cbuf, (unichar)cp);
++                    mp_print_strn(&print, cbuf.buf, cbuf.len, flags, fill, femm_utf8_width(width, cbuf.buf, cbuf.len));
+                     continue;
+                 }
+ 
+@@ -1534,8 +1671,25 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
+                 //   at least one digit after the decimal point. */
+ 
+                 type = 'g';
++                // FEMM patch 22: and so it does now, for a real number: repr's
++                // digits ('r') with no precision, else 'g' that keeps a '.0' --
++                // format(14.285714285714286, '>20') is that number, not
++                // 14.2857 (a complex keeps femm's own layout)
++                #if MICROPY_PY_BUILTINS_COMPLEX
++                if (mp_obj_is_type(arg, &mp_type_complex)) {
++                    type = 'Z'; // femm_print_complex's own: CPython's untyped complex
++                } else
++                #endif
++                {
++                    type = precision < 0 ? 'r' : 'g';
++                    flags |= PF_FLAG_ADD_DOT_0;
++                }
+             }
+             if (type == 'n') {
++                // FEMM patch 22: CPython refuses a grouping with 'n'
++                if (flags & ((0xffu << PF_FLAG_SEP_POS) | (0xffu << PF_FLAG_FRAC_SEP_POS))) {
++                    mp_raise_ValueError(MP_ERROR_TEXT("Cannot specify ',' with 'n'."));
++                }
+                 type = 'g';
+             }
+ 
+@@ -1547,6 +1701,8 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
+                 case 'F':
+                 case 'g':
+                 case 'G':
++                case 'r':   // FEMM patch 22: the omitted type of a real number
++                case 'Z':   // FEMM patch 22: ... and of a complex
+                     // FEMM patch: complex -> CComplex::ToString style (re+I*im).
+                     if (mp_obj_is_type(arg, &mp_type_complex)) {
+                         femm_print_complex(&print, arg, type, flags, fill, width, precision);
+@@ -1556,6 +1712,13 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
+                     break;
+ 
+                 case '%':
++                    #if MICROPY_PY_BUILTINS_COMPLEX
++                    // FEMM patch 22: CPython's ValueError (it was a TypeError
++                    // from the float conversion)
++                    if (mp_obj_is_type(arg, &mp_type_complex)) {
++                        mp_raise_ValueError(MP_ERROR_TEXT("Unknown format code '%' for object of type 'complex'"));
++                    }
++                    #endif
+                     flags |= PF_FLAG_ADD_PERCENT;
+                     #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_FLOAT
+                     #define F100 100.0F
+@@ -1593,13 +1756,13 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
+                 case 's': {
+                     size_t slen;
+                     const char *s = mp_obj_str_get_data(arg, &slen);
+-                    if (precision < 0) {
+-                        precision = slen;
++                    // FEMM patch 22: in characters for a str (femm_utf8_prefix)
++                    bool femm_u = mp_obj_is_str(arg);
++                    if (precision >= 0) {
++                        slen = femm_u ? femm_utf8_prefix(s, slen, precision)
++                            : slen > (size_t)precision ? (size_t)precision : slen;
+                     }
+-                    if (slen > (size_t)precision) {
+-                        slen = precision;
+-                    }
+-                    mp_print_strn(&print, s, slen, flags, fill, width);
++                    mp_print_strn(&print, s, slen, flags, fill, femm_u ? femm_utf8_width(width, s, slen) : width);
+                     break;
+                 }
+ 
+@@ -1614,6 +1777,7 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
+             }
+         }
+     }
++    femm_fill_flush(&vstr, &femm_mb_from, femm_mb_fill, femm_mb_len);
+ 
+     return vstr;
+ }
+@@ -1637,6 +1801,7 @@ static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_
+     const byte *start_str = str;
+     #endif
+     bool is_bytes = mp_obj_is_type(pattern, &mp_type_bytes);
++    bool femm_used_key = false; // FEMM patch 22: a %(key) seen
+     size_t arg_i = 0;
+     vstr_t vstr;
+     mp_print_t print;
+@@ -1657,13 +1822,19 @@ static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_
+         }
+ 
+         // Dictionary value lookup
++        // FEMM patch 22: CPython's rules: parentheses nest inside the key
++        // ('%((x))s' is the key '(x)'; an unclosed one is a ValueError, it
++        // was a KeyError), '*' cannot go with a key, and once a key is used
++        // every conversion needs one (ValueErrors; they were TypeErrors)
++        bool femm_keyed = false;
+         if (*str == '(') {
+             if (dict == MP_OBJ_NULL) {
+                 mp_raise_TypeError(MP_ERROR_TEXT("format needs a dict"));
+             }
+             arg_i = 1; // we used up the single dict argument
+             const byte *key = ++str;
+-            while (*str != ')') {
++            int depth = 1;
++            for (;;) {
+                 if (str >= top) {
+                     #if MICROPY_ERROR_REPORTING <= MICROPY_ERROR_REPORTING_TERSE
+                     terse_str_format_value_error();
+@@ -1671,11 +1842,20 @@ static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_
+                     mp_raise_ValueError(MP_ERROR_TEXT("incomplete format key"));
+                     #endif
+                 }
++                if (*str == '(') {
++                    depth++;
++                } else if (*str == ')' && --depth == 0) {
++                    break;
++                }
+                 ++str;
+             }
+             mp_obj_t k_obj = mp_obj_new_str_via_qstr((const char *)key, str - key);
+             arg = mp_obj_dict_get(dict, k_obj);
+             str++;
++            femm_keyed = true;
++            femm_used_key = true;
++        } else if (femm_used_key) {
++            mp_raise_ValueError(MP_ERROR_TEXT("format requires a parenthesised mapping key"));
+         }
+ 
+         int flags = 0;
+@@ -1699,33 +1879,77 @@ static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_
+             str++;
+         }
+         // parse width, if it exists
++        // FEMM patch 22: CPython's: a ValueError past INT_MAX (the width
++        // overflowed, and '%99999999999999999999d' % 1 hung); '*' takes a
++        // machine int, a negative width left-adjusts, a negative precision
++        // is 0; '*' cannot go with a key
+         int width = 0;
+         if (str < top) {
+             if (*str == '*') {
++                if (femm_keyed) {
++                    mp_raise_ValueError(MP_ERROR_TEXT("* cannot be used with a parenthesised mapping key"));
++                }
+                 if (arg_i >= n_args) {
+                     goto not_enough_args;
+                 }
+-                width = mp_obj_get_int(args[arg_i++]);
++                mp_int_t w = mp_obj_get_int(args[arg_i++]);
++                if (w < 0) {
++                    flags |= PF_FLAG_LEFT_ADJUST;
++                    w = -w;
++                }
++                if (w > 0x7fffffff) {
++                    mp_raise_type(&mp_type_MemoryError);    // CPython tries, and fails
++                }
++                width = (int)w;
+                 str++;
+             } else {
+-                str = (const byte *)str_to_int((const char *)str, (const char *)top, &width);
++                long long w = 0;
++                while (str < top && *str >= '0' && *str <= '9') {
++                    if (w > (0x7fffffffffffffffLL - (*str - '0')) / 10) {
++                        mp_raise_ValueError(MP_ERROR_TEXT("width too big"));
++                    }
++                    w = w * 10 + (*str++ - '0');
++                }
++                if (w > 0x7fffffff) {
++                    mp_raise_type(&mp_type_MemoryError);    // CPython tries, and fails
++                }
++                width = (int)w;
+             }
+         }
+         int prec = -1;
+         if (str < top && *str == '.') {
+             if (++str < top) {
+                 if (*str == '*') {
++                    if (femm_keyed) {
++                        mp_raise_ValueError(MP_ERROR_TEXT("* cannot be used with a parenthesised mapping key"));
++                    }
+                     if (arg_i >= n_args) {
+                         goto not_enough_args;
+                     }
+-                    prec = mp_obj_get_int(args[arg_i++]);
++                    mp_int_t p = mp_obj_get_int(args[arg_i++]);
++                    if (p > 0x7fffffff) {
++                        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("too big for precision"));
++                    }
++                    prec = p < 0 ? 0 : (int)p;
+                     str++;
+                 } else {
+-                    prec = 0;
+-                    str = (const byte *)str_to_int((const char *)str, (const char *)top, &prec);
++                    long long p = 0;
++                    while (str < top && *str >= '0' && *str <= '9') {
++                        p = p * 10 + (*str++ - '0');
++                        if (p > 0x7fffffff) {
++                            mp_raise_ValueError(MP_ERROR_TEXT("precision too big"));
++                        }
++                    }
++                    prec = (int)p;
+                 }
+             }
+         }
++        // FEMM patch 22: '-' overrides '0', as CPython's: '%-05d' % 1 is
++        // '1    ' (it padded with zeros on the right)
++        if (flags & PF_FLAG_LEFT_ADJUST) {
++            flags &= ~PF_FLAG_PAD_AFTER_SIGN;
++            fill = ' ';
++        }
+ 
+         if (str >= top) {
+         incomplete_format:
+@@ -1746,16 +1970,24 @@ static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_
+         }
+         switch (*str) {
+             case 'c':
++                // FEMM patch 22: a character is one code point, not one byte,
++                // and an int is chr() of it, with CPython's OverflowError out of
++                // range ('%c' % 0x20ac is the euro sign; it was one byte, 0xac)
+                 if (mp_obj_is_str(arg)) {
+                     size_t slen;
+                     const char *s = mp_obj_str_get_data(arg, &slen);
+-                    if (slen != 1) {
+-                        mp_raise_TypeError(MP_ERROR_TEXT("%c needs int or char"));
++                    if (utf8_charlen((const byte *)s, slen) != 1) {
++                        mp_raise_TypeError(MP_ERROR_TEXT("%c requires an int or a unicode character, not a string of length > 1"));
+                     }
+-                    mp_print_strn(&print, s, 1, flags, ' ', width);
++                    mp_print_strn(&print, s, slen, flags, ' ', is_bytes ? width : femm_utf8_width(width, s, slen));
+                 } else if (arg_looks_integer(arg)) {
+-                    char ch = mp_obj_get_int(arg);
+-                    mp_print_strn(&print, &ch, 1, flags, ' ', width);
++                    mp_int_t cp;
++                    if (!mp_obj_get_int_maybe(arg, &cp) || cp < 0 || cp >= 0x110000) {
++                        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("%c arg not in range(0x110000)"));
++                    }
++                    VSTR_FIXED(cbuf, 4);
++                    vstr_add_char(&cbuf, (unichar)cp);
++                    mp_print_strn(&print, cbuf.buf, cbuf.len, flags, ' ', is_bytes ? width : femm_utf8_width(width, cbuf.buf, cbuf.len));
+                 } else {
+                     mp_raise_TypeError(MP_ERROR_TEXT("integer needed"));
+                 }
+@@ -1778,7 +2010,8 @@ static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_
+                 if (mp_obj_is_type(arg, &mp_type_complex)) {
+                     femm_print_complex(&print, arg, *str, flags, fill, width, prec);
+                 } else {
+-                    mp_print_float(&print, mp_obj_get_float(arg), *str, flags, fill, width, prec);
++                    // FEMM patch 22: with '#' (alt), the alternate form
++                    mp_print_float(&print, mp_obj_get_float(arg), *str, flags | alt, fill, width, prec);
+                 }
+                 break;
+             #endif
+@@ -1790,6 +2023,16 @@ static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_
+                 mp_print_mp_int(&print, arg, 8, 'a', flags, fill, width, prec);
+                 break;
+ 
++            case 'a': {
++                // FEMM patch 22: '%a', CPython's ascii() of the argument
++                size_t alen;
++                const char *as = mp_obj_str_get_data(mp_call_function_1(MP_OBJ_FROM_PTR(&mp_builtin_ascii_obj), arg), &alen);
++                if (prec >= 0 && alen > (size_t)prec) {
++                    alen = prec;
++                }
++                mp_print_strn(&print, as, alen, flags, ' ', width);
++                break;
++            }
+             case 'r':
+             case 's': {
+                 vstr_t arg_vstr;
+@@ -1803,13 +2046,12 @@ static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_
+                 }
+                 mp_obj_print_helper(&arg_print, arg, print_kind);
+                 uint vlen = arg_vstr.len;
+-                if (prec < 0) {
+-                    prec = vlen;
+-                }
+-                if (vlen > (uint)prec) {
+-                    vlen = prec;
++                // FEMM patch 22: in characters, but for a bytes pattern
++                if (prec >= 0) {
++                    vlen = !is_bytes ? femm_utf8_prefix(arg_vstr.buf, vlen, prec)
++                        : vlen > (uint)prec ? (uint)prec : vlen;
+                 }
+-                mp_print_strn(&print, arg_vstr.buf, vlen, flags, ' ', width);
++                mp_print_strn(&print, arg_vstr.buf, vlen, flags, ' ', is_bytes ? width : femm_utf8_width(width, arg_vstr.buf, vlen));
+                 vstr_clear(&arg_vstr);
+                 break;
+             }
+diff --git a/femm-qt/micropython/micropython_embed/py/objstrunicode.c b/femm-qt/micropython/micropython_embed/py/objstrunicode.c
+index d7ce4fc..dcb49e9 100644
+--- a/femm-qt/micropython/micropython_embed/py/objstrunicode.c
++++ b/femm-qt/micropython/micropython_embed/py/objstrunicode.c
+@@ -31,6 +31,7 @@
+ #include "py/objstr.h"
+ #include "py/objlist.h"
+ #include "py/runtime.h"
++#include "py/femm_printable.h"  // FEMM patch 22: CPython's printable characters
+ 
+ #if MICROPY_PY_BUILTINS_STR_UNICODE
+ 
+@@ -66,6 +67,14 @@ static void uni_print_quoted(const mp_print_t *print, const byte *str_data, uint
+             mp_print_str(print, "\\\\");
+         } else if (32 <= ch && ch <= 126) {
+             mp_printf(print, "%c", ch);
++        } else if (ch >= 0x80 && femm_unichar_isprintable(ch)) {
++            // FEMM patch 22: a printable character past ASCII as it is, as
++            // CPython's repr shows it -- repr('Müller') is 'Müller' there,
++            // 'M\xfcller' here until now; only what str.isprintable() refuses
++            // (controls, format characters, unassigned, separators) is escaped
++            VSTR_FIXED(cbuf, 4);
++            vstr_add_char(&cbuf, ch);
++            mp_print_strn(print, cbuf.buf, cbuf.len, 0, 0, 0);
+         } else if (ch == '\n') {
+             mp_print_str(print, "\\n");
+         } else if (ch == '\r') {
+diff --git a/femm-qt/micropython/micropython_embed/py/parsenum.c b/femm-qt/micropython/micropython_embed/py/parsenum.c
+index e395ede..0c5f76e 100644
+--- a/femm-qt/micropython/micropython_embed/py/parsenum.c
++++ b/femm-qt/micropython/micropython_embed/py/parsenum.c
+@@ -395,6 +395,38 @@ const char *mp_parse_float_internal(const char *str, size_t len, mp_float_t *res
+         }
+     }
+ 
++    #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
++    // FEMM patch 22: CPython's syntax. The mantissa needs a digit ('.', '.e5'
++    // and 'e01' are not numbers; they read as 0.0 and 0.0 and 0.0), and an
++    // underscore may stand only between two digits ('1__0', '_1', '1_.5',
++    // '1e_5' are ValueErrors there; they were taken with it dropped). Nothing
++    // consumed at all is left to the caller (complex('j') is 1j).
++    if (str > femm_begin) {
++        bool femm_digit = false;
++        for (const char *q = femm_begin; q < str; q++) {
++            char c = *q;
++            if ((c | 0x20) == 'e') {
++                break;
++            }
++            if ('0' <= c && c <= '9') {
++                femm_digit = true;
++            }
++        }
++        if (!femm_digit) {
++            return NULL;
++        }
++        for (const char *q = femm_begin; q < str; q++) {
++            if (*q == '_') {
++                bool before = q > femm_begin && '0' <= q[-1] && q[-1] <= '9';
++                bool after = q + 1 < str && '0' <= q[1] && q[1] <= '9';
++                if (!before || !after) {
++                    return NULL;
++                }
++            }
++        }
++    }
++    #endif
++
+     // work out the exponent
+     if (exp_neg) {
+         exp_val = -exp_val;
+diff --git a/femm-qt/micropython/micropython_embed/py/runtime.c b/femm-qt/micropython/micropython_embed/py/runtime.c
+index fdeec55..617fcd0 100644
+--- a/femm-qt/micropython/micropython_embed/py/runtime.c
++++ b/femm-qt/micropython/micropython_embed/py/runtime.c
+@@ -42,6 +42,7 @@
+ #include "py/smallint.h"
+ #include "py/stream.h"
+ #include "py/runtime.h"
++#include "py/objint.h"  // FEMM patch 22: femm_int_true_divide
+ #include "py/builtin.h"
+ #include "py/cstack.h"
+ #include "py/gc.h"
+@@ -518,6 +519,14 @@ mp_obj_t MICROPY_WRAP_MP_BINARY_OP(mp_binary_op)(mp_binary_op_t op, mp_obj_t lhs
+                     if (rhs_val == 0) {
+                         goto zero_division;
+                     }
++                    #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
++                    // FEMM patch 22: past 2**53 a small int is not exact as a
++                    // double, and dividing the two rounds twice; divide exactly
++                    if (lhs_val > (1LL << 53) || lhs_val < -(1LL << 53) ||
++                        rhs_val > (1LL << 53) || rhs_val < -(1LL << 53)) {
++                        return femm_int_true_divide(lhs, rhs);
++                    }
++                    #endif
+                     return mp_obj_new_float((mp_float_t)lhs_val / (mp_float_t)rhs_val);
+                 #endif
+ 

@@ -86,12 +86,12 @@ if len(res2) != 0:
     fails.append("lstsq on a rank-deficient system returned %d residuals, "
                  "want 0" % len(res2))
 
-# rcond changes the answer, so it must refuse rather than be ignored.
-try:
-    np.linalg.lstsq(A, b3, rcond=1e-10)
-    fails.append("lstsq accepted rcond=; it should refuse")
-except (NotImplementedError, ValueError, TypeError):
-    pass
+# rcond is implemented since 26 Nov 2026 (gelsd, as numpy): a small one leaves
+# a well-conditioned answer alone, a large one cuts the smaller singular value.
+x3 = np.linalg.lstsq(A, b3, rcond=1e-10)[0]
+check("lstsq rcond=1e-10 x[0]", complex(x3[0]).real, 2.0 / 3.0)
+check("lstsq rcond=1e-10 x[1]", complex(x3[1]).real, 0.5)
+check("lstsq rcond=0.5 rank", np.linalg.lstsq(A, b3, rcond=0.5)[2], 1)
 
 # --- roots -----------------------------------------------------------------
 # Checked by substitution rather than against a table: every returned root must
@@ -182,7 +182,15 @@ check("complex ndarray dense copy",
       int(np.array(np.array([1 + 2j, 3 - 1j])).dtype), CPX)
 
 # and the ordinary paths are untouched
-check("int list defaults to float", int(np.array([1, 2, 3]).dtype), int(np.float))
+# a list of Python ints is an integer array, as numpy's (int32 here: ulab has
+# no int64); it was float64 until 28 Nov 2026 and so could not index
+check("int list is int32", int(np.array([1, 2, 3]).dtype), I32)
+check("nested int list is int32", int(np.array([[1, 2], [3, 4]]).dtype), I32)
+check("bools among ints is int32", int(np.array([True, 2]).dtype), I32)
+check("an int past int32 is float", int(np.array([2 ** 40, 1]).dtype), int(np.float))
+check("asarray of an int list is int32", int(np.asarray([1, 2]).dtype), I32)
+check("integer arange is int32", int(np.arange(4).dtype), I32)
+same("an int list indexes", list(np.array([10.0, 20.0, 30.0])[np.array([2, 0])]), [30.0, 10.0])
 check("int list, dtype=int32", int(np.array([1, 2, 3], dtype=np.int32).dtype), I32)
 check("float list", int(np.array([1.0, 2.0]).dtype), int(np.float))
 
@@ -225,10 +233,14 @@ same("linalg.pinv(real) dtype", int(np.linalg.pinv(M).dtype), F64)
 same("linalg.qr(real) dtype", int(np.linalg.qr(M)[0].dtype), F64)
 same("linalg.svd(real) dtype", int(np.linalg.svd(M)[1].dtype), F64)
 same("linalg.det(real) is not complex", isinstance(np.linalg.det(M), complex), False)
-# Exactness, not just dtype: the real kernel gives -2 outright where the
-# complex one returned -1.9999999999999996.
-same("det(M) is exact", np.linalg.det(M), -2.0)
-same("inv(M)[0][0] is exact", np.linalg.inv(M)[0][0], -2.0)
+# Accuracy, not just dtype. Since 26 Nov 2026 a real matrix goes to the LAPACK
+# d routines numpy calls (getrf, gesv), from numpy's lapack_lite. That is not
+# a promise of numpy's last bit: a numpy wheel links OpenBLAS's LAPACK, whose
+# blocked kernels round differently (inv(M)[0][0] is -1.9999999999999996
+# there, -1.9999999999999998 here). So each is pinned to within 4 ulp.
+# (Until then ulab's own real kernels gave -2 exactly.)
+check("det(M)", np.linalg.det(M), -2.0, 4 * 2.2e-16 * 2)
+check("inv(M)[0][0]", np.linalg.inv(M)[0][0], -2.0, 4 * 2.2e-16 * 2)
 
 _C = np.array([[1 + 1j, 2.0], [3.0, 4.0]])
 same("dot(complex) stays complex", int(np.dot(_C, _C).dtype), CPX)
@@ -242,7 +254,11 @@ same("det(complex) stays complex", isinstance(np.linalg.det(_C), complex), True)
 # tidy.  (It also cannot delegate to ulab, whose eig refuses a non-symmetric
 # matrix outright.)
 same("eig(real, non-symmetric) is complex", int(np.linalg.eig(M)[0].dtype), CPX)
-check("eig value unchanged", np.linalg.eig(M)[0][0].real, 5.372281323269014)
+# In numpy's ORDER as well as its values: since 26 Nov 2026 eig is LAPACK's
+# zgeev, the routine numpy calls, and numpy gives [-0.372..., 5.372...]. (The
+# eigensolver before it returned 5.372 first, which this line used to pin.)
+check("eig value [0]", np.linalg.eig(M)[0][0].real, -0.3722813232690143)
+check("eig value [1]", np.linalg.eig(M)[0][1].real, 5.372281323269014)
 
 # --- the @ operator (2026-09-01) ---------------------------------------------
 #
@@ -314,6 +330,118 @@ try:
 except (ValueError, TypeError):
     pass
 
+# --- conj: numpy's short name for conjugate --------------------------------
+same("conj(complex array)", [complex(v) for v in np.conj(np.array([1 + 2j, 3j, 4]))], [1 - 2j, -3j, 4 + 0j])
+same("conj(list)", [complex(v) for v in np.conj([1j, 2])], [-1j, 2 + 0j])
+same("conj(scalar)", np.conj(1 + 2j), 1 - 2j)
+same("conj(real array) stays real", [v for v in np.conj(np.array([1.0, 2.0]))], [1.0, 2.0])
+z2 = np.conj(np.array([[1j, 2], [3, 4j]]))
+same("conj(2-D)", [complex(z2[0, 0]), complex(z2[1, 1])], [-1j, -4j])
+
+# --- fftshift / ifftshift ----------------------------------------------------
+# Values are numpy 2.4.4's. An even length shifts by half; an odd length
+# puts the zero-frequency term in the exact middle, and the two functions
+# then differ.
+same("fftshift even", [v for v in np.fft.fftshift(np.array([0.0, 1, 2, 3]))], [2.0, 3.0, 0.0, 1.0])
+same("fftshift odd", [v for v in np.fft.fftshift(np.array([0.0, 1, 2, 3, 4]))], [3.0, 4.0, 0.0, 1.0, 2.0])
+same("ifftshift odd", [v for v in np.fft.ifftshift(np.array([0.0, 1, 2, 3, 4]))], [2.0, 3.0, 4.0, 0.0, 1.0])
+same("fftshift of a list", [v for v in np.fft.fftshift([0.0, 1, 2, 3])], [2.0, 3.0, 0.0, 1.0])
+same("fftshift complex", [complex(v) for v in np.fft.fftshift(np.array([1j, 2, 3]))], [3 + 0j, 1j, 2 + 0j])
+for n in (1, 2, 5, 8, 9):
+    x = np.array([float(k) for k in range(n)])
+    same("ifftshift(fftshift) length %d" % n, [v for v in np.fft.ifftshift(np.fft.fftshift(x))], [float(k) for k in range(n)])
+G = np.array([[1.0, 2, 3], [4, 5, 6], [7, 8, 9]])
+s = np.fft.fftshift(G)                       # every axis when none is named
+same("fftshift 2-D", [[s[r, c] for c in range(3)] for r in range(3)], [[9.0, 7.0, 8.0], [3.0, 1.0, 2.0], [6.0, 4.0, 5.0]])
+s = np.fft.fftshift(G, axes=1)
+same("fftshift axes=1", [s[0, c] for c in range(3)], [3.0, 1.0, 2.0])
+s = np.fft.fftshift(G, axes=(0,))
+same("fftshift axes=(0,)", [s[r, 0] for r in range(3)], [7.0, 1.0, 4.0])
+s = np.fft.fftshift(G, axes=-1)
+same("fftshift axes=-1", [s[0, c] for c in range(3)], [3.0, 1.0, 2.0])
+try:
+    np.fft.fftshift(G, axes=2)
+    fails.append("fftshift with an axis out of range did not raise")
+except ValueError:
+    pass
+# with the fft itself: the spectrum of a pure tone, shifted, peaks at +k
+N = 16
+tone = np.array([math.cos(2 * math.pi * 3 * k / N) + 1j * math.sin(2 * math.pi * 3 * k / N) for k in range(N)])
+spec = np.fft.fftshift(abs(np.fft.fft(tone)))
+same("fftshift(fft(tone)) peak", max(range(N), key=lambda k: spec[k]), N // 2 + 3)
+
+# --- dtype= as numpy takes it: Python's types and numpy's names ------------
+# ulab's dtypes are integer codes and it refused dtype=complex outright.
+CPLX, REAL, I32 = int(np.complex), int(np.float), int(np.int32)
+# (ulab reports a boolean array's dtype as its unsigned-byte code, whichever
+# way it was made, so the reference is what its own np.bool gives)
+BOOL = int(np.zeros(1, dtype=np.bool).dtype)
+for ty, code in ((complex, CPLX), (float, REAL), (int, I32), (bool, BOOL),
+                 ("complex", CPLX), ("complex128", CPLX), ("float64", REAL), ("int32", I32),
+                 (np.complex128, CPLX), (np.float64, REAL), (np.complex, CPLX)):
+    for label, f in (("zeros", lambda: np.zeros(3, dtype=ty)), ("ones", lambda: np.ones(3, dtype=ty)),
+                     ("full", lambda: np.full(3, 1, dtype=ty)), ("array", lambda: np.array([1, 0, 2], dtype=ty)),
+                     ("asarray", lambda: np.asarray([1, 0, 2], dtype=ty)), ("eye", lambda: np.eye(3, dtype=ty)),
+                     # (two values: numpy 2 refuses a longer Boolean arange)
+                     ("arange", lambda: np.arange(2, dtype=ty))):
+        try:
+            same("%s(dtype=%r).dtype" % (label, ty), int(f().dtype), code)
+        except Exception as e:
+            fails.append("%s(dtype=%r) raised %r" % (label, ty, e))
+# numpy lets these give the dtype positionally
+same("zeros(3, complex)", int(np.zeros(3, complex).dtype), CPLX)
+same("ones((2, 2), float)", int(np.ones((2, 2), float).dtype), REAL)
+same("full(2, 7, complex)", [complex(v) for v in np.full(2, 7, complex)], [7 + 0j, 7 + 0j])
+same("array([1, 2], complex)", [complex(v) for v in np.array([1, 2], complex)], [1 + 0j, 2 + 0j])
+same("zeros((2, 3), dtype=complex).shape", np.zeros((2, 3), dtype=complex).shape, (2, 3))
+# Values, not just the dtype: ulab's own eye/arange/linspace/logspace wrote a
+# complex result two reals to an element (arange(4) came back [0+1j, 2+3j, 0,
+# 0]); they are now built real and converted. Values are numpy 2.4.4's.
+same("eye(3, complex) diagonal", [complex(np.eye(3, dtype=complex)[k, k]) for k in range(3)], [1 + 0j] * 3)
+same("eye(3, complex) off-diagonal", complex(np.eye(3, dtype=complex)[0, 1]), 0j)
+same("arange(4, complex)", [complex(v) for v in np.arange(4, dtype=complex)], [0j, 1 + 0j, 2 + 0j, 3 + 0j])
+same("arange(1, 7, 2, complex)", [complex(v) for v in np.arange(1, 7, 2, dtype=complex)], [1 + 0j, 3 + 0j, 5 + 0j])
+same("linspace(0, 1, 5, complex)", [complex(v) for v in np.linspace(0, 1, 5, dtype=complex)],
+     [0j, 0.25 + 0j, 0.5 + 0j, 0.75 + 0j, 1 + 0j])
+same("logspace(0, 2, 3, complex)", [complex(v) for v in np.logspace(0, 2, 3, dtype=complex)], [1 + 0j, 10 + 0j, 100 + 0j])
+same("int truncates", [v for v in np.array([1.7, -1.7], dtype=int)], [1, -1])
+z = np.zeros(4, dtype=complex)
+z[1] = 2 - 3j
+same("a complex zeros() holds a complex value", complex(z[1]), 2 - 3j)
+# refused, with a reason, rather than given another width or type
+for bad in ("int64", "float32", "nonsense", [1], 3.5):
+    try:
+        np.zeros(2, dtype=bad)
+        fails.append("zeros(dtype=%r) did not raise" % (bad,))
+    except TypeError:
+        pass
+try:
+    np.array([1j, 2], dtype=float)
+    fails.append("array(complex values, dtype=float) did not raise")
+except TypeError:
+    pass
+
+# --- a list of complex values into an array: ulab builds it ---------------
+# ulab cannot infer complex from the values, and the proxy used to split the
+# list into real and imaginary parts in Python: 15.7 ms for 1335 values.
+# Told the result is complex, ulab does it in 0.07 ms.
+import time
+L = [complex(k, -k) for k in range(1335)]
+a = np.array(L)
+same("list of complex: dtype", int(a.dtype), CPLX)
+same("list of complex: values", [complex(a[k]) for k in (0, 1, 700, 1334)], [L[0], L[1], L[700], L[1334]])
+same("mixed list", [complex(v) for v in np.array([1, 2.5, 3j])], [1 + 0j, 2.5 + 0j, 3j])
+same("tuple of complex", [complex(v) for v in np.array((1j, 2 - 1j))], [1j, 2 - 1j])
+m2 = np.array([[1j, 2], [3, 4 - 1j]])
+same("2-D list of complex", (m2.shape, complex(m2[0, 0]), complex(m2[1, 1])), ((2, 2), 1j, 4 - 1j))
+t0 = time.ticks_ms()
+for _ in range(20):
+    np.array(L)
+ms = time.ticks_diff(time.ticks_ms(), t0) / 20
+# (a generous bound: the split it replaced took 15.7 ms here, ulab 0.07)
+if ms > 5:
+    fails.append("np.array of 1335 complex values took %.2f ms; ulab's own path takes well under 1" % ms)
+
 
 if fails:
     for m in fails:
@@ -328,4 +456,7 @@ else:
           "works and eig stays complex, and the @ operator agreeing with dot on "
           "real, complex and mixed operands while being a genuine matrix "
           "product -- shapes contract, a vector on the left differs from one on "
-          "the right, and it is neither commutative nor elementwise")
+          "the right, and it is neither commutative nor elementwise; conj; and "
+          "fftshift/ifftshift on one and two dimensions with numpy's axes; "
+          "dtype=complex/float/int/bool and numpy's names, positional where numpy "
+          "allows, with correct values from eye/arange/linspace/logspace")

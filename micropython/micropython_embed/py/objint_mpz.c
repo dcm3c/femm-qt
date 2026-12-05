@@ -195,11 +195,18 @@ mp_obj_t mp_obj_int_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t rhs_i
         zrhs = &((mp_obj_int_t *)MP_OBJ_TO_PTR(rhs_in))->mpz;
     #if MICROPY_PY_BUILTINS_FLOAT
     } else if (mp_obj_is_float(rhs_in)) {
-        return mp_obj_float_binary_op(op, mpz_as_float(zlhs), rhs_in);
+        // FEMM patch 21: an int too big for a float, in arithmetic with a
+        // float, is CPython's OverflowError (it was inf); a comparison still
+        // takes it as inf, which orders it correctly against every finite float
+        mp_float_t flhs = mpz_as_float(zlhs);
+        if (isinf(flhs) && op > MP_BINARY_OP_EXCEPTION_MATCH) {
+            mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("int too large to convert to float"));
+        }
+        return mp_obj_float_binary_op(op, flhs, rhs_in);
     #endif
     #if MICROPY_PY_BUILTINS_COMPLEX
     } else if (mp_obj_is_type(rhs_in, &mp_type_complex)) {
-        return mp_obj_complex_binary_op(op, mpz_as_float(zlhs), 0, rhs_in);
+        return mp_obj_real_complex_binary_op(op, mpz_as_float(zlhs), rhs_in); // FEMM patch 15
     #endif
     } else {
         // delegate to generic function to check for extra cases
@@ -211,9 +218,8 @@ mp_obj_t mp_obj_int_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t rhs_i
         if (mpz_is_zero(zrhs)) {
             goto zero_division_error;
         }
-        mp_float_t flhs = mpz_as_float(zlhs);
-        mp_float_t frhs = mpz_as_float(zrhs);
-        return mp_obj_new_float(flhs / frhs);
+        // FEMM patch 22: exactly, and rounded once (CPython's long_true_divide)
+        return femm_int_true_divide(lhs_in, rhs_in);
     }
     #endif
 

@@ -2,6 +2,12 @@
 # regardless of the checkout platform's core.autocrlf setting.
 *.sh text eol=lf
 
+# The MicroPython patch files are applied by micropython/regen.sh to sources that
+# are LF. Checked out with CRLF (core.autocrlf on Windows) their context lines
+# match nothing and `git apply` fails with a bare "patch does not apply"
+# (micropython/patches/README.md).
+*.patch text eol=lf
+
 # The contract.tsv LF rule is NOT here. It lives in the repository-root
 # .gitattributes, and putting it here instead is what went wrong once:
 # packaging/buildsource.bat builds the source zip with

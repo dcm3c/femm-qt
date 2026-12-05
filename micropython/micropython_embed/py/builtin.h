@@ -111,12 +111,14 @@ MP_DECLARE_CONST_FUN_OBJ_1(mp_builtin_next_obj);
 #endif
 MP_DECLARE_CONST_FUN_OBJ_1(mp_builtin_oct_obj);
 MP_DECLARE_CONST_FUN_OBJ_1(mp_builtin_ord_obj);
-MP_DECLARE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_pow_obj);
+MP_DECLARE_CONST_FUN_OBJ_KW(mp_builtin_pow_obj);   // FEMM patch 22: base=, exp=, mod=
 MP_DECLARE_CONST_FUN_OBJ_KW(mp_builtin_print_obj);
 MP_DECLARE_CONST_FUN_OBJ_1(mp_builtin_repr_obj);
-MP_DECLARE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_round_obj);
+MP_DECLARE_CONST_FUN_OBJ_KW(mp_builtin_round_obj);   // FEMM patch 22: number=, ndigits=
 MP_DECLARE_CONST_FUN_OBJ_KW(mp_builtin_sorted_obj);
-MP_DECLARE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_sum_obj);
+MP_DECLARE_CONST_FUN_OBJ_KW(mp_builtin_sum_obj);   // FEMM patch 22: start=
+MP_DECLARE_CONST_FUN_OBJ_1(mp_builtin_ascii_obj);   // FEMM patch 22
+MP_DECLARE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_format_obj);   // FEMM patch 22
 MP_DECLARE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin_input_obj);
 
 MP_DECLARE_CONST_FUN_OBJ_2(mp_namedtuple_obj);

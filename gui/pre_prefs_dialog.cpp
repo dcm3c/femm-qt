@@ -1,48 +1,22 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 David Meeker and contributors
 
-// pre_prefs_dialog.cpp — Preprocessor preferences dialog
+// pre_prefs_dialog.cpp — see pre_prefs_dialog.h.
 
 #include "pre_prefs_dialog.h"
-#include "view_colors.h"
 #include "py_line_edit.h"
+#include "femm_prefs.h"
 
-#include <QVBoxLayout>
-#include <QHBoxLayout>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QFormLayout>
-#include <QDialogButtonBox>
 #include <QGroupBox>
-#include <QColorDialog>
-#include <QMessageBox>
-#include <QSettings>
+#include <QVBoxLayout>
 
-// Color names for the preprocessor subset
-static const int preColorIndices[] = {
-    CI_Selected, CI_Background, CI_Mesh, CI_Block, CI_Line,
-    CI_Grid, CI_Node, CI_Name
-};
-static const int numPreColors = sizeof(preColorIndices) / sizeof(preColorIndices[0]);
-
-PrePrefsDialog::PrePrefsDialog(int physicsType, QWidget *parent) : QDialog(parent)
+PrePrefsPage::PrePrefsPage(int physicsType, QWidget *parent)
+    : QWidget(parent), m_physics(physicsType)
 {
-    setWindowTitle(tr("Preprocessor Preferences"));
-
     auto *mainLayout = new QVBoxLayout(this);
-
-    // Colors
-    auto *colorBox = new QGroupBox(tr("Colors"));
-    auto *colorLayout = new QHBoxLayout(colorBox);
-    m_colorList = new QComboBox;
-    for (int i = 0; i < numPreColors; i++)
-        m_colorList->addItem(colorName(preColorIndices[i]));
-    auto *modifyBtn = new QPushButton(tr("Modify..."));
-    auto *resetBtn = new QPushButton(tr("Reset All"));
-    colorLayout->addWidget(m_colorList, 1);
-    colorLayout->addWidget(modifyBtn);
-    colorLayout->addWidget(resetBtn);
-    connect(modifyBtn, &QPushButton::clicked, this, &PrePrefsDialog::onModifyColor);
-    connect(resetBtn, &QPushButton::clicked, this, &PrePrefsDialog::onResetColors);
-    mainLayout->addWidget(colorBox);
 
     // Display options
     auto *displayBox = new QGroupBox(tr("Display"));
@@ -53,6 +27,8 @@ PrePrefsDialog::PrePrefsDialog(int physicsType, QWidget *parent) : QDialog(paren
     dLayout->addRow(m_showGrid);
     dLayout->addRow(m_snapGrid);
     dLayout->addRow(m_showNames);
+    m_showBCs = new QCheckBox(tr("Show BCs and Assignments"));
+    dLayout->addRow(m_showBCs);
     mainLayout->addWidget(displayBox);
 
     // Default problem settings
@@ -75,103 +51,60 @@ PrePrefsDialog::PrePrefsDialog(int physicsType, QWidget *parent) : QDialog(paren
 
     m_precision = new PyLineEdit;
     dfLayout->addRow(tr("Precision:"), m_precision);
-
     m_minAngle = new PyLineEdit;
     dfLayout->addRow(tr("Min Angle (deg):"), m_minAngle);
-
     m_depth = new PyLineEdit;
     dfLayout->addRow(tr("Depth:"), m_depth);
 
+    // magnetics and current flow have a frequency; the other two do not
     m_frequency = new PyLineEdit;
-    if (physicsType == 0 || physicsType == 3) {
+    if (physicsType == 0 || physicsType == 3)
         dfLayout->addRow(tr("Frequency (Hz):"), m_frequency);
-    } else {
+    else
         m_frequency->hide();
-    }
 
     m_smartMesh = new QCheckBox(tr("Smart Mesh"));
     dfLayout->addRow(m_smartMesh);
-
     mainLayout->addWidget(defaultsBox);
+    mainLayout->addStretch(1);
 
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    connect(buttons, &QDialogButtonBox::accepted, this, &PrePrefsDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    mainLayout->addWidget(buttons);
-
-    // Load current settings
-    QSettings settings;
-    m_showGrid->setChecked(settings.value("editor/showGrid", true).toBool());
-    m_snapGrid->setChecked(settings.value("editor/snapToGrid", false).toBool());
-    m_showNames->setChecked(settings.value("editor/showNames", true).toBool());
-    m_lengthUnits->setCurrentIndex(settings.value("defaults/lengthUnits", 1).toInt());
-    m_problemType->setCurrentIndex(settings.value("defaults/problemType", 0).toInt());
-    m_precision->setText(settings.value("defaults/precision", "1e-8").toString());
-    m_minAngle->setText(settings.value("defaults/minAngle", "30").toString());
-    m_depth->setText(settings.value("defaults/depth", "1").toString());
-    m_smartMesh->setChecked(settings.value("defaults/smartMesh", true).toBool());
-    double defFreq = (physicsType == 3) ? 60.0 : 0.0;
-    m_frequency->setText(settings.value("defaults/frequency", QString::number(defFreq)).toString());
+    load();
 }
 
-void PrePrefsDialog::onModifyColor()
+void PrePrefsPage::load()
 {
-    int listIdx = m_colorList->currentIndex();
-    if (listIdx < 0 || listIdx >= numPreColors) return;
-    int colorIdx = preColorIndices[listIdx];
-
-    QColor current = viewColors().c[colorIdx];
-    QColor chosen = QColorDialog::getColor(current, this,
-        tr("Choose color for: %1").arg(colorName(colorIdx)));
-    if (chosen.isValid())
-        viewColors().c[colorIdx] = chosen;
+    using namespace femmprefs;
+    const std::string s = preSection(m_physics);
+    // The defaults here are the documents' own (MagDocument::NewDocument and
+    // its siblings), so "not set" means the same thing in both programs.
+    m_showGrid->setChecked(getBool(s, "ShowGrid", true));
+    m_snapGrid->setChecked(getBool(s, "SnapToGrid", false));
+    m_showNames->setChecked(getBool(s, "ShowNames", true));
+    m_showBCs->setChecked(getBool(s, "ShowBCs", false));
+    m_lengthUnits->setCurrentIndex(getInt(s, "LengthUnits", 1));
+    m_problemType->setCurrentIndex(getInt(s, "ProblemType", 0));
+    m_precision->setText(QString::number(getDouble(s, "Precision", 1e-8), 'g', 15));
+    m_minAngle->setText(QString::number(getDouble(s, "MinAngle", 30), 'g', 15));
+    m_depth->setText(QString::number(getDouble(s, "Depth", 1), 'g', 15));
+    m_smartMesh->setChecked(getBool(s, "SmartMesh", true));
+    const double defFreq = (m_physics == 3) ? 60.0 : 0.0;
+    m_frequency->setText(QString::number(getDouble(s, "Frequency", defFreq), 'g', 15));
 }
 
-void PrePrefsDialog::onResetColors()
+void PrePrefsPage::save()
 {
-    if (QMessageBox::question(this, tr("Reset Colors"),
-        tr("Reset preprocessor colors to defaults?"),
-        QMessageBox::Ok | QMessageBox::Cancel) == QMessageBox::Ok)
-    {
-        viewColors().resetDefaults();
-    }
+    using namespace femmprefs;
+    const std::string s = preSection(m_physics);
+    setBool(s, "ShowGrid", m_showGrid->isChecked());
+    setBool(s, "SnapToGrid", m_snapGrid->isChecked());
+    setBool(s, "ShowNames", m_showNames->isChecked());
+    setBool(s, "ShowBCs", m_showBCs->isChecked());
+    setInt(s, "LengthUnits", m_lengthUnits->currentIndex());
+    setInt(s, "ProblemType", m_problemType->currentIndex());
+    setDouble(s, "Precision", m_precision->evaluateAsDouble(1e-8));
+    setDouble(s, "MinAngle", m_minAngle->evaluateAsDouble(30));
+    setDouble(s, "Depth", m_depth->evaluateAsDouble(1));
+    setBool(s, "SmartMesh", m_smartMesh->isChecked());
+    if (m_physics == 0 || m_physics == 3)
+        setDouble(s, "Frequency", m_frequency->evaluateAsDouble(m_physics == 3 ? 60.0 : 0.0));
 }
-
-void PrePrefsDialog::accept()
-{
-    QSettings settings;
-    settings.setValue("editor/showGrid", m_showGrid->isChecked());
-    settings.setValue("editor/snapToGrid", m_snapGrid->isChecked());
-    settings.setValue("editor/showNames", m_showNames->isChecked());
-    settings.setValue("defaults/lengthUnits", m_lengthUnits->currentIndex());
-    settings.setValue("defaults/problemType", m_problemType->currentIndex());
-    settings.setValue("defaults/precision", precision());
-    settings.setValue("defaults/minAngle", minAngle());
-    settings.setValue("defaults/depth", depth());
-    settings.setValue("defaults/smartMesh", m_smartMesh->isChecked());
-    if (m_frequency->isVisible())
-        settings.setValue("defaults/frequency", frequency());
-    viewColors().save();
-    QDialog::accept();
-}
-
-bool PrePrefsDialog::showGrid() const { return m_showGrid->isChecked(); }
-bool PrePrefsDialog::snapGrid() const { return m_snapGrid->isChecked(); }
-bool PrePrefsDialog::showNames() const { return m_showNames->isChecked(); }
-bool PrePrefsDialog::smartMesh() const { return m_smartMesh->isChecked(); }
-double PrePrefsDialog::precision() const { return m_precision->evaluateAsDouble(1e-8); }
-double PrePrefsDialog::minAngle() const { return m_minAngle->evaluateAsDouble(30); }
-double PrePrefsDialog::depth() const { return m_depth->evaluateAsDouble(1); }
-int PrePrefsDialog::lengthUnits() const { return m_lengthUnits->currentIndex(); }
-int PrePrefsDialog::problemType() const { return m_problemType->currentIndex(); }
-void PrePrefsDialog::setShowGrid(bool on) { m_showGrid->setChecked(on); }
-void PrePrefsDialog::setSnapGrid(bool on) { m_snapGrid->setChecked(on); }
-void PrePrefsDialog::setShowNames(bool on) { m_showNames->setChecked(on); }
-void PrePrefsDialog::setSmartMesh(bool on) { m_smartMesh->setChecked(on); }
-void PrePrefsDialog::setPrecision(double p) { m_precision->setText(QString::number(p, 'g', 15)); }
-void PrePrefsDialog::setMinAngle(double a) { m_minAngle->setText(QString::number(a, 'g', 15)); }
-void PrePrefsDialog::setDepth(double d) { m_depth->setText(QString::number(d, 'g', 15)); }
-void PrePrefsDialog::setLengthUnits(int u) { m_lengthUnits->setCurrentIndex(u); }
-void PrePrefsDialog::setProblemType(int t) { m_problemType->setCurrentIndex(t); }
-double PrePrefsDialog::frequency() const { return m_frequency->evaluateAsDouble(0); }
-void PrePrefsDialog::setFrequency(double f) { m_frequency->setText(QString::number(f, 'g', 15)); }

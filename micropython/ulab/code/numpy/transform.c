@@ -100,6 +100,14 @@ static mp_obj_t transform_compress(size_t n_args, const mp_obj_t *pos_args, mp_m
         SWAP(int32_t, rstrides[shift_ax], rstrides[ULAB_MAX_DIMS - 1]);
     }
 
+    // femm-qt (FEMM-MODIFICATIONS.md item 23): an empty array has an empty
+    // result. The do-while loops below run their body once regardless, which
+    // took an item past the end of the condition's iterator and tested the
+    // stop marker for truth -- an access violation (np.compress([], []))
+    if(ndarray->len == 0) {
+        return MP_OBJ_FROM_PTR(result);
+    }
+
     uint8_t *rarray = (uint8_t *)result->array;
 
     #if ULAB_MAX_DIMS > 3
@@ -400,6 +408,80 @@ mp_obj_t transform_dot(mp_obj_t _m1, mp_obj_t _m2) {
     } else { // matrix times vector -> vector, vector times vector -> vector (size 1)
         shape = ndarray_shape_vector(0, 0, 0, shape1 * shape2);
     }
+    // femm-qt (FEMM-MODIFICATIONS.md item 52): an integer or Boolean product
+    // keeps numpy's type. Upstream always built a float result, so np.dot,
+    // and the @ operator routed here (item 10), turned two int16 matrices
+    // into float64 and two Boolean ones into counts (numpy's Boolean dot
+    // product is an or of ands). Integers accumulate modulo 2^64 and wrap to
+    // the result's type, as numpy's fixed-width sums do; the type is numpy's
+    // promotion of the two.
+    uint8_t d1 = m1->boolean ? NDARRAY_BOOL : m1->dtype;
+    uint8_t d2 = m2->boolean ? NDARRAY_BOOL : m2->dtype;
+    if((d1 != NDARRAY_FLOAT) && (d2 != NDARRAY_FLOAT)) {
+        uint8_t rtype;
+        if(d1 == d2) {
+            rtype = d1;
+        } else if(d1 == NDARRAY_BOOL) {
+            rtype = d2;
+        } else if(d2 == NDARRAY_BOOL) {
+            rtype = d1;
+        } else if((d1 == NDARRAY_INT32) || (d2 == NDARRAY_INT32)) {
+            rtype = NDARRAY_INT32;
+        } else {
+            // two different types among uint8, int8, uint16, int16
+            bool u1 = (d1 == NDARRAY_UINT8) || (d1 == NDARRAY_UINT16);
+            bool u2 = (d2 == NDARRAY_UINT8) || (d2 == NDARRAY_UINT16);
+            uint8_t w1 = ((d1 == NDARRAY_UINT8) || (d1 == NDARRAY_INT8)) ? 8 : 16;
+            uint8_t w2 = ((d2 == NDARRAY_UINT8) || (d2 == NDARRAY_INT8)) ? 8 : 16;
+            if(u1 == u2) {                       // same signedness: the wider
+                rtype = (w1 >= w2) ? d1 : d2;
+            } else {                             // mixed: a signed type wide enough
+                uint8_t uw = u1 ? w1 : w2, sw = u1 ? w2 : w1;
+                rtype = (sw > uw) ? (u1 ? d2 : d1) : ((uw == 8) ? NDARRAY_INT16 : NDARRAY_INT32);
+            }
+        }
+        ndarray_obj_t *iresults = ndarray_new_dense_ndarray(ndim, shape, rtype);
+        uint8_t *iarray = (uint8_t *)iresults->array;
+        uint64_t last = 0;
+        for(size_t i=0; i < shape1; i++) {
+            for(size_t j=0; j < shape2; j++) {
+                uint64_t dot = 0;
+                for(size_t k=0; k < m1->shape[ULAB_MAX_DIMS - 1]; k++) {
+                    int64_t x = (int64_t)func1(array1), y = (int64_t)func2(array2);
+                    if(rtype == NDARRAY_BOOL) {
+                        dot |= (uint64_t)((x != 0) && (y != 0));
+                    } else {
+                        dot += (uint64_t)x * (uint64_t)y;
+                    }
+                    array1 += m1->strides[ULAB_MAX_DIMS - 1];
+                    array2 += m2->strides[ULAB_MAX_DIMS - m2->ndim];
+                }
+                switch(rtype) {
+                    case NDARRAY_BOOL: *iarray = (uint8_t)(dot != 0); break;
+                    case NDARRAY_UINT8: *iarray = (uint8_t)dot; break;
+                    case NDARRAY_INT8: *((int8_t *)iarray) = (int8_t)(uint8_t)dot; break;
+                    case NDARRAY_UINT16: *((uint16_t *)iarray) = (uint16_t)dot; break;
+                    case NDARRAY_INT16: *((int16_t *)iarray) = (int16_t)(uint16_t)dot; break;
+                    default: *((int32_t *)iarray) = (int32_t)(uint32_t)dot; break;
+                }
+                last = dot;
+                iarray += iresults->itemsize;
+                array1 -= m1->strides[ULAB_MAX_DIMS - 1] * m1->shape[ULAB_MAX_DIMS - 1];
+                array2 -= m2->strides[ULAB_MAX_DIMS - m2->ndim] * m2->shape[ULAB_MAX_DIMS - m2->ndim];
+                array2 += m2->strides[ULAB_MAX_DIMS - 1];
+            }
+            array1 += m1->strides[ULAB_MAX_DIMS - m1->ndim];
+            array2 = m2->array;
+        }
+        if((m1->ndim * m2->ndim) == 1) { // two vectors: a scalar of the result's type
+            if(rtype == NDARRAY_BOOL) {
+                return mp_obj_new_bool(last != 0);
+            }
+            return ndarray_get_item(iresults, iresults->array);
+        }
+        return MP_OBJ_FROM_PTR(iresults);
+    }
+
     ndarray_obj_t *results = ndarray_new_dense_ndarray(ndim, shape, NDARRAY_FLOAT);
     mp_float_t *rarray = (mp_float_t *)results->array;
 
@@ -448,12 +530,19 @@ static mp_obj_t transform_size(size_t n_args, const mp_obj_t *pos_args, mp_map_t
     if(!ndarray_object_is_array_like(args[0].u_obj)) {
         mp_raise_TypeError(MP_ERROR_TEXT("first argument must be an ndarray"));
     }
+    // femm-qt (FEMM-MODIFICATIONS.md item 29): a list or tuple is the array it
+    // makes, as numpy treats it. Upstream returned its len(), the outer length
+    // only: np.size([[1, 2], [3, 4]]) was 2 (numpy: 4), and axis= was ignored.
+    ndarray_obj_t *ndarray;
     if(!mp_obj_is_type(args[0].u_obj, &ulab_ndarray_type)) {
-        return mp_obj_len_maybe(args[0].u_obj);
+        #if ULAB_SUPPORTS_COMPLEX
+        ndarray = ndarray_from_iterable(args[0].u_obj, NDARRAY_COMPLEX);  // takes any element type
+        #else
+        ndarray = ndarray_from_iterable(args[0].u_obj, NDARRAY_FLOAT);
+        #endif
+    } else {
+        ndarray = MP_OBJ_TO_PTR(args[0].u_obj);
     }
-
-    // at this point, the args[0] is most certainly an ndarray
-    ndarray_obj_t *ndarray = MP_OBJ_TO_PTR(args[0].u_obj);
     mp_obj_t axis = args[1].u_obj;
     size_t len;
     if(axis != mp_const_none) {

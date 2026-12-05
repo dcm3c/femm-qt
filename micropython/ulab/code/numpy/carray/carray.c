@@ -238,7 +238,9 @@ mp_obj_t carray_abs(ndarray_obj_t *source, ndarray_obj_t *target) {
                 do {
                     mp_float_t rvalue = *(mp_float_t *)sarray;
                     mp_float_t ivalue = *(mp_float_t *)(sarray + itemsize);
-                    *tarray++ = MICROPY_FLOAT_C_FUN(sqrt)(rvalue * rvalue + ivalue * ivalue);
+                    // femm-qt (item 16): femm's abs, hypot -- sqrt(re^2 + im^2)
+                    // overflowed past 1.3e154 and was off in the last bit
+                    *tarray++ = femm_cabs(rvalue, ivalue);
                     sarray += source->strides[ULAB_MAX_DIMS - 1];
                     l++;
                 } while(l < source->shape[ULAB_MAX_DIMS - 1]);
@@ -552,10 +554,13 @@ mp_obj_t carray_binary_multiply(ndarray_obj_t *lhs, ndarray_obj_t *rhs,
                 #endif
                     size_t l = 0;
                     do {
-                        // real part
-                        *resarray++ = larray[0] * rarray[0] - larray[1] * rarray[1];
-                        // imaginary part
-                        *resarray++ = larray[0] * rarray[1] + larray[1] * rarray[0];
+                        // femm-qt (FEMM-MODIFICATIONS.md item 46): CPython 3.14+'s
+                        // product (femm_cprod): the formula, and C11 Annex G's
+                        // recovery of infinities where it gives nan+nanj
+                        double pr, pi;
+                        femm_cprod(larray[0], larray[1], rarray[0], rarray[1], &pr, &pi);
+                        *resarray++ = pr;
+                        *resarray++ = pi;
                         larray += lstrides[ULAB_MAX_DIMS - 1];
                         rarray += rstrides[ULAB_MAX_DIMS - 1];
                         l++;
@@ -763,15 +768,12 @@ mp_obj_t carray_binary_divide(ndarray_obj_t *lhs, ndarray_obj_t *rhs,
                 #endif
                     size_t l = 0;
                     do {
-                        // (a + bi) / (c + di) =
-                        // (ac + bd) / (c^2 + d^2) + i (bc - ad) / (c^2 + d^2)
-                        // denominator
-                        mp_float_t denom = rarray[0] * rarray[0] + rarray[1] * rarray[1];
-
-                        // real part
-                        *resarray++ = (larray[0] * rarray[0] + larray[1] * rarray[1]) / denom;
-                        // imaginary part
-                        *resarray++ = (larray[1] * rarray[0] - larray[0] * rarray[1]) / denom;
+                        // femm-qt (item 16): femm's quotient, Smith's method. This
+                        // divided by c^2 + d^2, which overflows and underflows.
+                        double qr, qi;
+                        femm_cquot(larray[0], larray[1], rarray[0], rarray[1], &qr, &qi);
+                        *resarray++ = qr;
+                        *resarray++ = qi;
                         larray += lstrides[ULAB_MAX_DIMS - 1];
                         rarray += rstrides[ULAB_MAX_DIMS - 1];
                         l++;

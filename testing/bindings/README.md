@@ -167,6 +167,21 @@ driver per binding.
 
     condprop      EOCondPropTest        4 components   real in, real pair back
     circuitprop   MOCircuitPropTest    72 components   complex results back
+    phasecurrent  l2_phase_reference   14 components   complex arguments out
+    text          l2_text_reference     8 replies      text back, unchanged
+
+`text` (29 Nov 2026) holds the eight `*_gettitle` to their path, byte for
+byte, on a path with `I`, `i`, `e`, spaces and umlauts. Every binding's
+`callfemm` parses a reply as numbers -- pyfemm turned each `I` and `i` into
+`1j`, mathfemm each `e` into `*^`, octavefemm and scifemm each `I` into `i`
+or `%i`, juliafemm a lone `I` into `im` -- and each fell back to the
+*rewritten* text when the parse failed, so `coil.fem` came back as
+`co1jl.fem`. The title getters now go through a text call in each binding
+(`callfemm_text`; mathfemm's `MLPutText`). Titles are compared as the hex of
+their UTF-8 bytes, so no host's console encoding is involved; the fixture is
+built in `l2_text_tmp/` by the reference script. Verified that it can fail:
+on the old bindings five of the six fail all eight (luafemm never rewrote
+text).
 
 The component count is not decoration. The comparers SKIP reference keys absent
 from the test file (`if k not in tv: continue`), so a driver that died after two

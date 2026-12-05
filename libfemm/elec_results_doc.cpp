@@ -6,6 +6,8 @@
 // Ported from femm42src/femm/belaviewDoc.cpp and bv_makemask.cpp.
 
 #include "elec_results_doc.h"
+#include "femm_prefs.h"
+#include "contour_quadrature.h"
 #include "utf8_io.h"
 #include "fastio.h"
 #include "fknDlg.h"   // CFknDlg (needed for MakeMask PCG solver progress)
@@ -71,6 +73,9 @@ ElecResultsDoc::~ElecResultsDoc() {}
 
 bool ElecResultsDoc::OpenDocument(const std::string &pathname)
 {
+    // the user's postprocessor settings, the same in the GUI and headless
+    femmprefs::applyToSolution(*this, 1);
+
     FILE *fp;
     int i, j, k, t;
     char s[1024], q[1024];
@@ -134,7 +139,7 @@ bool ElecResultsDoc::OpenDocument(const std::string &pathname)
         if (strnicmp(q, "[lengthunits]", 13) == 0) {
             v = StripKey(s);
             sscanf(v, "%s", q);
-            if (strnicmp(q, "inches", 6) == 0) LengthUnits = 0;
+            if (strnicmp(q, "inches", 2) == 0) LengthUnits = 0;
             else if (strnicmp(q, "millimeters", 11) == 0) LengthUnits = 1;
             else if (strnicmp(q, "centimeters", 1) == 0) LengthUnits = 2;
             else if (strnicmp(q, "mils", 4) == 0) LengthUnits = 4;
@@ -409,6 +414,12 @@ bool ElecResultsDoc::OpenDocument(const std::string &pathname)
         }
     }
 
+    // The header loop ends at the [Solution] marker or at end of file. With
+    // no marker there is nothing to read below: the counts that follow were
+    // taken from wherever the file ran out, and sizing the mesh arrays from
+    // them crashed. Refuse the file instead.
+    if (!flag) { fclose(fp); return false; }
+
     // Read mesh nodes -- cursor parse (fastio.h), the .ans load hot loop
     fscanf(fp, "%i\n", &k);
     meshnode.resize(k);
@@ -439,6 +450,14 @@ bool ElecResultsDoc::OpenDocument(const std::string &pathname)
     }
 
     fclose(fp);
+
+    // A results file with no readable [Solution] section has no mesh. Refuse
+    // it here: the post-processing below indexes the node and element
+    // arrays, and on an empty mesh the electrostatics and current-flow
+    // readers crashed while the magnetics one opened an empty window.
+    // (One way to get such a file: a solver older than November 2026 run on
+    // a model whose last line had no newline.)
+    if (meshnode.empty() || meshelem.empty()) return false;
 
     PostProcessing();
     return true;
@@ -1123,63 +1142,35 @@ void ElecResultsDoc::LineIntegral(int inttype, double *z)
 
     // E.t
     if (inttype == 0) {
-        EPointVals u;
+        // One struct per end: GetPointValues leaves its struct untouched
+        // off the mesh, so a shared one made an off-mesh end read the
+        // other end's V and the result 0 (inherited from FEMM 4.2). Now an
+        // end off the mesh is V = 0, as in magnetics' B.n.
+        EPointVals u0, u1;
         int k2 = (int)contour.size();
-        GetPointValues(contour[0].re, contour[0].im, u);
-        z[0] = u.V;
-        GetPointValues(contour[k2 - 1].re, contour[k2 - 1].im, u);
-        z[0] -= u.V;
+        GetPointValues(contour[0].re, contour[0].im, u0);
+        GetPointValues(contour[k2 - 1].re, contour[k2 - 1].im, u1);
+        z[0] = u0.V - u1.V;
     }
 
     // D.n
     if (inttype == 1) {
-        CComplex n, t, pt;
         EPointVals v;
-        double dz, u, d, Dn;
-        int i, j, k2, m, elm;
-        int NumPlotPoints = d_LineIntegralPoints;
-        bool flg;
+        double d, Dn;
 
         z[0] = 0;
         z[1] = 0;
-        for (k2 = 1; k2 < (int)contour.size(); k2++) {
-            dz = abs(contour[k2] - contour[k2 - 1]) / (double)NumPlotPoints;
-            for (i = 0, elm = -1; i < NumPlotPoints; i++) {
-                u = ((double)i + 0.5) / (double)NumPlotPoints;
-                pt = contour[k2 - 1] + u * (contour[k2] - contour[k2 - 1]);
-                t = contour[k2] - contour[k2 - 1];
-                t = t / abs(t);
-                n = CComplex(-t.im, t.re); // I*t
-                pt = pt + n * 1.e-06;
-
-                if (elm < 0) elm = InTriangle(pt.re, pt.im);
-                else if (!InTriangleTest(pt.re, pt.im, elm)) {
-                    flg = false;
-                    for (j = 0; j < 3; j++)
-                        for (m = 0; m < NumList[meshelem[elm].p[j]]; m++) {
-                            elm = ConList[meshelem[elm].p[j]][m];
-                            if (InTriangleTest(pt.re, pt.im, elm)) {
-                                flg = true;
-                                m = 100;
-                                j = 3;
-                            }
-                        }
-                    if (!flg) elm = InTriangle(pt.re, pt.im);
-                }
-                bool ok = false;
-                if (elm >= 0) ok = GetPointValues(pt.re, pt.im, elm, v);
-
-                if (ok) {
-                    Dn = Re(v.D / n);
-                    if (ProblemType == 1)
-                        d = 2.0 * PI * pt.re * sqr(lc);
-                    else
-                        d = Depth * lc;
-                    z[0] += Dn * dz * d;
-                    z[1] += dz * d;
-                }
-            }
-        }
+        femmcq::forEachQuadraturePoint(meshnode, meshelem, NumList, ConList, contour, true,
+            [&](const CComplex &pt, const CComplex &t, const CComplex &n, double dz, int elm) {
+            if (!GetPointValues(pt.re, pt.im, elm, v)) return;
+            Dn = Re(v.D / n);
+            if (ProblemType == 1)
+                d = 2.0 * PI * pt.re * sqr(lc);
+            else
+                d = Depth * lc;
+            z[0] += Dn * dz * d;
+            z[1] += dz * d;
+        });
         if (z[1] != 0) z[1] = z[0] / z[1]; // average D.n
     }
 
@@ -1204,117 +1195,56 @@ void ElecResultsDoc::LineIntegral(int inttype, double *z)
 
     // Stress tensor force
     if (inttype == 3) {
-        CComplex n, t, pt;
         double Hn, Bn, BH, dF1, dF2;
         EPointVals v;
-        double dz, dza, u;
-        int i, j, k2, m, elm;
-        int NumPlotPoints = d_LineIntegralPoints;
-        bool flg;
+        double dza;
+        int i;
 
         for (i = 0; i < 4; i++) z[i] = 0;
 
-        for (k2 = 1; k2 < (int)contour.size(); k2++) {
-            dz = abs(contour[k2] - contour[k2 - 1]) / (double)NumPlotPoints;
-            for (i = 0, elm = -1; i < NumPlotPoints; i++) {
-                u = ((double)i + 0.5) / (double)NumPlotPoints;
-                pt = contour[k2 - 1] + u * (contour[k2] - contour[k2 - 1]);
-                t = contour[k2] - contour[k2 - 1];
-                t = t / abs(t);
-                n = CComplex(-t.im, t.re); // I*t
-                pt = pt + n * 1.e-06;
+        femmcq::forEachQuadraturePoint(meshnode, meshelem, NumList, ConList, contour, true,
+            [&](const CComplex &pt, const CComplex &t, const CComplex &n, double dz, int elm) {
+            if (!GetPointValues(pt.re, pt.im, elm, v)) return;
+            Hn = Re(v.E / n);
+            Bn = Re(v.D / n);
+            BH = Re(v.D * conj(v.E));
+            dF1 = v.E.re * Bn + v.D.re * Hn - n.re * BH;
+            dF2 = v.E.im * Bn + v.D.im * Hn - n.im * BH;
 
-                if (elm < 0) elm = InTriangle(pt.re, pt.im);
-                else if (!InTriangleTest(pt.re, pt.im, elm)) {
-                    flg = false;
-                    for (j = 0; j < 3; j++)
-                        for (m = 0; m < NumList[meshelem[elm].p[j]]; m++) {
-                            elm = ConList[meshelem[elm].p[j]][m];
-                            if (InTriangleTest(pt.re, pt.im, elm)) {
-                                flg = true;
-                                m = 100;
-                                j = 3;
-                            }
-                        }
-                    if (!flg) elm = InTriangle(pt.re, pt.im);
-                }
-                bool ok = false;
-                if (elm >= 0) ok = GetPointValues(pt.re, pt.im, elm, v);
-
-                if (ok) {
-                    Hn = Re(v.E / n);
-                    Bn = Re(v.D / n);
-                    BH = Re(v.D * conj(v.E));
-                    dF1 = v.E.re * Bn + v.D.re * Hn - n.re * BH;
-                    dF2 = v.E.im * Bn + v.D.im * Hn - n.im * BH;
-
-                    dza = dz * lc;
-                    if (ProblemType == 1) {
-                        dza *= 2.0 * PI * pt.re * lc;
-                        dF1 = 0;
-                    } else {
-                        dza *= Depth;
-                    }
-
-                    z[0] += dF1 * dza / 2.0;
-                    z[1] += dF2 * dza / 2.0;
-                }
+            dza = dz * lc;
+            if (ProblemType == 1) {
+                dza *= 2.0 * PI * pt.re * lc;
+                dF1 = 0;
+            } else {
+                dza *= Depth;
             }
-        }
+
+            z[0] += dF1 * dza / 2.0;
+            z[1] += dF2 * dza / 2.0;
+        });
     }
 
     // Stress tensor torque
     if (inttype == 4) {
-        CComplex n, t, pt;
         double Hn, Bn, BH, dF1, dF2, dT;
         EPointVals v;
-        double dz, dza, u;
-        int i, j, k2, m, elm;
-        int NumPlotPoints = d_LineIntegralPoints;
-        bool flg;
+        double dza;
 
         z[0] = z[1] = 0;
 
-        for (k2 = 1; k2 < (int)contour.size(); k2++) {
-            dz = abs(contour[k2] - contour[k2 - 1]) / (double)NumPlotPoints;
-            for (i = 0, elm = -1; i < NumPlotPoints; i++) {
-                u = ((double)i + 0.5) / (double)NumPlotPoints;
-                pt = contour[k2 - 1] + u * (contour[k2] - contour[k2 - 1]);
-                t = contour[k2] - contour[k2 - 1];
-                t = t / abs(t);
-                n = CComplex(-t.im, t.re); // I*t
-                pt = pt + n * 1.e-06;
+        femmcq::forEachQuadraturePoint(meshnode, meshelem, NumList, ConList, contour, true,
+            [&](const CComplex &pt, const CComplex &t, const CComplex &n, double dz, int elm) {
+            if (!GetPointValues(pt.re, pt.im, elm, v)) return;
+            Hn = Re(v.E / n);
+            Bn = Re(v.D / n);
+            BH = Re(v.D * conj(v.E));
+            dF1 = v.E.re * Bn + v.D.re * Hn - n.re * BH;
+            dF2 = v.E.im * Bn + v.D.im * Hn - n.im * BH;
+            dT = pt.re * dF2 - dF1 * pt.im;
+            dza = dz * lc * lc;
 
-                if (elm < 0) elm = InTriangle(pt.re, pt.im);
-                else if (!InTriangleTest(pt.re, pt.im, elm)) {
-                    flg = false;
-                    for (j = 0; j < 3; j++)
-                        for (m = 0; m < NumList[meshelem[elm].p[j]]; m++) {
-                            elm = ConList[meshelem[elm].p[j]][m];
-                            if (InTriangleTest(pt.re, pt.im, elm)) {
-                                flg = true;
-                                m = 100;
-                                j = 3;
-                            }
-                        }
-                    if (!flg) elm = InTriangle(pt.re, pt.im);
-                }
-                bool ok = false;
-                if (elm >= 0) ok = GetPointValues(pt.re, pt.im, elm, v);
-
-                if (ok) {
-                    Hn = Re(v.E / n);
-                    Bn = Re(v.D / n);
-                    BH = Re(v.D * conj(v.E));
-                    dF1 = v.E.re * Bn + v.D.re * Hn - n.re * BH;
-                    dF2 = v.E.im * Bn + v.D.im * Hn - n.im * BH;
-                    dT = pt.re * dF2 - dF1 * pt.im;
-                    dza = dz * lc * lc;
-
-                    z[0] += dT * dza * Depth / 2.0;
-                }
-            }
-        }
+            z[0] += dT * dza * Depth / 2.0;
+        });
     }
 }
 

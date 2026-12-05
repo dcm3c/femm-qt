@@ -39,7 +39,10 @@ def clean():
 clean()
 
 # --- os.path is string surgery, and must match what fixpath does elsewhere ---
-check("join", os.path.join("a", "b", "c.fem"), "a/b/c.fem")
+# (os.path is CPython's since 1 Dec 2026: join adds the platform's separator,
+# a backslash on Windows, and either separator is read. OsPathTest.py and
+# OsCPythonTest.py hold the detail; these few stay as the sanity check.)
+check("join", os.path.join("a", "b", "c.fem"), os.sep.join(("a", "b", "c.fem")))
 check("join absolute wins", os.path.join("a", "/b"), "/b")
 check("dirname", os.path.dirname("a/b/c.fem"), "a/b")
 check("basename", os.path.basename("a/b/c.fem"), "c.fem")
@@ -47,8 +50,10 @@ check("split", os.path.split("a/b/c.fem"), ("a/b", "c.fem"))
 check("splitext", os.path.splitext("a/b/c.fem"), ("a/b/c", ".fem"))
 check("splitext none", os.path.splitext("a/b/c"), ("a/b/c", ""))
 check("splitext dotfile", os.path.splitext("a/b/.rc"), ("a/b/.rc", ""))
-# A backslash path is what FEMM users type; every other command normalises it.
-check("backslash", os.path.basename("a\\b\\c.fem"), "c.fem")
+# A backslash path is what FEMM users on Windows type. (On a POSIX system a
+# backslash is an ordinary character of a name, to os.path as to CPython's.)
+if os.name == "nt":
+    check("backslash", os.path.basename("a\\b\\c.fem"), "c.fem")
 
 # --- failures are OSError, as a script written against CPython expects ---
 try:
@@ -71,7 +76,9 @@ check("makedirs", os.path.isdir(uni), True)
 
 os.chdir(uni)
 check("os.chdir into a unicode dir", os.getcwd(), uni)
-check("getcwd global agrees", getcwd(), os.getcwd())
+# FEMM's own getcwd() spells the directory with "/" on every platform, as the
+# FEMM commands store paths; os.getcwd() spells it as the platform does.
+check("getcwd global agrees", os.path.normpath(getcwd()), os.getcwd())
 setcurrentdirectory(base)
 check("setcurrentdirectory is the same call", os.getcwd(), base)
 

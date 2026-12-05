@@ -19,6 +19,8 @@ Core.eval(JuliaFEMM, :(callfemm(cmd::AbstractString) =
     (push!(Main.EMIT, cmd); Any[])))
 Core.eval(JuliaFEMM, :(callfemm_noeval(cmd::AbstractString) =
     (push!(Main.EMIT, cmd); nothing)))
+Core.eval(JuliaFEMM, :(callfemm_text(cmd::AbstractString) =
+    (push!(Main.EMIT, cmd); "")))
 
 function sentinels(kinds::AbstractString, which::AbstractString)
     args = Any[]

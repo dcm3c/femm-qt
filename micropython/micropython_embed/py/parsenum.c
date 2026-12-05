@@ -301,9 +301,36 @@ static mp_large_float_uint_t accept_digit(mp_large_float_uint_t p_mantissa, unsi
     }
 }
 
+// FEMM patch 10 (see mp_parse_float_internal below)
+#if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
+#include <stdio.h>
+#ifdef __MINGW32__
+// mingw-w64's own (gdtoa) conversions, not the Microsoft runtime's
+extern int __mingw_snprintf(char *, size_t, const char *, ...);
+extern double __mingw_strtod(const char *, char **);
+#define FEMM_PN_SNPRINTF __mingw_snprintf
+#define FEMM_PN_STRTOD __mingw_strtod
+#else
+#define FEMM_PN_SNPRINTF snprintf
+#define FEMM_PN_STRTOD strtod
+#endif
+// FEMM patch 19: the value is CPython's own conversion (third_party/dtoa,
+// femm_dtoa.h): MinGW's strtod misreads some texts just below a power of two
+// (4.030567406735727e+264 as 2.0**879, not the float below it).
+#ifndef FEMM_PN_DTOA
+#define FEMM_PN_DTOA 1
+#endif
+#if FEMM_PN_DTOA
+#include "femm_dtoa.h"
+#endif
+#endif
+
 // Helper to parse an unsigned decimal number into a mp_float_t
 const char *mp_parse_float_internal(const char *str, size_t len, mp_float_t *res) {
     const char *top = str + len;
+    #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
+    const char *femm_begin = str;       // FEMM patch 10
+    #endif
 
     parse_dec_in_t in = PARSE_DEC_IN_INTG;
     bool exp_neg = false;
@@ -368,14 +395,114 @@ const char *mp_parse_float_internal(const char *str, size_t len, mp_float_t *res
         }
     }
 
+    #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
+    // FEMM patch 22: CPython's syntax. The mantissa needs a digit ('.', '.e5'
+    // and 'e01' are not numbers; they read as 0.0 and 0.0 and 0.0), and an
+    // underscore may stand only between two digits ('1__0', '_1', '1_.5',
+    // '1e_5' are ValueErrors there; they were taken with it dropped). Nothing
+    // consumed at all is left to the caller (complex('j') is 1j).
+    if (str > femm_begin) {
+        bool femm_digit = false;
+        for (const char *q = femm_begin; q < str; q++) {
+            char c = *q;
+            if ((c | 0x20) == 'e') {
+                break;
+            }
+            if ('0' <= c && c <= '9') {
+                femm_digit = true;
+            }
+        }
+        if (!femm_digit) {
+            return NULL;
+        }
+        for (const char *q = femm_begin; q < str; q++) {
+            if (*q == '_') {
+                bool before = q > femm_begin && '0' <= q[-1] && q[-1] <= '9';
+                bool after = q + 1 < str && '0' <= q[1] && q[1] <= '9';
+                if (!before || !after) {
+                    return NULL;
+                }
+            }
+        }
+    }
+    #endif
+
     // work out the exponent
     if (exp_neg) {
         exp_val = -exp_val;
     }
+    #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
+    const int femm_exp = exp_val;       // FEMM patch 10: the exponent as written
+    #endif
     exp_val += exp_extra + trailing_zeros_intg;
 
     // At this point, we just need to multiply the mantissa by its base 10 exponent.
+    #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
+    // FEMM patch 10: that multiplication is done in floating point, exactly
+    // only where `long double` is wider than `double`, and not always even
+    // there: a few numbers in ten thousand came out one unit in the last
+    // place away from what their text says. With the printing side (see
+    // formatfloat.c) now giving the true shortest text, such a number would
+    // no longer read back as itself. The digits and the exponent are handed
+    // to the C library's strtod instead, which rounds correctly: the digits
+    // as they stand in the text (up to 40 of them; the 19 kept above are not
+    // always enough to round the right way), with no decimal mark, so the
+    // locale does not come into it.
+    #if FEMM_PN_DTOA
+    // FEMM patch 19: the text as written, underscores taken out, to CPython's
+    // _Py_dg_strtod, which rounds correctly from all of its digits (the 40
+    // above can round the wrong way at an exact halfway case).
+    {
+        size_t femm_n = (size_t)(str - femm_begin);
+        char femm_small[96];
+        char *femm_buf = femm_n < sizeof(femm_small) ? femm_small : m_new(char, femm_n + 1);
+        size_t femm_k = 0;
+        for (const char *q = femm_begin; q < str; q++) {
+            if (*q != '_') {
+                femm_buf[femm_k++] = *q;
+            }
+        }
+        femm_buf[femm_k] = '\0';
+        *res = (mp_float_t)femm_dtoa_strtod(femm_buf, NULL);
+        if (femm_buf != femm_small) {
+            m_del(char, femm_buf, femm_n + 1);
+        }
+    }
+    #else
+    {
+        char femm_tmp[64];
+        int femm_nd = 0, femm_frac = 0, femm_dropped = 0;
+        bool femm_in_frac = false, femm_any = false;
+        for (const char *q = femm_begin; q < str; q++) {
+            char c = *q;
+            if (c == '.') {
+                femm_in_frac = true;
+            } else if ((c | 0x20) == 'e') {
+                break;
+            } else if (c >= '0' && c <= '9') {
+                if (!femm_any && c == '0') {
+                    femm_frac += femm_in_frac;          // a leading zero
+                    continue;
+                }
+                femm_any = true;
+                if (femm_nd < 40) {
+                    femm_tmp[femm_nd++] = c;
+                    femm_frac += femm_in_frac;
+                } else if (!femm_in_frac) {
+                    femm_dropped++;
+                }
+            }
+        }
+        if (femm_nd == 0) {
+            femm_tmp[femm_nd++] = '0';
+        }
+        FEMM_PN_SNPRINTF(femm_tmp + femm_nd, sizeof(femm_tmp) - femm_nd, "e%d", femm_exp - femm_frac + femm_dropped);
+        *res = (mp_float_t)FEMM_PN_STRTOD(femm_tmp, NULL);
+    }
+    #endif // FEMM_PN_DTOA
+    #else
     *res = (mp_float_t)mp_decimal_exp(mantissa, exp_val);
+    #endif
 
     return str;
 }

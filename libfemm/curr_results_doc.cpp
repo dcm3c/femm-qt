@@ -6,6 +6,8 @@
 // Ported from femm42src/femm/CVIEWDOC.CPP and cv_problem.h.
 
 #include "curr_results_doc.h"
+#include "femm_prefs.h"
+#include "contour_quadrature.h"
 #include "utf8_io.h"
 #include "fastio.h"
 #include "fknDlg.h"
@@ -71,6 +73,9 @@ CurrResultsDoc::~CurrResultsDoc() {}
 
 bool CurrResultsDoc::OpenDocument(const std::string &pathname)
 {
+    // the user's postprocessor settings, the same in the GUI and headless
+    femmprefs::applyToSolution(*this, 3);
+
     FILE *fp;
     int i, j, k, t;
     char s[1024], q[1024];
@@ -135,7 +140,7 @@ bool CurrResultsDoc::OpenDocument(const std::string &pathname)
 
         if (strnicmp(q, "[lengthunits]", 13) == 0) {
             v = StripKey(s); sscanf(v, "%s", q);
-            if (strnicmp(q, "inches", 6) == 0) LengthUnits = 0;
+            if (strnicmp(q, "inches", 2) == 0) LengthUnits = 0;
             else if (strnicmp(q, "millimeters", 11) == 0) LengthUnits = 1;
             else if (strnicmp(q, "centimeters", 1) == 0) LengthUnits = 2;
             else if (strnicmp(q, "mils", 4) == 0) LengthUnits = 4;
@@ -300,6 +305,12 @@ bool CurrResultsDoc::OpenDocument(const std::string &pathname)
         }
     }
 
+    // The header loop ends at the [Solution] marker or at end of file. With
+    // no marker there is nothing to read below: the counts that follow were
+    // taken from wherever the file ran out, and sizing the mesh arrays from
+    // them crashed. Refuse the file instead.
+    if (!flag) { fclose(fp); return false; }
+
     // Compute effective conductivity from raw material data
     // K = ox + j*2*pi*f*eo*ex   (ox is conductivity in S/m, as csolv and OF use it)
     // Permittivity with loss tangent: ex_complex = ex * exp(-j*atan(ltx))
@@ -365,6 +376,14 @@ bool CurrResultsDoc::OpenDocument(const std::string &pathname)
     }
 
     fclose(fp);
+
+    // A results file with no readable [Solution] section has no mesh. Refuse
+    // it here: the post-processing below indexes the node and element
+    // arrays, and on an empty mesh the electrostatics and current-flow
+    // readers crashed while the magnetics one opened an empty window.
+    // (One way to get such a file: a solver older than November 2026 run on
+    // a model whose last line had no newline.)
+    if (meshnode.empty() || meshelem.empty()) return false;
 
     PostProcessing();
     return true;
@@ -1197,61 +1216,37 @@ void CurrResultsDoc::LineIntegral(int inttype, CComplex *z)
 
     // inttype==0 => E.t (voltage drop)
     if (inttype == 0) {
-        CPointVals u;
+        // One struct per end (see ElecResultsDoc::LineIntegral): an end off
+        // the mesh is V = 0, not the other end's V.
+        CPointVals u0, u1;
         int k2 = (int)contour.size();
-        GetPointValues(contour[0].re, contour[0].im, u);
-        z[0] = u.V;
-        GetPointValues(contour[k2 - 1].re, contour[k2 - 1].im, u);
-        z[0] = z[0] - u.V;
+        GetPointValues(contour[0].re, contour[0].im, u0);
+        GetPointValues(contour[k2 - 1].re, contour[k2 - 1].im, u1);
+        z[0] = u0.V - u1.V;
     }
 
     // inttype==1 => J.n (total current through contour)
     if (inttype == 1) {
-        CComplex n, t, pt, Fn;
+        CComplex Fn;
         CPointVals v;
-        double dz, uu, d;
-        int i, j, k2, m, elm;
-        int NumPlotPoints = d_LineIntegralPoints;
-        bool flg;
+        double d;
 
         z[0] = z[1] = z[2] = z[3] = CComplex(0, 0);
-        for (k2 = 1; k2 < (int)contour.size(); k2++) {
-            dz = abs(contour[k2] - contour[k2 - 1]) / (double)NumPlotPoints;
-            for (i = 0, elm = -1; i < NumPlotPoints; i++) {
-                uu = ((double)i + 0.5) / (double)NumPlotPoints;
-                pt = contour[k2 - 1] + uu * (contour[k2] - contour[k2 - 1]);
-                t = contour[k2] - contour[k2 - 1];
-                t = t / abs(t);
-                n = CComplex(-t.im, t.re); // I*t
-                pt = pt + n * 1.e-06;
+        femmcq::forEachQuadraturePoint(cmeshnode, cmeshelem, NumList, ConList, contour, true,
+            [&](const CComplex &pt, const CComplex &t, const CComplex &n, double dz, int elm) {
+            if (!GetPointValues(pt.re, pt.im, elm, v)) return;
+            // J.n: project J vector onto normal direction
+            // Match OF formula: (Jx.re + I*Jy.re)/n + I*(Jx.im + I*Jy.im)/n
+            Fn = (v.Jx.re + CComplex(0, 1) * v.Jy.re) / (n.re + CComplex(0, 1) * n.im)
+               + CComplex(0, 1) * (v.Jx.im + CComplex(0, 1) * v.Jy.im) / (n.re + CComplex(0, 1) * n.im);
 
-                if (elm < 0) elm = InTriangle(pt.re, pt.im);
-                else if (!InTriangleTest(pt.re, pt.im, elm)) {
-                    flg = false;
-                    for (j = 0; j < 3; j++)
-                        for (m = 0; m < NumList[cmeshelem[elm].p[j]]; m++) {
-                            elm = ConList[cmeshelem[elm].p[j]][m];
-                            if (InTriangleTest(pt.re, pt.im, elm)) {
-                                flg = true; m = 100; j = 3;
-                            }
-                        }
-                    if (!flg) elm = InTriangle(pt.re, pt.im);
-                }
-                if (elm >= 0 && GetPointValues(pt.re, pt.im, elm, v)) {
-                    // J.n: project J vector onto normal direction
-                    // Match OF formula: (Jx.re + I*Jy.re)/n + I*(Jx.im + I*Jy.im)/n
-                    Fn = (v.Jx.re + CComplex(0, 1) * v.Jy.re) / (n.re + CComplex(0, 1) * n.im)
-                       + CComplex(0, 1) * (v.Jx.im + CComplex(0, 1) * v.Jy.im) / (n.re + CComplex(0, 1) * n.im);
-
-                    if (ProblemType == 1)
-                        d = 2.0 * PI * pt.re * sqr(lc);
-                    else
-                        d = Depth * lc;
-                    z[0] = z[0] + Fn * dz * d;
-                    z[1] = z[1] + dz * d;
-                }
-            }
-        }
+            if (ProblemType == 1)
+                d = 2.0 * PI * pt.re * sqr(lc);
+            else
+                d = Depth * lc;
+            z[0] = z[0] + Fn * dz * d;
+            z[1] = z[1] + dz * d;
+        });
         if (abs(z[1]) != 0) z[1] = z[0] / z[1]; // average J.n
     }
 
@@ -1274,43 +1269,22 @@ void CurrResultsDoc::LineIntegral(int inttype, CComplex *z)
 
     // inttype==3 => Average Voltage
     if (inttype == 3) {
-        CComplex pt, pnum(0, 0);   // pnum: plain (unweighted) V integral
+        CComplex pnum(0, 0);   // pnum: plain (unweighted) V integral
         CPointVals v;
-        double dz, uu, d, plen = 0; // plen: plain arc length (r=0 axis fallback)
-        int i, j, k2, m, elm;
-        int NumPlotPoints = d_LineIntegralPoints;
-        bool flg;
+        double d, plen = 0;    // plen: plain arc length (r=0 axis fallback)
 
-        for (k2 = 1; k2 < (int)contour.size(); k2++) {
-            dz = abs(contour[k2] - contour[k2 - 1]) / (double)NumPlotPoints;
-            for (i = 0, elm = -1; i < NumPlotPoints; i++) {
-                uu = ((double)i + 0.5) / (double)NumPlotPoints;
-                pt = contour[k2 - 1] + uu * (contour[k2] - contour[k2 - 1]);
-
-                if (elm < 0) elm = InTriangle(pt.re, pt.im);
-                else if (!InTriangleTest(pt.re, pt.im, elm)) {
-                    flg = false;
-                    for (j = 0; j < 3; j++)
-                        for (m = 0; m < NumList[cmeshelem[elm].p[j]]; m++) {
-                            elm = ConList[cmeshelem[elm].p[j]][m];
-                            if (InTriangleTest(pt.re, pt.im, elm)) {
-                                flg = true; m = 100; j = 3;
-                            }
-                        }
-                    if (!flg) elm = InTriangle(pt.re, pt.im);
-                }
-                if (elm >= 0 && GetPointValues(pt.re, pt.im, elm, v)) {
-                    if (ProblemType == 1)
-                        d = 2.0 * PI * pt.re * sqr(lc);
-                    else
-                        d = Depth * lc;
-                    z[0] = z[0] + v.V * dz * d;
-                    z[1] = z[1] + dz * d;
-                    pnum = pnum + v.V * dz;   // unweighted, for the r=0 axis fallback
-                    plen = plen + dz;
-                }
-            }
-        }
+        femmcq::forEachQuadraturePoint(cmeshnode, cmeshelem, NumList, ConList, contour, false,
+            [&](const CComplex &pt, const CComplex &t, const CComplex &n, double dz, int elm) {
+            if (!GetPointValues(pt.re, pt.im, elm, v)) return;
+            if (ProblemType == 1)
+                d = 2.0 * PI * pt.re * sqr(lc);
+            else
+                d = Depth * lc;
+            z[0] = z[0] + v.V * dz * d;
+            z[1] = z[1] + dz * d;
+            pnum = pnum + v.V * dz;   // unweighted, for the r=0 axis fallback
+            plen = plen + dz;
+        });
         if (abs(z[1]) != 0) z[0] = z[0] / z[1];   // area/Depth-weighted average
         else if (plen != 0) z[0] = pnum / plen;   // r=0 axis: plain line average
     }

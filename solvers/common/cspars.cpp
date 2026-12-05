@@ -383,6 +383,10 @@ CComplex CBigComplexLinProb::ConjDot(CComplex *x, CComplex *y)
 bool CBigComplexLinProb::FactorPCOnce(double alpha)
 {
 	if(!finalized) Finalize();
+	// The scaling is set up by FactorPC (Equilibrate). A caller that comes
+	// here directly, as tests/test_cspars_pc.cpp does, gets it here instead:
+	// without it icS is empty and every icS[k] below reads past its end.
+	if((int)icS.size()!=n) Equilibrate();
 
 	// Tuned on the nonlinear-harmonic fixture (ThrustBearingHyst): looser
 	// dropping loses iterations, tighter dropping buys iterations more
@@ -429,7 +433,7 @@ bool CBigComplexLinProb::FactorPCOnce(double alpha)
 		// scale, so those rows shift on the row's 1-norm, real and
 		// positive -- the same stand-in the pivot guard below uses. At
 		// alpha == 0 they stay exactly zero.
-		CComplex akk = M[k][0].x;   // non-const: CComplex::operator!= is not const-qualified
+		CComplex akk = M[k][0].x*(icS[k]*icS[k]);   // non-const: CComplex::operator!= is not const-qualified
 		const CComplex dkk = (akk != 0) ? akk*(1.0+alpha)
 		                                : CComplex(alpha*RowNorm(k), 0);
 		CComplex dk = dkk;
@@ -438,8 +442,8 @@ bool CBigComplexLinProb::FactorPCOnce(double alpha)
 		// load A's lower column k from upper-triangle row k
 		for(auto& e : M[k])
 			if(e.c>k){
-				w[e.c]=e.x; inw[e.c]=1; touch.push_back(e.c);
-				double a=abs(e.x); if(a>cnorm) cnorm=a;
+				w[e.c]=e.x*(icS[k]*icS[e.c]); inw[e.c]=1; touch.push_back(e.c);
+				double a=abs(w[e.c]); if(a>cnorm) cnorm=a;
 			}
 
 		// subtract d_j L(k,j) L(:,j) for the kept entries of row k
@@ -499,8 +503,61 @@ bool CBigComplexLinProb::FactorPCOnce(double alpha)
 double CBigComplexLinProb::RowNorm(int k)
 {
 	double s = 0;
-	for(int idx=mfPtr[k];idx<mfPtr[k+1];idx++) s += abs(mfVal[idx]);
+	for(int idx=mfPtr[k];idx<mfPtr[k+1];idx++) s += abs(mfVal[idx])*icS[k]*icS[mfCol[idx]];
 	return (s>0) ? s : 1.0;
+}
+
+// The unknowns' scales for the incomplete factorization: symmetric
+// equilibration in the maximum norm (Ruiz), after which the largest entry of
+// every row of S M S is one.
+//
+// The factorization decides what to drop by comparing each entry with the
+// largest of its column, and that comparison means something only if the
+// rows are on one scale. They are not: the units of the assembly put a
+// circuit's current among the field's nodes with couplings far below those
+// nodes' diagonals. Unscaled, every such coupling was dropped and the
+// preconditioner took the circuit's equation to stand alone, its pivot the
+// bare diagonal -- which is the impedance in series with the winding, and
+// may be small or zero. M^-1 b was then wrong by the ratio, and since
+// convergence is measured against |M^-1 b| (PBCGSolve), the iteration
+// stopped early by the same ratio: a coil of 47 ohm fed through 1 microhm
+// came back 1.8% out, through 1 nanohm out by a factor of 300 after two
+// iterations, and with nothing in series the matrix was refused as singular
+// (found November 2026 on examples/ProximityExact.fem with its wires in one
+// series circuit, driven from a voltage). Scaled, the couplings are kept,
+// the pivot is the Schur complement it should be, and all three give the
+// current to the model's precision.
+//
+// Only the preconditioner is scaled; the system solved is M as assembled.
+// Each pass divides s_i by the square root of its row's largest scaled
+// entry, so a row whose diagonal is zero is scaled by its couplings like any
+// other (scaling by the diagonal, the usual choice, has nothing to divide by
+// on exactly the rows that need it). The passes stop when every row's
+// largest entry is within 5% of one, far finer than the factorization's
+// drop test can tell apart; twenty is a bound that has not been approached.
+//
+// On the harmonic examples this costs nothing: the same run times, the same
+// or fewer iterations (up to 30% fewer on the nonlinear ones), factors
+// within 2% of their size, and solutions moved by at most 6e-7 of the
+// largest potential.
+void CBigComplexLinProb::Equilibrate()
+{
+	icS.assign(n, 1.0);
+	std::vector<double> m(n);
+	for(int pass=0;pass<20;pass++){
+		double worst=0;
+		for(int i=0;i<n;i++){
+			double mx=0;
+			for(int idx=mfPtr[i];idx<mfPtr[i+1];idx++){
+				double a=abs(mfVal[idx])*icS[i]*icS[mfCol[idx]];
+				if(a>mx) mx=a;
+			}
+			m[i]=mx;
+			if((mx>0) && (fabs(1.0-mx)>worst)) worst=fabs(1.0-mx);
+		}
+		if(worst<0.05) break;
+		for(int i=0;i<n;i++) if(m[i]>0) icS[i]/=sqrt(m[i]);
+	}
 }
 
 // The smallest alpha at which the shifted matrix FactorPCOnce builds is
@@ -516,14 +573,15 @@ double CBigComplexLinProb::RowNorm(int k)
 double CBigComplexLinProb::DominanceShift()
 {
 	if(!finalized) Finalize();
+	if((int)icS.size()!=n) Equilibrate();      // as in FactorPCOnce
 	const double DOMFAC = 2.0;   // strict, not weak -- see the real twin
 	double worst = 0;
 	for(int i=0;i<n;i++){
-		CComplex a = M[i][0].x;
+		CComplex a = M[i][0].x*(icS[i]*icS[i]);
 		if(!std::isfinite(a.re) || !std::isfinite(a.im)) return -1;
 		double off = 0;
 		for(int idx=mfPtr[i];idx<mfPtr[i+1];idx++)
-			if(mfCol[idx]!=i) off += abs(mfVal[idx]);
+			if(mfCol[idx]!=i) off += abs(mfVal[idx])*icS[i]*icS[mfCol[idx]];
 		// (1+alpha)*|a| >= DOMFAC*off, or alpha*RowNorm >= DOMFAC*off at a == 0
 		const double need = (a != 0) ? (DOMFAC*off/abs(a) - 1.0)
 		                             : (off>0 ? DOMFAC*off/RowNorm(i) : 0.0);
@@ -548,6 +606,7 @@ void CBigComplexLinProb::FactorPC()
 {
 	if(!finalized) Finalize();
 	icState = 2;
+	Equilibrate();
 
 	// Unshifted first, and nothing else is computed unless that fails.
 	if(FactorPCOnce(0.0)){ icState = 1; return; }
@@ -567,6 +626,7 @@ void CBigComplexLinProb::FactorPC()
 	icCol.clear();
 	icVal.clear();
 	icD.resize(n);
+	icS.assign(n, 1.0);
 	for(int k=0;k<n;k++){
 		CComplex d = M[k][0].x;
 		icD[k] = (d!=0 && std::isfinite(d.re) && std::isfinite(d.im))
@@ -584,7 +644,7 @@ void CBigComplexLinProb::FactorPC()
 void CBigComplexLinProb::MultIC(CComplex *X, CComplex *Y)
 {
 	int i;
-	for(i=0;i<n;i++) Y[i]=X[i];
+	for(i=0;i<n;i++) Y[i]=X[i]*icS[i];
 	for(int k=0;k<n;k++){
 		const CComplex yk = Y[k];
 		for(int idx=icPtr[k];idx<icPtr[k+1];idx++)
@@ -599,6 +659,7 @@ void CBigComplexLinProb::MultIC(CComplex *X, CComplex *Y)
 			s -= icVal[idx]*Y[icCol[idx]];
 		Y[k]=s;
 	}
+	for(i=0;i<n;i++) Y[i]*=icS[i];
 }
 
 // Preconditioner on main matrix M: the incomplete LDL^T, factored lazily
@@ -787,9 +848,20 @@ int CBigComplexLinProb::PCGSQStart()
 	int i,k;
 	CComplex res,res_new,del,rho,pAp;
 
+	// A row with NOTHING in it is singular. A zero diagonal alone is not: a
+	// constraint row has one (a circuit fed from a voltage source with no
+	// impedance in series), and the incomplete LDL^T, computed on the
+	// equilibrated matrix (Equilibrate), gives it its pivot from the rows
+	// it couples to. (The test used to be on the diagonal alone, from the
+	// days of an SSOR preconditioner that divided by it.)
+	if(!finalized) Finalize();
 	for(i=0;i<n;i++) if((M[i][0].x.re==0)&&(M[i][0].x.im==0)){
-		fprintf(stderr,"singular flag tripped.");
-		return 0;
+		double rs=0;
+		for(int idx=mfPtr[i];idx<mfPtr[i+1];idx++) rs+=abs(mfVal[idx]);
+		if (rs==0){
+			fprintf(stderr,"singular flag tripped.");
+			return 0;
+		}
 	}
 
 	MultPC(b,Z);

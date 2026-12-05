@@ -67,7 +67,7 @@ PLUMBING = {
     "femmselect", "create", "messagebox", "showconsole", "hideconsole",
     "main_maximize", "main_minimize", "main_resize", "main_restore",
     "AWG", "IEC", "openfemm", "closefemm", "opendocument", "newdocument",
-    "smartmesh", "showpointprops", "hidepointprops", "complex2str",
+    "smartmesh", "showpointprops", "hidepointprops", "complex2str", "callfemm_text",
 }
 
 PROBE = '''import femm

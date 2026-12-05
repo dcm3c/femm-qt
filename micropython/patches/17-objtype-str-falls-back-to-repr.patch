@@ -1,0 +1,43 @@
+diff --git a/femm-qt/micropython/micropython_embed/py/objtype.c b/femm-qt/micropython/micropython_embed/py/objtype.c
+index 68a36ff..3abd97d 100644
+--- a/femm-qt/micropython/micropython_embed/py/objtype.c
++++ b/femm-qt/micropython/micropython_embed/py/objtype.c
+@@ -31,6 +31,7 @@
+ #include <assert.h>
+ 
+ #include "py/objtype.h"
++#include "py/objstr.h"          // FEMM patch 17: mp_obj_is_str_or_bytes
+ #include "py/runtime.h"
+ 
+ #if MICROPY_DEBUG_VERBOSE // print debugging info
+@@ -262,6 +263,30 @@ static void instance_print(const mp_print_t *print, mp_obj_t self_in, mp_print_k
+         mp_obj_class_lookup(&lookup, self->base.type);
+     }
+ 
++    // FEMM patch 17: str() of a subclass of a built-in (dict, list, ...) that
++    // defines __repr__ and no __str__. The __str__ lookup above stops at the
++    // built-in's print slot, so the class's __repr__ was never seen and str()
++    // printed the bare dict; CPython's object.__str__ calls repr(), which is
++    // the class's. A Python-level __repr__ is looked for first, except for the
++    // built-ins whose own __str__ differs from their repr (str, bytes,
++    // exceptions).
++    if (member[0] == MP_OBJ_SENTINEL && kind == PRINT_STR
++        && !mp_obj_is_native_exception_instance(self->subobj[0])
++        && !mp_obj_is_str_or_bytes(self->subobj[0])) {
++        mp_obj_t rmember[2] = {MP_OBJ_NULL};
++        struct class_lookup_data rlookup = {
++            .obj = self,
++            .attr = MP_QSTR___repr__,
++            .slot_offset = 0,
++            .dest = rmember,
++            .is_type = false,
++        };
++        mp_obj_class_lookup(&rlookup, self->base.type);
++        if (rmember[0] != MP_OBJ_NULL && rmember[0] != MP_OBJ_SENTINEL) {
++            member[0] = rmember[0];
++        }
++    }
++
+     if (member[0] == MP_OBJ_SENTINEL) {
+         // Handle Exception subclasses specially
+         if (mp_obj_is_native_exception_instance(self->subobj[0])) {

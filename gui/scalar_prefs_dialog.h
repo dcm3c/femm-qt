@@ -1,59 +1,40 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 David Meeker and contributors
 
-// scalar_prefs_dialog.h — Postprocessor preferences for scalar potential problems
+// scalar_prefs_dialog.h — the electrostatics, heat flow and current flow
+// postprocessor pages of the Preferences dialog (preferences_dialog.h). The
+// values live in libfemm/femm_prefs.h's file, section
+// "<physics> postprocessor", where femm_headless reads the ones that change
+// computed numbers too (smoothing).
 #ifndef SCALAR_PREFS_DIALOG_H
 #define SCALAR_PREFS_DIALOG_H
 
-#include <QDialog>
-#include <QCheckBox>
-#include <QComboBox>
-#include <QPushButton>
+#include <QWidget>
 
+class QCheckBox;
+class QComboBox;
 class PyLineEdit;
 
-class ScalarPrefsDialog : public QDialog {
+class ScalarPostPrefsPage : public QWidget {
     Q_OBJECT
 public:
-    ScalarPrefsDialog(QWidget *parent = nullptr, int physicsType = 1);
+    // physicsType 1 electrostatics, 2 heat flow, 3 current flow
+    explicit ScalarPostPrefsPage(int physicsType, QWidget *parent = nullptr);
 
-    bool smooth() const;
-    bool showLegend() const;
-    bool greyscale() const;
-    bool showGrid() const;
-    bool snapGrid() const;
-    bool showMesh() const;
-    bool showPoints() const;
-    bool showNames() const;
-    bool showContours() const;
-    bool showMask() const;
-    int numContours() const;
-    int lineIntegralPoints() const;
-    int plotPoints() const;
-    int densityPlotType() const;
-    int editAction() const;
+    void load();   // widgets <- preferences store
+    void save();   // preferences store <- widgets (the caller writes the file)
 
-    void setSmooth(bool on);
-    void setShowLegend(bool on);
-    void setShowMesh(bool on);
-    void setShowPoints(bool on);
-    void setNumContours(int n);
-    void setDensityPlotType(int t);
-    void setEditAction(int a);
-
-private slots:
-    void onModifyColor();
-    void onResetColors();
-    void accept() override;
+    // The density plot a fresh solution of this physics opens with when no
+    // preference is stored.
+    static int defaultDensityPlot(int physicsType);
 
 private:
-    QComboBox *m_colorList;
+    int m_physics;
     QCheckBox *m_smooth, *m_legend, *m_grey;
     QCheckBox *m_grid, *m_snap, *m_mesh, *m_pts, *m_names;
     QCheckBox *m_showContours, *m_showMask;
-    PyLineEdit *m_numContours, *m_liPoints, *m_plotPoints;
+    PyLineEdit *m_numContours, *m_plotPoints;
     QComboBox *m_densityType, *m_editActionType, *m_vectorType;
-    QString m_prefix; // "eo", "ho", or "co"
 };
 
 #endif // SCALAR_PREFS_DIALOG_H

@@ -12,7 +12,7 @@ mkdir -p "$BD"
 # py_state.cpp without adding it here broke this script and nothing said so,
 # because CMake builds py_state.cpp with a different include path and this is
 # the only place tests/test_py_*.cpp are compiled at all.
-MPYINC="-I. -Imicropython_embed -Imicropython_embed/port -Iulab/code -DMODULE_ULAB_ENABLED=1"
+MPYINC="-I. -Imicropython_embed -Imicropython_embed/port -Iulab/code -I../third_party/dtoa -DMODULE_ULAB_ENABLED=1"
 BDWGCINC="-I../third_party/bdwgc/include"
 OURINC="-I../libfemm -I../common -I../tangle"
 
@@ -61,6 +61,13 @@ if [ ! -f "$BD/libmpyembed.a" ]; then
   # UTF-8 path helpers the core references under our mpconfigport.h.
   gcc -c $MPYINC -std=gnu11 -O1 -fno-common -o "$BD/femm_port_hooks.o" femm_port_hooks.c
   OBJS="$OBJS $BD/femm_port_hooks.o"
+  # CPython's dtoa.c and its glue (patch 19), as CMakeLists.txt builds them:
+  # shim/ for these two files only, no fused multiply-adds.
+  for c in dtoa femm_dtoa; do
+    gcc -c -I../third_party/dtoa/shim -I../third_party/dtoa -DPy_BUILD_CORE -std=gnu11 -O1 \
+        -ffp-contract=off -o "$BD/dtoa_$c.o" "../third_party/dtoa/$c.c"
+    OBJS="$OBJS $BD/dtoa_$c.o"
+  done
   # ulab is a USER_C_MODULE: genhdr references ulab_user_cmodule unconditionally,
   # so the archive does not link without it. Same flag as CMakeLists.txt.
   for c in $(find ulab/code -name '*.c'); do
@@ -91,6 +98,10 @@ g++ -c $MPYINC $OURINC -std=c++17 -O1 -o "$BD/py_bind.o"  ../libfemm/py_bind.cpp
 g++ -c $MPYINC $OURINC -std=c++17 -O1 -o "$BD/py_state.o" ../libfemm/py_state.cpp
 g++ -c $OURINC -std=c++17 -O1 -o "$BD/py_init_script.o" ../libfemm/py_init_script.cpp
 g++ -c -I../common -std=c++17 -O1 -D'I=CComplex(0,1)' -o "$BD/complex.o" ../common/complex.cpp
+g++ -c -I../common -std=c++17 -O1 -o "$BD/complex_cmath.o" ../common/complex_cmath.cpp
+# complex_c.cpp: femm's complex arithmetic for C callers -- MicroPython's complex
+# type (patch 12) and ulab's complex arrays reference it from libmpyembed.a
+g++ -c -I../common -std=c++17 -O1 -o "$BD/complex_c.o" ../common/complex_c.cpp
 g++ -c $MPYINC $OURINC -std=c++17 -O1 -o "$BD/test_bind.o"  ../tests/test_py_bind.cpp
 g++ -c $MPYINC $OURINC -std=c++17 -O1 -o "$BD/test_state.o" ../tests/test_py_state.cpp
 g++ -c $OURINC -std=c++17 -O1 -o "$BD/test_stubs.o" ../tests/test_stubs.cpp
@@ -101,10 +112,26 @@ g++ -c $MPYINC $OURINC -std=c++17 -O1 -o "$BD/py_pybridge.o"    ../libfemm/py_py
 g++ -c $MPYINC $OURINC -Iulab/code -std=c++17 -O1 -o "$BD/py_clinalg.o" ../libfemm/py_clinalg.cpp
 g++ -c $OURINC -std=c++17 -O1 -o "$BD/pybridge_host.o"          ../libfemm/pybridge_host.cpp
 g++ -c -I../common -std=c++17 -O1 -o "$BD/utf8_io.o"            ../common/utf8_io.cpp
-# femm_linalg::* -- the complex linear algebra behind numpy.linalg in-process.
-g++ -c -I../common -std=c++17 -O1 -D'I=CComplex(0,1)' -o "$BD/fullmatrix.o" ../common/fullmatrix.cpp
+# femm_linalg::* -- the complex linear algebra behind numpy.linalg in-process:
+# dense_linalg.cpp on LAPACK (numpy's lapack_lite, third_party/lapack_lite;
+# femm/ first on its include path, warnings off, as the CMake target builds it).
+# Built once and cached, as the embed archive is: it never changes.
+g++ -c -I../common -std=c++17 -O1 -o "$BD/dense_linalg.o" ../libfemm/dense_linalg.cpp
+LL=../third_party/lapack_lite
+if [ ! -f "$BD/liblapacklite.a" ]; then
+    for f in f2c f2c_blas f2c_lapack f2c_config f2c_z_lapack f2c_d_lapack; do
+        gcc -c -w -O2 -I$LL/femm -I$LL -o "$BD/ll_$f.o" $LL/$f.c
+    done
+    gcc -c -w -O2 -I$LL/femm -o "$BD/ll_femm_xerbla.o" $LL/femm/femm_xerbla.c
+    ar rcs "$BD/liblapacklite.a" "$BD"/ll_*.o
+fi
+# scipy.special for scripts (py_special.cpp, register_special() is called by
+# py_state.cpp): xsf's headers on this file's include path, warnings off, as
+# libfemm/CMakeLists.txt builds it. Missing here from 26 Nov 2026 (a768272)
+# until 28 Nov, and the harness did not link.
+g++ -c $MPYINC $OURINC -I../third_party/xsf/include -w -std=c++17 -O1 -o "$BD/py_special.o" ../libfemm/py_special.cpp
 
-COMMON_LINK="$BD/py_state.o $BD/py_init_script.o $BD/py_bind.o $BD/py_bind_type.o $BD/complex.o $BD/test_stubs.o $BD/py_os.o $BD/py_pybridge.o $BD/py_clinalg.o $BD/pybridge_host.o $BD/utf8_io.o $BD/fullmatrix.o $BD/libmpyembed.a $BD/libbdwgc.a"
+COMMON_LINK="$BD/py_state.o $BD/py_init_script.o $BD/py_bind.o $BD/py_bind_type.o $BD/complex.o $BD/complex_cmath.o $BD/complex_c.o $BD/test_stubs.o $BD/py_os.o $BD/py_pybridge.o $BD/py_clinalg.o $BD/py_special.o $BD/pybridge_host.o $BD/utf8_io.o $BD/dense_linalg.o $BD/libmpyembed.a $BD/liblapacklite.a $BD/libbdwgc.a"
 # pybridge_host.cpp talks to the CPython worker over a socket. On Windows that
 # is Winsock, a library of its own; everywhere else the sockets live in libc,
 # so there is nothing to add -- and naming -lws2_32 there fails the link
@@ -173,7 +200,7 @@ echo "=== Phase 13: complex sparse preconditioner breakdown ==="
 g++ -std=c++17 -O1 $OURINC -I../solvers/common -I../solvers/fkn \
     -D'I=CComplex(0,1)' -o "$BD/test_cspars_pc" \
     ../solvers/tests/test_cspars_pc.cpp ../solvers/common/cspars.cpp \
-    ../common/StdAfx.cpp ../common/complex.cpp ../common/utf8_io.cpp
+    ../common/StdAfx.cpp ../common/complex.cpp ../common/complex_cmath.cpp ../common/utf8_io.cpp
 
 echo "=== running test_py_bind ==="
 "./$BD/test_py_bind"

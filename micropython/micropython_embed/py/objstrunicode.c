@@ -31,6 +31,7 @@
 #include "py/objstr.h"
 #include "py/objlist.h"
 #include "py/runtime.h"
+#include "py/femm_printable.h"  // FEMM patch 22: CPython's printable characters
 
 #if MICROPY_PY_BUILTINS_STR_UNICODE
 
@@ -66,6 +67,14 @@ static void uni_print_quoted(const mp_print_t *print, const byte *str_data, uint
             mp_print_str(print, "\\\\");
         } else if (32 <= ch && ch <= 126) {
             mp_printf(print, "%c", ch);
+        } else if (ch >= 0x80 && femm_unichar_isprintable(ch)) {
+            // FEMM patch 22: a printable character past ASCII as it is, as
+            // CPython's repr shows it -- repr('Müller') is 'Müller' there,
+            // 'M\xfcller' here until now; only what str.isprintable() refuses
+            // (controls, format characters, unassigned, separators) is escaped
+            VSTR_FIXED(cbuf, 4);
+            vstr_add_char(&cbuf, ch);
+            mp_print_strn(print, cbuf.buf, cbuf.len, 0, 0, 0);
         } else if (ch == '\n') {
             mp_print_str(print, "\\n");
         } else if (ch == '\r') {

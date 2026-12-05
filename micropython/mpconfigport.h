@@ -129,11 +129,43 @@ extern void femm_gc_run_finalisers(void);
 #define MICROPY_PY_BUILTINS_FLOAT           (1)
 #define MICROPY_PY_BUILTINS_COMPLEX         (1)
 #define MICROPY_PY_MATH                     (1)
+// The rest of CPython's math module that MicroPython has but leaves off at
+// this ROM level: log10, log2, expm1, the hyperbolic functions and their
+// inverses, erf, erfc, gamma, lgamma; isclose; factorial; and the constants
+// tau, inf and nan. A script that calls math.log10 is ordinary Python, and
+// "module has no attribute log10" is not something to make a user work round.
+#define MICROPY_PY_MATH_SPECIAL_FUNCTIONS   (1)
+#define MICROPY_PY_MATH_ISCLOSE             (1)
+#define MICROPY_PY_MATH_FACTORIAL           (1)
+#define MICROPY_PY_MATH_CONSTANTS           (1)
+// FEMM patch 18 (patches/18-modmath-cpython-functions.patch): the rest of
+// CPython 3.15's math module, which MicroPython does not have at all --
+// hypot, dist, fsum, prod, sumprod, cbrt, exp2, log1p, fma, remainder,
+// nextafter, ulp, fmax, fmin, signbit, isnormal, issubnormal, gcd, lcm,
+// isqrt, comb, perm -- and math.integer. The submodule needs
+// MICROPY_MODULE_BUILTIN_SUBPACKAGES, so that "import math.integer" finds it
+// in math's own table instead of searching the filesystem.
+#define MICROPY_PY_MATH_FEMM_CPYTHON        (1)
+#define MICROPY_MODULE_BUILTIN_SUBPACKAGES  (1)
 #define MICROPY_PY_CMATH                    (1)
 
 // ---- Builtins relied on by user scripts / response formatting ----
+// slice.start, .stop, .step and slice.indices(), as in CPython: numpy's index
+// tricks (np.r_, np.mgrid, np.ogrid) read a slice's parts, and so may a
+// script's own __getitem__. Off at this ROM level until 28 Nov 2026.
+#define MICROPY_PY_BUILTINS_SLICE_ATTRS     (1)
+#define MICROPY_PY_BUILTINS_SLICE_INDICES   (1)
 #define MICROPY_PY_BUILTINS_STR_OP_MODULO   (1)
 #define MICROPY_PY_BUILTINS_STR_UNICODE     (1)
+
+// CPython features a script is likely to reach for that the core level leaves
+// out (27 Nov 2026): str.partition/rpartition and str.splitlines, and a
+// function's __name__. str.center is NOT MicroPython's (no fill character, an
+// odd margin split the other way); patch 16 gives center, ljust, rjust and
+// zfill as CPython defines them, with their names in qstrdefsport.h.
+#define MICROPY_PY_BUILTINS_STR_PARTITION   (1)
+#define MICROPY_PY_BUILTINS_STR_SPLITLINES  (1)
+#define MICROPY_PY_FUNCTION_ATTRS           (1)
 #define MICROPY_PY_BUILTINS_SET             (1)
 #define MICROPY_PY_BUILTINS_FROZENSET       (1)
 #define MICROPY_PY_BUILTINS_SLICE           (1)
@@ -226,6 +258,30 @@ extern void femm_gc_run_finalisers(void);
 #define MICROPY_PY_HASHLIB                  (1)   // sha256
 #define MICROPY_PY_ERRNO                    (1)   // py/moderrno.c: already packaged
 
+// The names the errno module has. MicroPython's default is a microcontroller's
+// short list, without ENOTDIR or ENOTEMPTY -- which a script that handles an
+// os failure by code will name. This is that list plus the file-system and
+// general codes every platform's errno.h has (the values are the platform's,
+// as in CPython). The seven MP_ names below are the ones py/mperrno.h does not
+// already define.
+#define MP_E2BIG        E2BIG
+#define MP_EDEADLK      EDEADLK
+#define MP_ENAMETOOLONG ENAMETOOLONG
+#define MP_ENOLCK       ENOLCK
+#define MP_ENOSYS       ENOSYS
+#define MP_ENOTEMPTY    ENOTEMPTY
+#define MP_EILSEQ       EILSEQ
+#define MICROPY_PY_ERRNO_LIST \
+    X(EPERM) X(ENOENT) X(ESRCH) X(EINTR) X(EIO) X(ENXIO) X(E2BIG) X(ENOEXEC) \
+    X(EBADF) X(ECHILD) X(EAGAIN) X(ENOMEM) X(EACCES) X(EFAULT) X(EBUSY) \
+    X(EEXIST) X(EXDEV) X(ENODEV) X(ENOTDIR) X(EISDIR) X(EINVAL) X(ENFILE) \
+    X(EMFILE) X(ENOTTY) X(EFBIG) X(ENOSPC) X(ESPIPE) X(EROFS) X(EMLINK) \
+    X(EPIPE) X(EDOM) X(ERANGE) X(EDEADLK) X(ENAMETOOLONG) X(ENOLCK) X(ENOSYS) \
+    X(ENOTEMPTY) X(EILSEQ) \
+    X(EOPNOTSUPP) X(EADDRINUSE) X(ECONNABORTED) X(ECONNRESET) X(ENOBUFS) \
+    X(ENOTCONN) X(ETIMEDOUT) X(ECONNREFUSED) X(EHOSTUNREACH) X(EALREADY) \
+    X(EINPROGRESS)
+
 // random seeds itself on import, so random.random() differs run to run as it
 // does in CPython. Seeding on import needs MODULE_BUILTIN_INIT, which is
 // EXTRA-gated for code size -- irrelevant on a desktop.
@@ -271,6 +327,10 @@ unsigned long femm_random_seed(void);
 #define MICROPY_PY_SYS_PLATFORM             "win32"
 #elif defined(__APPLE__)
 #define MICROPY_PY_SYS_PLATFORM             "darwin"
+#elif defined(__FreeBSD__)
+// ("linux" here until 3 Dec 2026 made pylib/time.py follow glibc on FreeBSD:
+// GMT for UTC, %Y unpadded, %P. CPython says "freebsd15"; test with startswith.)
+#define MICROPY_PY_SYS_PLATFORM             "freebsd"
 #else
 #define MICROPY_PY_SYS_PLATFORM             "linux"
 #endif

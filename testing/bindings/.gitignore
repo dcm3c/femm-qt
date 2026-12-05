@@ -12,3 +12,5 @@ mathfemm_unlocked.m
 
 # Layer 2 driver output, one file per host that is installed here.
 l2_*.txt
+# The 'text' scenario's fixture, built by l2_text_reference.py on each run.
+l2_text_tmp/

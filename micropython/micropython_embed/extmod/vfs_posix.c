@@ -108,6 +108,14 @@ static mp_import_stat_t mp_vfs_posix_import_stat(void *self_in, const char *path
         default: return MP_IMPORT_STAT_NO_EXIST;
     }
     #else
+    // FEMM patch 25: the name's escaped bytes back to the system's first (a
+    // directory on sys.path whose name is not UTF-8); femm_port_hooks.c
+    extern int femm_stat_kind_posix(const char *path);
+    switch (femm_stat_kind_posix(path)) {
+        case 2:  return MP_IMPORT_STAT_DIR;
+        case 1:  return MP_IMPORT_STAT_FILE;
+        default: return MP_IMPORT_STAT_NO_EXIST;
+    }
     struct stat st;
     if (stat(path, &st) == 0) {
         if (S_ISDIR(st.st_mode)) {

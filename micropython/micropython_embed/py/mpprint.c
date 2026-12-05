@@ -29,6 +29,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <math.h>     // FEMM patch 22: signbit (a macro in glibc)
 
 #include "py/mphal.h"
 #include "py/mpprint.h"
@@ -370,6 +371,105 @@ int mp_print_float(const mp_print_t *print, mp_float_t f, char fmt, unsigned int
     char buf[36];
     char sign = '\0';
     int chrs = 0;
+
+    #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
+    // FEMM patch 22: e, f, g (E, F, G) with a precision are CPython's
+    // (femm_format_float_cpython, formatfloat.c): any length, CPython's
+    // digits, and the '#' form (PF_FLAG_SHOW_PREFIX). repr's precision keeps
+    // patch 19's path below.
+    {
+        char lo = (char)(fmt | 0x20);
+        if (prec != MP_FLOAT_REPR_PREC && (lo == 'e' || lo == 'f' || lo == 'g' || lo == 'r')) {
+            vstr_t v;
+            vstr_init(&v, 40);
+            if ((flags & PF_FLAG_SPACE_SIGN) && !(flags & PF_FLAG_SHOW_SIGN) && !signbit(f)) {
+                vstr_add_byte(&v, ' ');
+            }
+            femm_format_float_cpython(&v, (double)f, fmt, lo == 'r' ? 0 : (prec < 0 ? 6 : prec),
+                (flags & PF_FLAG_SHOW_SIGN) != 0, (flags & PF_FLAG_SHOW_PREFIX) != 0,
+                (flags & PF_FLAG_ADD_DOT_0) != 0);
+            // FEMM patch 22: CPython's grouping -- of the integer part (',' or
+            // '_' every three digits from the decimal point leftwards), of the
+            // fraction (CPython 3.14: every three rightwards), and, where '0'
+            // pads, of the padding zeros too ('021_._f' % 123456.123456 is
+            // 0_000_123_456.123_456)
+            char isep = (char)((flags >> PF_FLAG_SEP_POS) & 0xff);
+            char fsep = (char)((flags >> PF_FLAG_FRAC_SEP_POS) & 0xff);
+            if ((isep || fsep) && v.len) {
+                size_t i0 = 0;
+                while (i0 < v.len && (v.buf[i0] == '-' || v.buf[i0] == '+' || v.buf[i0] == ' ')) {
+                    i0++;
+                }
+                size_t i1 = i0;
+                while (i1 < v.len && v.buf[i1] >= '0' && v.buf[i1] <= '9') {
+                    i1++;
+                }
+                if (i1 > i0) {
+                    size_t f0 = i1, f1 = i1;
+                    if (f0 < v.len && v.buf[f0] == '.') {
+                        f0++;
+                        f1 = f0;
+                        while (f1 < v.len && v.buf[f1] >= '0' && v.buf[f1] <= '9') {
+                            f1++;
+                        }
+                    }
+                    size_t nint = i1 - i0;
+                    // padding zeros counted as integer digits
+                    size_t zeros = 0;
+                    if (isep && (flags & PF_FLAG_PAD_AFTER_SIGN) && fill == '0' && width > 0) {
+                        size_t fraclen = f1 > f0 ? (f1 - f0) + (fsep ? (f1 - f0 - 1) / 3 : 0) : 0;
+                        size_t rest = (v.len - f1) + (f1 > i1 ? 1 : 0) + fraclen + (flags & PF_FLAG_ADD_PERCENT ? 1 : 0);
+                        while (i0 + (nint + zeros) + (nint + zeros - 1) / 3 + rest < (size_t)width) {
+                            zeros++;
+                        }
+                    }
+                    vstr_t g;
+                    vstr_init(&g, v.len + 16);
+                    vstr_add_strn(&g, v.buf, i0);
+                    size_t total = nint + zeros;
+                    for (size_t k = 0; k < total; k++) {
+                        char d = k < zeros ? '0' : v.buf[i0 + (k - zeros)];
+                        if (isep && k > 0 && (total - k) % 3 == 0) {
+                            vstr_add_byte(&g, isep);
+                        }
+                        vstr_add_byte(&g, d);
+                    }
+                    if (f1 > i1) {
+                        vstr_add_byte(&g, '.');
+                        for (size_t k = f0; k < f1; k++) {
+                            if (fsep && k > f0 && (k - f0) % 3 == 0) {
+                                vstr_add_byte(&g, fsep);
+                            }
+                            vstr_add_byte(&g, v.buf[k]);
+                        }
+                    }
+                    vstr_add_strn(&g, v.buf + f1, v.len - f1);
+                    vstr_clear(&v);
+                    v = g;
+                }
+            }
+            if (flags & PF_FLAG_ADD_PERCENT) {
+                vstr_add_byte(&v, '%');
+            }
+            const char *s = v.buf;
+            size_t len = v.len;
+            // a sign before the padding, for '=' and the '0' flag
+            if ((flags & PF_FLAG_PAD_AFTER_SIGN) && len && (s[0] == '-' || s[0] == '+' || s[0] == ' ')) {
+                chrs += mp_print_strn(print, s, 1, 0, 0, 1);
+                s++;
+                len--;
+                width--;
+            }
+            // the grouping is done (above, padding zeros included): the
+            // separator bits are not passed on, or mp_print_strn would group
+            // the padding again
+            unsigned int pflags = flags & ~((0xffu << PF_FLAG_SEP_POS) | (0xffu << PF_FLAG_FRAC_SEP_POS) | PF_FLAG_ADD_DOT_0);
+            chrs += mp_print_strn(print, s, len, pflags, fill, width);
+            vstr_clear(&v);
+            return chrs;
+        }
+    }
+    #endif
 
     if (flags & PF_FLAG_SHOW_SIGN) {
         sign = '+';

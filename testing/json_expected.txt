@@ -1,0 +1,709 @@
+loads('0') => 0
+loads('-0') => 0
+loads('1') => 1
+loads('-1') => -1
+loads('12345678901234567890123') => 12345678901234567890123
+loads('1.5') => 1.5
+loads('-1.5') => -1.5
+loads('1e3') => 1000.0
+loads('1E3') => 1000.0
+loads('1e+3') => 1000.0
+loads('1e-3') => 0.001
+loads('1.5e300') => 1.5e+300
+loads('1e400') => inf
+loads('-1e400') => -inf
+loads('1e-400') => 0.0
+loads('0.1') => 0.1
+loads('2.2250738585072014e-308') => 2.2250738585072014e-308
+loads('123.456e-2') => 1.23456
+loads('0e0') => 0.0
+loads('-0.0') => -0.0
+loads('"') => JSONDecodeError 'Unterminated string starting at: line 1 column 1 (char 0)' msg='Unterminated string starting at' pos=0 line=1 col=1
+loads('""') => ''
+loads('"a"') => 'a'
+loads('"\\u00c4"') => 'Ä'
+loads('"\\u00e4\\u20ac"') => 'ä€'
+loads('"\\ud83d\\ude00"') => '😀'
+loads('"\\ud83d"') => '\ud83d'
+loads('"\\ude00"') => '\ude00'
+loads('"\\ud83d x"') => '\ud83d x'
+loads('"\\ud83dx"') => '\ud83dx'
+loads('"\\ud83d\\u0041"') => '\ud83dA'
+loads('"\\"\\\\\\/\\b\\f\\n\\r\\t"') => '"\\/\x08\x0c\n\r\t'
+loads('"Ä€😀"') => 'Ä€😀'
+loads('"a\\u0000b"') => 'a\x00b'
+loads('"\\u0041\\u0042"') => 'AB'
+loads('"\\uABCD"') => 'ꯍ'
+loads('"\\uabcd"') => 'ꯍ'
+loads('null') => None
+loads('true') => True
+loads('false') => False
+loads('[]') => []
+loads('{}') => {}
+loads('[1]') => [1]
+loads('[1, 2, 3]') => [1, 2, 3]
+loads('[[], [[]], {}]') => [[], [[]], {}]
+loads('{"a": 1}') => {'a': 1}
+loads('{"a": {"b": [1, {"c": null}]}}') => {'a': {'b': [1, {'c': None}]}}
+loads('{"": 0}') => {'': 0}
+loads('{"a": 1, "a": 2}') => {'a': 2}
+loads(' \t\n\r[ 1 , 2 ] \t\n\r') => [1, 2]
+loads('[1,2]') => [1, 2]
+loads('{"a":1,"b":2}') => {'a': 1, 'b': 2}
+loads('NaN') => nan
+loads('Infinity') => inf
+loads('-Infinity') => -inf
+loads('[NaN, Infinity, -Infinity]') => [nan, inf, -inf]
+loads('"\\/"') => '/'
+loads('[true, false, null]') => [True, False, None]
+loads('[-0, 0.0, -0.0]') => [0, 0.0, -0.0]
+loads('"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"') => 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+loads('[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99]') => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99]
+loads('{"k\\u00e9y": "v"}') => {'kéy': 'v'}
+loads('"\x7f"') => '\x7f'
+loads('"\u2028\u2029"') => '\u2028\u2029'
+loads('[1.0, 10.0, 1.25]') => [1.0, 10.0, 1.25]
+loads('9007199254740993') => 9007199254740993
+loads('1.7976931348623157e308') => 1.7976931348623157e+308
+loads('') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads(' ') => JSONDecodeError 'Expecting value: line 1 column 2 (char 1)' msg='Expecting value' pos=1 line=1 col=2
+loads('[') => JSONDecodeError 'Expecting value: line 1 column 2 (char 1)' msg='Expecting value' pos=1 line=1 col=2
+loads(']') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('{') => JSONDecodeError 'Expecting property name enclosed in double quotes: line 1 column 2 (char 1)' msg='Expecting property name enclosed in double quotes' pos=1 line=1 col=2
+loads('}') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('[1') => JSONDecodeError "Expecting ',' delimiter: line 1 column 3 (char 2)" msg="Expecting ',' delimiter" pos=2 line=1 col=3
+loads('[1,') => JSONDecodeError 'Expecting value: line 1 column 4 (char 3)' msg='Expecting value' pos=3 line=1 col=4
+loads('[1,]') => JSONDecodeError 'Illegal trailing comma before end of array: line 1 column 3 (char 2)' msg='Illegal trailing comma before end of array' pos=2 line=1 col=3
+loads('[,1]') => JSONDecodeError 'Expecting value: line 1 column 2 (char 1)' msg='Expecting value' pos=1 line=1 col=2
+loads('[1 2]') => JSONDecodeError "Expecting ',' delimiter: line 1 column 4 (char 3)" msg="Expecting ',' delimiter" pos=3 line=1 col=4
+loads('[1,,2]') => JSONDecodeError 'Expecting value: line 1 column 4 (char 3)' msg='Expecting value' pos=3 line=1 col=4
+loads('{"a"') => JSONDecodeError "Expecting ':' delimiter: line 1 column 5 (char 4)" msg="Expecting ':' delimiter" pos=4 line=1 col=5
+loads('{"a":') => JSONDecodeError 'Expecting value: line 1 column 6 (char 5)' msg='Expecting value' pos=5 line=1 col=6
+loads('{"a":1') => JSONDecodeError "Expecting ',' delimiter: line 1 column 7 (char 6)" msg="Expecting ',' delimiter" pos=6 line=1 col=7
+loads('{"a":1,') => JSONDecodeError 'Expecting property name enclosed in double quotes: line 1 column 8 (char 7)' msg='Expecting property name enclosed in double quotes' pos=7 line=1 col=8
+loads('{"a":1,}') => JSONDecodeError 'Illegal trailing comma before end of object: line 1 column 7 (char 6)' msg='Illegal trailing comma before end of object' pos=6 line=1 col=7
+loads('{"a" 1}') => JSONDecodeError "Expecting ':' delimiter: line 1 column 6 (char 5)" msg="Expecting ':' delimiter" pos=5 line=1 col=6
+loads('{a:1}') => JSONDecodeError 'Expecting property name enclosed in double quotes: line 1 column 2 (char 1)' msg='Expecting property name enclosed in double quotes' pos=1 line=1 col=2
+loads("{'a':1}") => JSONDecodeError 'Expecting property name enclosed in double quotes: line 1 column 2 (char 1)' msg='Expecting property name enclosed in double quotes' pos=1 line=1 col=2
+loads('{1:1}') => JSONDecodeError 'Expecting property name enclosed in double quotes: line 1 column 2 (char 1)' msg='Expecting property name enclosed in double quotes' pos=1 line=1 col=2
+loads('{"a":1 "b":2}') => JSONDecodeError "Expecting ',' delimiter: line 1 column 8 (char 7)" msg="Expecting ',' delimiter" pos=7 line=1 col=8
+loads('{,}') => JSONDecodeError 'Expecting property name enclosed in double quotes: line 1 column 2 (char 1)' msg='Expecting property name enclosed in double quotes' pos=1 line=1 col=2
+loads('{"a":1,,}') => JSONDecodeError 'Expecting property name enclosed in double quotes: line 1 column 8 (char 7)' msg='Expecting property name enclosed in double quotes' pos=7 line=1 col=8
+loads('"abc') => JSONDecodeError 'Unterminated string starting at: line 1 column 1 (char 0)' msg='Unterminated string starting at' pos=0 line=1 col=1
+loads('"\\') => JSONDecodeError 'Unterminated string starting at: line 1 column 1 (char 0)' msg='Unterminated string starting at' pos=0 line=1 col=1
+loads('"\\x"') => JSONDecodeError 'Invalid \\escape: line 1 column 2 (char 1)' msg='Invalid \\escape' pos=1 line=1 col=2
+loads('"\\u12"') => JSONDecodeError 'Invalid \\uXXXX escape: line 1 column 3 (char 2)' msg='Invalid \\uXXXX escape' pos=2 line=1 col=3
+loads('"\\u12G4"') => JSONDecodeError 'Invalid \\uXXXX escape: line 1 column 3 (char 2)' msg='Invalid \\uXXXX escape' pos=2 line=1 col=3
+loads('"\\uX123"') => JSONDecodeError 'Invalid \\uXXXX escape: line 1 column 3 (char 2)' msg='Invalid \\uXXXX escape' pos=2 line=1 col=3
+loads('"\\u 123"') => JSONDecodeError 'Invalid \\uXXXX escape: line 1 column 3 (char 2)' msg='Invalid \\uXXXX escape' pos=2 line=1 col=3
+loads('"a\nb"') => JSONDecodeError 'Invalid control character at: line 1 column 3 (char 2)' msg='Invalid control character at' pos=2 line=1 col=3
+loads('"a\tb"') => JSONDecodeError 'Invalid control character at: line 1 column 3 (char 2)' msg='Invalid control character at' pos=2 line=1 col=3
+loads('"a\x00b"') => JSONDecodeError 'Invalid control character at: line 1 column 3 (char 2)' msg='Invalid control character at' pos=2 line=1 col=3
+loads('"a\x1fb"') => JSONDecodeError 'Invalid control character at: line 1 column 3 (char 2)' msg='Invalid control character at' pos=2 line=1 col=3
+loads('01') => JSONDecodeError 'Extra data: line 1 column 2 (char 1)' msg='Extra data' pos=1 line=1 col=2
+loads('00') => JSONDecodeError 'Extra data: line 1 column 2 (char 1)' msg='Extra data' pos=1 line=1 col=2
+loads('-') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('-a') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('+1') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('.5') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('1.') => JSONDecodeError 'Extra data: line 1 column 2 (char 1)' msg='Extra data' pos=1 line=1 col=2
+loads('1.e3') => JSONDecodeError 'Extra data: line 1 column 2 (char 1)' msg='Extra data' pos=1 line=1 col=2
+loads('1e') => JSONDecodeError 'Extra data: line 1 column 2 (char 1)' msg='Extra data' pos=1 line=1 col=2
+loads('1e+') => JSONDecodeError 'Extra data: line 1 column 2 (char 1)' msg='Extra data' pos=1 line=1 col=2
+loads('1E-') => JSONDecodeError 'Extra data: line 1 column 2 (char 1)' msg='Extra data' pos=1 line=1 col=2
+loads('0x10') => JSONDecodeError 'Extra data: line 1 column 2 (char 1)' msg='Extra data' pos=1 line=1 col=2
+loads('1 2') => JSONDecodeError 'Extra data: line 1 column 3 (char 2)' msg='Extra data' pos=2 line=1 col=3
+loads('[1] x') => JSONDecodeError 'Extra data: line 1 column 5 (char 4)' msg='Extra data' pos=4 line=1 col=5
+loads('nul') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('tru') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('True') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('None') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('nan') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('inf') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('-nan') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('infinity') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('-Inf') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('"a" "b"') => JSONDecodeError 'Extra data: line 1 column 5 (char 4)' msg='Extra data' pos=4 line=1 col=5
+loads('[1]]') => JSONDecodeError 'Extra data: line 1 column 4 (char 3)' msg='Extra data' pos=3 line=1 col=4
+loads('{}}') => JSONDecodeError 'Extra data: line 1 column 3 (char 2)' msg='Extra data' pos=2 line=1 col=3
+loads('\ufeff[1]') => JSONDecodeError 'Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0)' msg='Unexpected UTF-8 BOM (decode using utf-8-sig)' pos=0 line=1 col=1
+loads('[1,\n2,\n]') => JSONDecodeError 'Illegal trailing comma before end of array: line 2 column 2 (char 5)' msg='Illegal trailing comma before end of array' pos=5 line=2 col=2
+loads('[\n1\n,\n]') => JSONDecodeError 'Illegal trailing comma before end of array: line 3 column 1 (char 4)' msg='Illegal trailing comma before end of array' pos=4 line=3 col=1
+loads('{\n"a"\n:\n1\n,\n}') => JSONDecodeError 'Illegal trailing comma before end of object: line 5 column 1 (char 10)' msg='Illegal trailing comma before end of object' pos=10 line=5 col=1
+loads('\n\n  x') => JSONDecodeError 'Expecting value: line 3 column 3 (char 4)' msg='Expecting value' pos=4 line=3 col=3
+loads('[1, 2\n, 3 x]') => JSONDecodeError "Expecting ',' delimiter: line 2 column 5 (char 10)" msg="Expecting ',' delimiter" pos=10 line=2 col=5
+loads('[[[[[') => JSONDecodeError 'Expecting value: line 1 column 6 (char 5)' msg='Expecting value' pos=5 line=1 col=6
+loads('[Ä]') => JSONDecodeError 'Expecting value: line 1 column 2 (char 1)' msg='Expecting value' pos=1 line=1 col=2
+loads('"\\u0041\\') => JSONDecodeError 'Unterminated string starting at: line 1 column 1 (char 0)' msg='Unterminated string starting at' pos=0 line=1 col=1
+loads('"\\ud83d\\') => JSONDecodeError 'Unterminated string starting at: line 1 column 1 (char 0)' msg='Unterminated string starting at' pos=0 line=1 col=1
+loads('"\\ud83d\\u12"') => JSONDecodeError 'Invalid \\uXXXX escape: line 1 column 9 (char 8)' msg='Invalid \\uXXXX escape' pos=8 line=1 col=9
+loads('{"a":1}garbage') => JSONDecodeError 'Extra data: line 1 column 8 (char 7)' msg='Extra data' pos=7 line=1 col=8
+loads('[1,2,3,]') => JSONDecodeError 'Illegal trailing comma before end of array: line 1 column 7 (char 6)' msg='Illegal trailing comma before end of array' pos=6 line=1 col=7
+loads('{"a": [1,]}') => JSONDecodeError 'Illegal trailing comma before end of array: line 1 column 9 (char 8)' msg='Illegal trailing comma before end of array' pos=8 line=1 col=9
+loads('\x00') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('[\x00]') => JSONDecodeError 'Expecting value: line 1 column 2 (char 1)' msg='Expecting value' pos=1 line=1 col=2
+loads('/* c */ 1') => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+loads('1 // c') => JSONDecodeError 'Extra data: line 1 column 3 (char 2)' msg='Extra data' pos=2 line=1 col=3
+loads bytes => {'a': [1]}
+loads bytearray => [1]
+loads utf-8 bytes => ['Ä']
+loads utf-8-sig bytes => [1]
+loads utf-16-le bytes => ['Ä']
+loads utf-16-be bytes => ['Ä']
+loads utf-16 bytes => ['Ä']
+loads utf-32-le bytes => [1]
+loads utf-32 bytes => ['😀']
+loads utf-16 astral => ['😀']
+loads int => RAISES TypeError the JSON object must be str, bytes or bytearray, not int
+loads None => RAISES TypeError the JSON object must be str, bytes or bytearray, not NoneType
+loads list => RAISES TypeError the JSON object must be str, bytes or bytearray, not list
+loads object_hook => [('a', [('b', 1)])]
+loads object_pairs_hook => [('b', 1), ('a', 2), ('c', [('z', 0), ('y', 1)])]
+loads both hooks => (('b', 1),)
+loads parse_float => ['1.5', 2, '1e3']
+loads parse_int => [1.5, '2', '-0']
+loads parse_constant => ['NaN', 'Infinity', '-Infinity']
+loads strict=False => 'a\nb\tc'
+loads cls => [1]
+loads unknown kw => RAISES TypeError 
+JSONDecoder().decode => [1]
+raw_decode => ([1], 3)
+raw_decode idx => ({'a': 1}, 10)
+raw_decode leading space => JSONDecodeError 'Expecting value: line 1 column 1 (char 0)' msg='Expecting value' pos=0 line=1 col=1
+raw_decode past end => JSONDecodeError 'Expecting value: line 1 column 6 (char 5)' msg='Expecting value' pos=5 line=1 col=6
+JSONDecodeError is ValueError => True
+decoder module => True
+encoder module => True
+detect_encoding => ['utf-8', 'utf-8-sig', 'utf-16-le', 'utf-16-be', 'utf-32-le', 'utf-32-be', 'utf-16', 'utf-16', 'utf-8', 'utf-32']
+dumps(VALS[0], []) => 'null'
+dumps(VALS[0], [('ensure_ascii', False)]) => 'null'
+dumps(VALS[0], [('indent', 2)]) => 'null'
+dumps(VALS[0], [('indent', 0)]) => 'null'
+dumps(VALS[0], [('indent', '\t')]) => 'null'
+dumps(VALS[0], [('indent', -1)]) => 'null'
+dumps(VALS[0], [('separators', (',', ':'))]) => 'null'
+dumps(VALS[0], [('indent', 2), ('separators', (',', ' = '))]) => 'null'
+dumps(VALS[0], [('allow_nan', False)]) => 'null'
+dumps(VALS[0], [('sort_keys', True)]) => 'null'
+dumps(VALS[1], []) => 'true'
+dumps(VALS[1], [('ensure_ascii', False)]) => 'true'
+dumps(VALS[1], [('indent', 2)]) => 'true'
+dumps(VALS[1], [('indent', 0)]) => 'true'
+dumps(VALS[1], [('indent', '\t')]) => 'true'
+dumps(VALS[1], [('indent', -1)]) => 'true'
+dumps(VALS[1], [('separators', (',', ':'))]) => 'true'
+dumps(VALS[1], [('indent', 2), ('separators', (',', ' = '))]) => 'true'
+dumps(VALS[1], [('allow_nan', False)]) => 'true'
+dumps(VALS[1], [('sort_keys', True)]) => 'true'
+dumps(VALS[2], []) => 'false'
+dumps(VALS[2], [('ensure_ascii', False)]) => 'false'
+dumps(VALS[2], [('indent', 2)]) => 'false'
+dumps(VALS[2], [('indent', 0)]) => 'false'
+dumps(VALS[2], [('indent', '\t')]) => 'false'
+dumps(VALS[2], [('indent', -1)]) => 'false'
+dumps(VALS[2], [('separators', (',', ':'))]) => 'false'
+dumps(VALS[2], [('indent', 2), ('separators', (',', ' = '))]) => 'false'
+dumps(VALS[2], [('allow_nan', False)]) => 'false'
+dumps(VALS[2], [('sort_keys', True)]) => 'false'
+dumps(VALS[3], []) => '0'
+dumps(VALS[3], [('ensure_ascii', False)]) => '0'
+dumps(VALS[3], [('indent', 2)]) => '0'
+dumps(VALS[3], [('indent', 0)]) => '0'
+dumps(VALS[3], [('indent', '\t')]) => '0'
+dumps(VALS[3], [('indent', -1)]) => '0'
+dumps(VALS[3], [('separators', (',', ':'))]) => '0'
+dumps(VALS[3], [('indent', 2), ('separators', (',', ' = '))]) => '0'
+dumps(VALS[3], [('allow_nan', False)]) => '0'
+dumps(VALS[3], [('sort_keys', True)]) => '0'
+dumps(VALS[4], []) => '0'
+dumps(VALS[4], [('ensure_ascii', False)]) => '0'
+dumps(VALS[4], [('indent', 2)]) => '0'
+dumps(VALS[4], [('indent', 0)]) => '0'
+dumps(VALS[4], [('indent', '\t')]) => '0'
+dumps(VALS[4], [('indent', -1)]) => '0'
+dumps(VALS[4], [('separators', (',', ':'))]) => '0'
+dumps(VALS[4], [('indent', 2), ('separators', (',', ' = '))]) => '0'
+dumps(VALS[4], [('allow_nan', False)]) => '0'
+dumps(VALS[4], [('sort_keys', True)]) => '0'
+dumps(VALS[5], []) => '1'
+dumps(VALS[5], [('ensure_ascii', False)]) => '1'
+dumps(VALS[5], [('indent', 2)]) => '1'
+dumps(VALS[5], [('indent', 0)]) => '1'
+dumps(VALS[5], [('indent', '\t')]) => '1'
+dumps(VALS[5], [('indent', -1)]) => '1'
+dumps(VALS[5], [('separators', (',', ':'))]) => '1'
+dumps(VALS[5], [('indent', 2), ('separators', (',', ' = '))]) => '1'
+dumps(VALS[5], [('allow_nan', False)]) => '1'
+dumps(VALS[5], [('sort_keys', True)]) => '1'
+dumps(VALS[6], []) => '-1'
+dumps(VALS[6], [('ensure_ascii', False)]) => '-1'
+dumps(VALS[6], [('indent', 2)]) => '-1'
+dumps(VALS[6], [('indent', 0)]) => '-1'
+dumps(VALS[6], [('indent', '\t')]) => '-1'
+dumps(VALS[6], [('indent', -1)]) => '-1'
+dumps(VALS[6], [('separators', (',', ':'))]) => '-1'
+dumps(VALS[6], [('indent', 2), ('separators', (',', ' = '))]) => '-1'
+dumps(VALS[6], [('allow_nan', False)]) => '-1'
+dumps(VALS[6], [('sort_keys', True)]) => '-1'
+dumps(VALS[7], []) => '12345678901234567890123'
+dumps(VALS[7], [('ensure_ascii', False)]) => '12345678901234567890123'
+dumps(VALS[7], [('indent', 2)]) => '12345678901234567890123'
+dumps(VALS[7], [('indent', 0)]) => '12345678901234567890123'
+dumps(VALS[7], [('indent', '\t')]) => '12345678901234567890123'
+dumps(VALS[7], [('indent', -1)]) => '12345678901234567890123'
+dumps(VALS[7], [('separators', (',', ':'))]) => '12345678901234567890123'
+dumps(VALS[7], [('indent', 2), ('separators', (',', ' = '))]) => '12345678901234567890123'
+dumps(VALS[7], [('allow_nan', False)]) => '12345678901234567890123'
+dumps(VALS[7], [('sort_keys', True)]) => '12345678901234567890123'
+dumps(VALS[8], []) => '1.0'
+dumps(VALS[8], [('ensure_ascii', False)]) => '1.0'
+dumps(VALS[8], [('indent', 2)]) => '1.0'
+dumps(VALS[8], [('indent', 0)]) => '1.0'
+dumps(VALS[8], [('indent', '\t')]) => '1.0'
+dumps(VALS[8], [('indent', -1)]) => '1.0'
+dumps(VALS[8], [('separators', (',', ':'))]) => '1.0'
+dumps(VALS[8], [('indent', 2), ('separators', (',', ' = '))]) => '1.0'
+dumps(VALS[8], [('allow_nan', False)]) => '1.0'
+dumps(VALS[8], [('sort_keys', True)]) => '1.0'
+dumps(VALS[9], []) => '-1.5'
+dumps(VALS[9], [('ensure_ascii', False)]) => '-1.5'
+dumps(VALS[9], [('indent', 2)]) => '-1.5'
+dumps(VALS[9], [('indent', 0)]) => '-1.5'
+dumps(VALS[9], [('indent', '\t')]) => '-1.5'
+dumps(VALS[9], [('indent', -1)]) => '-1.5'
+dumps(VALS[9], [('separators', (',', ':'))]) => '-1.5'
+dumps(VALS[9], [('indent', 2), ('separators', (',', ' = '))]) => '-1.5'
+dumps(VALS[9], [('allow_nan', False)]) => '-1.5'
+dumps(VALS[9], [('sort_keys', True)]) => '-1.5'
+dumps(VALS[10], []) => '0.1'
+dumps(VALS[10], [('ensure_ascii', False)]) => '0.1'
+dumps(VALS[10], [('indent', 2)]) => '0.1'
+dumps(VALS[10], [('indent', 0)]) => '0.1'
+dumps(VALS[10], [('indent', '\t')]) => '0.1'
+dumps(VALS[10], [('indent', -1)]) => '0.1'
+dumps(VALS[10], [('separators', (',', ':'))]) => '0.1'
+dumps(VALS[10], [('indent', 2), ('separators', (',', ' = '))]) => '0.1'
+dumps(VALS[10], [('allow_nan', False)]) => '0.1'
+dumps(VALS[10], [('sort_keys', True)]) => '0.1'
+dumps(VALS[11], []) => '1e+22'
+dumps(VALS[11], [('ensure_ascii', False)]) => '1e+22'
+dumps(VALS[11], [('indent', 2)]) => '1e+22'
+dumps(VALS[11], [('indent', 0)]) => '1e+22'
+dumps(VALS[11], [('indent', '\t')]) => '1e+22'
+dumps(VALS[11], [('indent', -1)]) => '1e+22'
+dumps(VALS[11], [('separators', (',', ':'))]) => '1e+22'
+dumps(VALS[11], [('indent', 2), ('separators', (',', ' = '))]) => '1e+22'
+dumps(VALS[11], [('allow_nan', False)]) => '1e+22'
+dumps(VALS[11], [('sort_keys', True)]) => '1e+22'
+dumps(VALS[12], []) => '1e-07'
+dumps(VALS[12], [('ensure_ascii', False)]) => '1e-07'
+dumps(VALS[12], [('indent', 2)]) => '1e-07'
+dumps(VALS[12], [('indent', 0)]) => '1e-07'
+dumps(VALS[12], [('indent', '\t')]) => '1e-07'
+dumps(VALS[12], [('indent', -1)]) => '1e-07'
+dumps(VALS[12], [('separators', (',', ':'))]) => '1e-07'
+dumps(VALS[12], [('indent', 2), ('separators', (',', ' = '))]) => '1e-07'
+dumps(VALS[12], [('allow_nan', False)]) => '1e-07'
+dumps(VALS[12], [('sort_keys', True)]) => '1e-07'
+dumps(VALS[13], []) => '1.5e+300'
+dumps(VALS[13], [('ensure_ascii', False)]) => '1.5e+300'
+dumps(VALS[13], [('indent', 2)]) => '1.5e+300'
+dumps(VALS[13], [('indent', 0)]) => '1.5e+300'
+dumps(VALS[13], [('indent', '\t')]) => '1.5e+300'
+dumps(VALS[13], [('indent', -1)]) => '1.5e+300'
+dumps(VALS[13], [('separators', (',', ':'))]) => '1.5e+300'
+dumps(VALS[13], [('indent', 2), ('separators', (',', ' = '))]) => '1.5e+300'
+dumps(VALS[13], [('allow_nan', False)]) => '1.5e+300'
+dumps(VALS[13], [('sort_keys', True)]) => '1.5e+300'
+dumps(VALS[14], []) => '-0.0'
+dumps(VALS[14], [('ensure_ascii', False)]) => '-0.0'
+dumps(VALS[14], [('indent', 2)]) => '-0.0'
+dumps(VALS[14], [('indent', 0)]) => '-0.0'
+dumps(VALS[14], [('indent', '\t')]) => '-0.0'
+dumps(VALS[14], [('indent', -1)]) => '-0.0'
+dumps(VALS[14], [('separators', (',', ':'))]) => '-0.0'
+dumps(VALS[14], [('indent', 2), ('separators', (',', ' = '))]) => '-0.0'
+dumps(VALS[14], [('allow_nan', False)]) => '-0.0'
+dumps(VALS[14], [('sort_keys', True)]) => '-0.0'
+dumps(VALS[15], []) => '1e+16'
+dumps(VALS[15], [('ensure_ascii', False)]) => '1e+16'
+dumps(VALS[15], [('indent', 2)]) => '1e+16'
+dumps(VALS[15], [('indent', 0)]) => '1e+16'
+dumps(VALS[15], [('indent', '\t')]) => '1e+16'
+dumps(VALS[15], [('indent', -1)]) => '1e+16'
+dumps(VALS[15], [('separators', (',', ':'))]) => '1e+16'
+dumps(VALS[15], [('indent', 2), ('separators', (',', ' = '))]) => '1e+16'
+dumps(VALS[15], [('allow_nan', False)]) => '1e+16'
+dumps(VALS[15], [('sort_keys', True)]) => '1e+16'
+dumps(VALS[16], []) => '123456.789'
+dumps(VALS[16], [('ensure_ascii', False)]) => '123456.789'
+dumps(VALS[16], [('indent', 2)]) => '123456.789'
+dumps(VALS[16], [('indent', 0)]) => '123456.789'
+dumps(VALS[16], [('indent', '\t')]) => '123456.789'
+dumps(VALS[16], [('indent', -1)]) => '123456.789'
+dumps(VALS[16], [('separators', (',', ':'))]) => '123456.789'
+dumps(VALS[16], [('indent', 2), ('separators', (',', ' = '))]) => '123456.789'
+dumps(VALS[16], [('allow_nan', False)]) => '123456.789'
+dumps(VALS[16], [('sort_keys', True)]) => '123456.789'
+dumps(VALS[17], []) => '1.152921504606847e+18'
+dumps(VALS[17], [('ensure_ascii', False)]) => '1.152921504606847e+18'
+dumps(VALS[17], [('indent', 2)]) => '1.152921504606847e+18'
+dumps(VALS[17], [('indent', 0)]) => '1.152921504606847e+18'
+dumps(VALS[17], [('indent', '\t')]) => '1.152921504606847e+18'
+dumps(VALS[17], [('indent', -1)]) => '1.152921504606847e+18'
+dumps(VALS[17], [('separators', (',', ':'))]) => '1.152921504606847e+18'
+dumps(VALS[17], [('indent', 2), ('separators', (',', ' = '))]) => '1.152921504606847e+18'
+dumps(VALS[17], [('allow_nan', False)]) => '1.152921504606847e+18'
+dumps(VALS[17], [('sort_keys', True)]) => '1.152921504606847e+18'
+dumps(VALS[18], []) => 'NaN'
+dumps(VALS[18], [('ensure_ascii', False)]) => 'NaN'
+dumps(VALS[18], [('indent', 2)]) => 'NaN'
+dumps(VALS[18], [('indent', 0)]) => 'NaN'
+dumps(VALS[18], [('indent', '\t')]) => 'NaN'
+dumps(VALS[18], [('indent', -1)]) => 'NaN'
+dumps(VALS[18], [('separators', (',', ':'))]) => 'NaN'
+dumps(VALS[18], [('indent', 2), ('separators', (',', ' = '))]) => 'NaN'
+dumps(VALS[18], [('allow_nan', False)]) => RAISES ValueError Out of range float values are not JSON compliant: nan
+dumps(VALS[18], [('sort_keys', True)]) => 'NaN'
+dumps(VALS[19], []) => 'Infinity'
+dumps(VALS[19], [('ensure_ascii', False)]) => 'Infinity'
+dumps(VALS[19], [('indent', 2)]) => 'Infinity'
+dumps(VALS[19], [('indent', 0)]) => 'Infinity'
+dumps(VALS[19], [('indent', '\t')]) => 'Infinity'
+dumps(VALS[19], [('indent', -1)]) => 'Infinity'
+dumps(VALS[19], [('separators', (',', ':'))]) => 'Infinity'
+dumps(VALS[19], [('indent', 2), ('separators', (',', ' = '))]) => 'Infinity'
+dumps(VALS[19], [('allow_nan', False)]) => RAISES ValueError Out of range float values are not JSON compliant: inf
+dumps(VALS[19], [('sort_keys', True)]) => 'Infinity'
+dumps(VALS[20], []) => '-Infinity'
+dumps(VALS[20], [('ensure_ascii', False)]) => '-Infinity'
+dumps(VALS[20], [('indent', 2)]) => '-Infinity'
+dumps(VALS[20], [('indent', 0)]) => '-Infinity'
+dumps(VALS[20], [('indent', '\t')]) => '-Infinity'
+dumps(VALS[20], [('indent', -1)]) => '-Infinity'
+dumps(VALS[20], [('separators', (',', ':'))]) => '-Infinity'
+dumps(VALS[20], [('indent', 2), ('separators', (',', ' = '))]) => '-Infinity'
+dumps(VALS[20], [('allow_nan', False)]) => RAISES ValueError Out of range float values are not JSON compliant: -inf
+dumps(VALS[20], [('sort_keys', True)]) => '-Infinity'
+dumps(VALS[21], []) => '""'
+dumps(VALS[21], [('ensure_ascii', False)]) => '""'
+dumps(VALS[21], [('indent', 2)]) => '""'
+dumps(VALS[21], [('indent', 0)]) => '""'
+dumps(VALS[21], [('indent', '\t')]) => '""'
+dumps(VALS[21], [('indent', -1)]) => '""'
+dumps(VALS[21], [('separators', (',', ':'))]) => '""'
+dumps(VALS[21], [('indent', 2), ('separators', (',', ' = '))]) => '""'
+dumps(VALS[21], [('allow_nan', False)]) => '""'
+dumps(VALS[21], [('sort_keys', True)]) => '""'
+dumps(VALS[22], []) => '"a"'
+dumps(VALS[22], [('ensure_ascii', False)]) => '"a"'
+dumps(VALS[22], [('indent', 2)]) => '"a"'
+dumps(VALS[22], [('indent', 0)]) => '"a"'
+dumps(VALS[22], [('indent', '\t')]) => '"a"'
+dumps(VALS[22], [('indent', -1)]) => '"a"'
+dumps(VALS[22], [('separators', (',', ':'))]) => '"a"'
+dumps(VALS[22], [('indent', 2), ('separators', (',', ' = '))]) => '"a"'
+dumps(VALS[22], [('allow_nan', False)]) => '"a"'
+dumps(VALS[22], [('sort_keys', True)]) => '"a"'
+dumps(VALS[23], []) => '"\\u00c4"'
+dumps(VALS[23], [('ensure_ascii', False)]) => '"Ä"'
+dumps(VALS[23], [('indent', 2)]) => '"\\u00c4"'
+dumps(VALS[23], [('indent', 0)]) => '"\\u00c4"'
+dumps(VALS[23], [('indent', '\t')]) => '"\\u00c4"'
+dumps(VALS[23], [('indent', -1)]) => '"\\u00c4"'
+dumps(VALS[23], [('separators', (',', ':'))]) => '"\\u00c4"'
+dumps(VALS[23], [('indent', 2), ('separators', (',', ' = '))]) => '"\\u00c4"'
+dumps(VALS[23], [('allow_nan', False)]) => '"\\u00c4"'
+dumps(VALS[23], [('sort_keys', True)]) => '"\\u00c4"'
+dumps(VALS[24], []) => '"\\u20ac"'
+dumps(VALS[24], [('ensure_ascii', False)]) => '"€"'
+dumps(VALS[24], [('indent', 2)]) => '"\\u20ac"'
+dumps(VALS[24], [('indent', 0)]) => '"\\u20ac"'
+dumps(VALS[24], [('indent', '\t')]) => '"\\u20ac"'
+dumps(VALS[24], [('indent', -1)]) => '"\\u20ac"'
+dumps(VALS[24], [('separators', (',', ':'))]) => '"\\u20ac"'
+dumps(VALS[24], [('indent', 2), ('separators', (',', ' = '))]) => '"\\u20ac"'
+dumps(VALS[24], [('allow_nan', False)]) => '"\\u20ac"'
+dumps(VALS[24], [('sort_keys', True)]) => '"\\u20ac"'
+dumps(VALS[25], []) => '"\\ud83d\\ude00"'
+dumps(VALS[25], [('ensure_ascii', False)]) => '"😀"'
+dumps(VALS[25], [('indent', 2)]) => '"\\ud83d\\ude00"'
+dumps(VALS[25], [('indent', 0)]) => '"\\ud83d\\ude00"'
+dumps(VALS[25], [('indent', '\t')]) => '"\\ud83d\\ude00"'
+dumps(VALS[25], [('indent', -1)]) => '"\\ud83d\\ude00"'
+dumps(VALS[25], [('separators', (',', ':'))]) => '"\\ud83d\\ude00"'
+dumps(VALS[25], [('indent', 2), ('separators', (',', ' = '))]) => '"\\ud83d\\ude00"'
+dumps(VALS[25], [('allow_nan', False)]) => '"\\ud83d\\ude00"'
+dumps(VALS[25], [('sort_keys', True)]) => '"\\ud83d\\ude00"'
+dumps(VALS[26], []) => '"a\\"b\\\\c/d"'
+dumps(VALS[26], [('ensure_ascii', False)]) => '"a\\"b\\\\c/d"'
+dumps(VALS[26], [('indent', 2)]) => '"a\\"b\\\\c/d"'
+dumps(VALS[26], [('indent', 0)]) => '"a\\"b\\\\c/d"'
+dumps(VALS[26], [('indent', '\t')]) => '"a\\"b\\\\c/d"'
+dumps(VALS[26], [('indent', -1)]) => '"a\\"b\\\\c/d"'
+dumps(VALS[26], [('separators', (',', ':'))]) => '"a\\"b\\\\c/d"'
+dumps(VALS[26], [('indent', 2), ('separators', (',', ' = '))]) => '"a\\"b\\\\c/d"'
+dumps(VALS[26], [('allow_nan', False)]) => '"a\\"b\\\\c/d"'
+dumps(VALS[26], [('sort_keys', True)]) => '"a\\"b\\\\c/d"'
+dumps(VALS[27], []) => '"\\n\\r\\t\\b\\f"'
+dumps(VALS[27], [('ensure_ascii', False)]) => '"\\n\\r\\t\\b\\f"'
+dumps(VALS[27], [('indent', 2)]) => '"\\n\\r\\t\\b\\f"'
+dumps(VALS[27], [('indent', 0)]) => '"\\n\\r\\t\\b\\f"'
+dumps(VALS[27], [('indent', '\t')]) => '"\\n\\r\\t\\b\\f"'
+dumps(VALS[27], [('indent', -1)]) => '"\\n\\r\\t\\b\\f"'
+dumps(VALS[27], [('separators', (',', ':'))]) => '"\\n\\r\\t\\b\\f"'
+dumps(VALS[27], [('indent', 2), ('separators', (',', ' = '))]) => '"\\n\\r\\t\\b\\f"'
+dumps(VALS[27], [('allow_nan', False)]) => '"\\n\\r\\t\\b\\f"'
+dumps(VALS[27], [('sort_keys', True)]) => '"\\n\\r\\t\\b\\f"'
+dumps(VALS[28], []) => '"\\u0000\\u0001\\u001f\\u007f"'
+dumps(VALS[28], [('ensure_ascii', False)]) => '"\\u0000\\u0001\\u001f\x7f"'
+dumps(VALS[28], [('indent', 2)]) => '"\\u0000\\u0001\\u001f\\u007f"'
+dumps(VALS[28], [('indent', 0)]) => '"\\u0000\\u0001\\u001f\\u007f"'
+dumps(VALS[28], [('indent', '\t')]) => '"\\u0000\\u0001\\u001f\\u007f"'
+dumps(VALS[28], [('indent', -1)]) => '"\\u0000\\u0001\\u001f\\u007f"'
+dumps(VALS[28], [('separators', (',', ':'))]) => '"\\u0000\\u0001\\u001f\\u007f"'
+dumps(VALS[28], [('indent', 2), ('separators', (',', ' = '))]) => '"\\u0000\\u0001\\u001f\\u007f"'
+dumps(VALS[28], [('allow_nan', False)]) => '"\\u0000\\u0001\\u001f\\u007f"'
+dumps(VALS[28], [('sort_keys', True)]) => '"\\u0000\\u0001\\u001f\\u007f"'
+dumps(VALS[29], []) => '"\\u2028\\u2029"'
+dumps(VALS[29], [('ensure_ascii', False)]) => '"\u2028\u2029"'
+dumps(VALS[29], [('indent', 2)]) => '"\\u2028\\u2029"'
+dumps(VALS[29], [('indent', 0)]) => '"\\u2028\\u2029"'
+dumps(VALS[29], [('indent', '\t')]) => '"\\u2028\\u2029"'
+dumps(VALS[29], [('indent', -1)]) => '"\\u2028\\u2029"'
+dumps(VALS[29], [('separators', (',', ':'))]) => '"\\u2028\\u2029"'
+dumps(VALS[29], [('indent', 2), ('separators', (',', ' = '))]) => '"\\u2028\\u2029"'
+dumps(VALS[29], [('allow_nan', False)]) => '"\\u2028\\u2029"'
+dumps(VALS[29], [('sort_keys', True)]) => '"\\u2028\\u2029"'
+dumps(VALS[30], []) => '"z"'
+dumps(VALS[30], [('ensure_ascii', False)]) => '"z"'
+dumps(VALS[30], [('indent', 2)]) => '"z"'
+dumps(VALS[30], [('indent', 0)]) => '"z"'
+dumps(VALS[30], [('indent', '\t')]) => '"z"'
+dumps(VALS[30], [('indent', -1)]) => '"z"'
+dumps(VALS[30], [('separators', (',', ':'))]) => '"z"'
+dumps(VALS[30], [('indent', 2), ('separators', (',', ' = '))]) => '"z"'
+dumps(VALS[30], [('allow_nan', False)]) => '"z"'
+dumps(VALS[30], [('sort_keys', True)]) => '"z"'
+dumps(VALS[31], []) => '[]'
+dumps(VALS[31], [('ensure_ascii', False)]) => '[]'
+dumps(VALS[31], [('indent', 2)]) => '[]'
+dumps(VALS[31], [('indent', 0)]) => '[]'
+dumps(VALS[31], [('indent', '\t')]) => '[]'
+dumps(VALS[31], [('indent', -1)]) => '[]'
+dumps(VALS[31], [('separators', (',', ':'))]) => '[]'
+dumps(VALS[31], [('indent', 2), ('separators', (',', ' = '))]) => '[]'
+dumps(VALS[31], [('allow_nan', False)]) => '[]'
+dumps(VALS[31], [('sort_keys', True)]) => '[]'
+dumps(VALS[32], []) => '[1]'
+dumps(VALS[32], [('ensure_ascii', False)]) => '[1]'
+dumps(VALS[32], [('indent', 2)]) => '[\n  1\n]'
+dumps(VALS[32], [('indent', 0)]) => '[\n1\n]'
+dumps(VALS[32], [('indent', '\t')]) => '[\n\t1\n]'
+dumps(VALS[32], [('indent', -1)]) => '[\n1\n]'
+dumps(VALS[32], [('separators', (',', ':'))]) => '[1]'
+dumps(VALS[32], [('indent', 2), ('separators', (',', ' = '))]) => '[\n  1\n]'
+dumps(VALS[32], [('allow_nan', False)]) => '[1]'
+dumps(VALS[32], [('sort_keys', True)]) => '[1]'
+dumps(VALS[33], []) => '[1, [2, [3]]]'
+dumps(VALS[33], [('ensure_ascii', False)]) => '[1, [2, [3]]]'
+dumps(VALS[33], [('indent', 2)]) => '[\n  1,\n  [\n    2,\n    [\n      3\n    ]\n  ]\n]'
+dumps(VALS[33], [('indent', 0)]) => '[\n1,\n[\n2,\n[\n3\n]\n]\n]'
+dumps(VALS[33], [('indent', '\t')]) => '[\n\t1,\n\t[\n\t\t2,\n\t\t[\n\t\t\t3\n\t\t]\n\t]\n]'
+dumps(VALS[33], [('indent', -1)]) => '[\n1,\n[\n2,\n[\n3\n]\n]\n]'
+dumps(VALS[33], [('separators', (',', ':'))]) => '[1,[2,[3]]]'
+dumps(VALS[33], [('indent', 2), ('separators', (',', ' = '))]) => '[\n  1,\n  [\n    2,\n    [\n      3\n    ]\n  ]\n]'
+dumps(VALS[33], [('allow_nan', False)]) => '[1, [2, [3]]]'
+dumps(VALS[33], [('sort_keys', True)]) => '[1, [2, [3]]]'
+dumps(VALS[34], []) => '[]'
+dumps(VALS[34], [('ensure_ascii', False)]) => '[]'
+dumps(VALS[34], [('indent', 2)]) => '[]'
+dumps(VALS[34], [('indent', 0)]) => '[]'
+dumps(VALS[34], [('indent', '\t')]) => '[]'
+dumps(VALS[34], [('indent', -1)]) => '[]'
+dumps(VALS[34], [('separators', (',', ':'))]) => '[]'
+dumps(VALS[34], [('indent', 2), ('separators', (',', ' = '))]) => '[]'
+dumps(VALS[34], [('allow_nan', False)]) => '[]'
+dumps(VALS[34], [('sort_keys', True)]) => '[]'
+dumps(VALS[35], []) => '[1, 2]'
+dumps(VALS[35], [('ensure_ascii', False)]) => '[1, 2]'
+dumps(VALS[35], [('indent', 2)]) => '[\n  1,\n  2\n]'
+dumps(VALS[35], [('indent', 0)]) => '[\n1,\n2\n]'
+dumps(VALS[35], [('indent', '\t')]) => '[\n\t1,\n\t2\n]'
+dumps(VALS[35], [('indent', -1)]) => '[\n1,\n2\n]'
+dumps(VALS[35], [('separators', (',', ':'))]) => '[1,2]'
+dumps(VALS[35], [('indent', 2), ('separators', (',', ' = '))]) => '[\n  1,\n  2\n]'
+dumps(VALS[35], [('allow_nan', False)]) => '[1, 2]'
+dumps(VALS[35], [('sort_keys', True)]) => '[1, 2]'
+dumps(VALS[36], []) => '{}'
+dumps(VALS[36], [('ensure_ascii', False)]) => '{}'
+dumps(VALS[36], [('indent', 2)]) => '{}'
+dumps(VALS[36], [('indent', 0)]) => '{}'
+dumps(VALS[36], [('indent', '\t')]) => '{}'
+dumps(VALS[36], [('indent', -1)]) => '{}'
+dumps(VALS[36], [('separators', (',', ':'))]) => '{}'
+dumps(VALS[36], [('indent', 2), ('separators', (',', ' = '))]) => '{}'
+dumps(VALS[36], [('allow_nan', False)]) => '{}'
+dumps(VALS[36], [('sort_keys', True)]) => '{}'
+dumps(VALS[37], []) => '{"a": 1}'
+dumps(VALS[37], [('ensure_ascii', False)]) => '{"a": 1}'
+dumps(VALS[37], [('indent', 2)]) => '{\n  "a": 1\n}'
+dumps(VALS[37], [('indent', 0)]) => '{\n"a": 1\n}'
+dumps(VALS[37], [('indent', '\t')]) => '{\n\t"a": 1\n}'
+dumps(VALS[37], [('indent', -1)]) => '{\n"a": 1\n}'
+dumps(VALS[37], [('separators', (',', ':'))]) => '{"a":1}'
+dumps(VALS[37], [('indent', 2), ('separators', (',', ' = '))]) => '{\n  "a" = 1\n}'
+dumps(VALS[37], [('allow_nan', False)]) => '{"a": 1}'
+dumps(VALS[37], [('sort_keys', True)]) => '{"a": 1}'
+dumps(VALS[38], []) => '{"a": [1, {"b": null}]}'
+dumps(VALS[38], [('ensure_ascii', False)]) => '{"a": [1, {"b": null}]}'
+dumps(VALS[38], [('indent', 2)]) => '{\n  "a": [\n    1,\n    {\n      "b": null\n    }\n  ]\n}'
+dumps(VALS[38], [('indent', 0)]) => '{\n"a": [\n1,\n{\n"b": null\n}\n]\n}'
+dumps(VALS[38], [('indent', '\t')]) => '{\n\t"a": [\n\t\t1,\n\t\t{\n\t\t\t"b": null\n\t\t}\n\t]\n}'
+dumps(VALS[38], [('indent', -1)]) => '{\n"a": [\n1,\n{\n"b": null\n}\n]\n}'
+dumps(VALS[38], [('separators', (',', ':'))]) => '{"a":[1,{"b":null}]}'
+dumps(VALS[38], [('indent', 2), ('separators', (',', ' = '))]) => '{\n  "a" = [\n    1,\n    {\n      "b" = null\n    }\n  ]\n}'
+dumps(VALS[38], [('allow_nan', False)]) => '{"a": [1, {"b": null}]}'
+dumps(VALS[38], [('sort_keys', True)]) => '{"a": [1, {"b": null}]}'
+dumps(VALS[39], []) => '[{}, [], ""]'
+dumps(VALS[39], [('ensure_ascii', False)]) => '[{}, [], ""]'
+dumps(VALS[39], [('indent', 2)]) => '[\n  {},\n  [],\n  ""\n]'
+dumps(VALS[39], [('indent', 0)]) => '[\n{},\n[],\n""\n]'
+dumps(VALS[39], [('indent', '\t')]) => '[\n\t{},\n\t[],\n\t""\n]'
+dumps(VALS[39], [('indent', -1)]) => '[\n{},\n[],\n""\n]'
+dumps(VALS[39], [('separators', (',', ':'))]) => '[{},[],""]'
+dumps(VALS[39], [('indent', 2), ('separators', (',', ' = '))]) => '[\n  {},\n  [],\n  ""\n]'
+dumps(VALS[39], [('allow_nan', False)]) => '[{}, [], ""]'
+dumps(VALS[39], [('sort_keys', True)]) => '[{}, [], ""]'
+dumps(VALS[40], []) => '{"a": {}}'
+dumps(VALS[40], [('ensure_ascii', False)]) => '{"a": {}}'
+dumps(VALS[40], [('indent', 2)]) => '{\n  "a": {}\n}'
+dumps(VALS[40], [('indent', 0)]) => '{\n"a": {}\n}'
+dumps(VALS[40], [('indent', '\t')]) => '{\n\t"a": {}\n}'
+dumps(VALS[40], [('indent', -1)]) => '{\n"a": {}\n}'
+dumps(VALS[40], [('separators', (',', ':'))]) => '{"a":{}}'
+dumps(VALS[40], [('indent', 2), ('separators', (',', ' = '))]) => '{\n  "a" = {}\n}'
+dumps(VALS[40], [('allow_nan', False)]) => '{"a": {}}'
+dumps(VALS[40], [('sort_keys', True)]) => '{"a": {}}'
+dumps(VALS[41], []) => '{"a": []}'
+dumps(VALS[41], [('ensure_ascii', False)]) => '{"a": []}'
+dumps(VALS[41], [('indent', 2)]) => '{\n  "a": []\n}'
+dumps(VALS[41], [('indent', 0)]) => '{\n"a": []\n}'
+dumps(VALS[41], [('indent', '\t')]) => '{\n\t"a": []\n}'
+dumps(VALS[41], [('indent', -1)]) => '{\n"a": []\n}'
+dumps(VALS[41], [('separators', (',', ':'))]) => '{"a":[]}'
+dumps(VALS[41], [('indent', 2), ('separators', (',', ' = '))]) => '{\n  "a" = []\n}'
+dumps(VALS[41], [('allow_nan', False)]) => '{"a": []}'
+dumps(VALS[41], [('sort_keys', True)]) => '{"a": []}'
+dumps(VALS[42], []) => '["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]'
+dumps(VALS[42], [('ensure_ascii', False)]) => '["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]'
+dumps(VALS[42], [('indent', 2)]) => '[\n  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"\n]'
+dumps(VALS[42], [('indent', 0)]) => '[\n"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"\n]'
+dumps(VALS[42], [('indent', '\t')]) => '[\n\t"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"\n]'
+dumps(VALS[42], [('indent', -1)]) => '[\n"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"\n]'
+dumps(VALS[42], [('separators', (',', ':'))]) => '["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]'
+dumps(VALS[42], [('indent', 2), ('separators', (',', ' = '))]) => '[\n  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"\n]'
+dumps(VALS[42], [('allow_nan', False)]) => '["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]'
+dumps(VALS[42], [('sort_keys', True)]) => '["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]'
+dumps(VALS[43], []) => '{"\\u00e9": "\\u00e9"}'
+dumps(VALS[43], [('ensure_ascii', False)]) => '{"é": "é"}'
+dumps(VALS[43], [('indent', 2)]) => '{\n  "\\u00e9": "\\u00e9"\n}'
+dumps(VALS[43], [('indent', 0)]) => '{\n"\\u00e9": "\\u00e9"\n}'
+dumps(VALS[43], [('indent', '\t')]) => '{\n\t"\\u00e9": "\\u00e9"\n}'
+dumps(VALS[43], [('indent', -1)]) => '{\n"\\u00e9": "\\u00e9"\n}'
+dumps(VALS[43], [('separators', (',', ':'))]) => '{"\\u00e9":"\\u00e9"}'
+dumps(VALS[43], [('indent', 2), ('separators', (',', ' = '))]) => '{\n  "\\u00e9" = "\\u00e9"\n}'
+dumps(VALS[43], [('allow_nan', False)]) => '{"\\u00e9": "\\u00e9"}'
+dumps(VALS[43], [('sort_keys', True)]) => '{"\\u00e9": "\\u00e9"}'
+dumps(D, sort_keys, []) => '{"a": [1, 2, {"c": 3, "d": 4}], "b": 1, "c": {"x": true, "y": null}}'
+dumps(D, []) read back => True
+dumps(D, sort_keys, [('indent', 2)]) => '{\n  "a": [\n    1,\n    2,\n    {\n      "c": 3,\n      "d": 4\n    }\n  ],\n  "b": 1,\n  "c": {\n    "x": true,\n    "y": null\n  }\n}'
+dumps(D, [('indent', 2)]) read back => True
+dumps(D, sort_keys, [('indent', 4), ('separators', (', ', ': '))]) => '{\n    "a": [\n        1, \n        2, \n        {\n            "c": 3, \n            "d": 4\n        }\n    ], \n    "b": 1, \n    "c": {\n        "x": true, \n        "y": null\n    }\n}'
+dumps(D, [('indent', 4), ('separators', (', ', ': '))]) read back => True
+dumps(D, sort_keys, [('separators', (',', ':'))]) => '{"a":[1,2,{"c":3,"d":4}],"b":1,"c":{"x":true,"y":null}}'
+dumps(D, [('separators', (',', ':'))]) read back => True
+dumps int keys => '{"-2": "b", "1": "a", "30": "c"}'
+dumps float key => '{"2.5": "a"}'
+dumps 1.0 key => '{"1.0": "a"}'
+dumps bool key => '{"true": "a"}'
+dumps None key => '{"null": "a"}'
+dumps nan key => '{"NaN": 1}'
+dumps inf key allow_nan=False => RAISES ValueError Out of range float values are not JSON compliant: inf
+dumps tuple key => RAISES TypeError keys must be str, int, float, bool or None, not tuple
+dumps tuple key skipkeys => '{}'
+dumps bytes key => RAISES TypeError keys must be str, int, float, bool or None, not bytes
+dumps sort mixed keys => RAISES TypeError 
+dumps set => RAISES TypeError Object of type set is not JSON serializable
+dumps bytes => RAISES TypeError Object of type bytes is not JSON serializable
+dumps bytearray => RAISES TypeError Object of type bytearray is not JSON serializable
+dumps complex => RAISES TypeError Object of type complex is not JSON serializable
+dumps object => RAISES TypeError Object of type Pt is not JSON serializable
+dumps nested unserializable => RAISES TypeError Object of type complex is not JSON serializable
+dumps default => '{"a": 3}'
+dumps default returning unserializable => RAISES ValueError Circular reference detected
+dumps default str => '["1j",'
+dumps cls => '[{"x": 2}, [1, 3]]'
+dumps cls sort => '{"a": 2, "b": {"x": 1}}'
+dumps allow_nan=False nan => RAISES ValueError Out of range float values are not JSON compliant: nan
+dumps allow_nan=False -inf => RAISES ValueError Out of range float values are not JSON compliant: -inf
+dumps unknown kw => RAISES TypeError 
+dumps generator => RAISES TypeError Object of type generator is not JSON serializable
+dumps range => RAISES TypeError Object of type range is not JSON serializable
+dumps circular list => RAISES ValueError Circular reference detected
+dumps circular dict => RAISES ValueError Circular reference detected
+dumps circular unchecked => RAISES RuntimeError (recursion)
+dumps shared (not circular) => '[[1], [1]]'
+dumps subclass int => '5'
+dumps subclass list => '[1, 2]'
+dumps subclass dict => '{"a": 1}'
+JSONEncoder().encode => '{"a": [1]}'
+JSONEncoder(indent=1).encode => '[\n 1,\n [\n  2\n ]\n]'
+JSONEncoder().iterencode => '[1, "a"]'
+JSONEncoder().default => RAISES TypeError Object of type complex is not JSON serializable
+JSONEncoder separators attr => (', ', ': ', ',')
+dumps string top => '"\\u00c4\\n"'
+dumps string top no ascii => '"Ä\\n"'
+roundtrip VALS[0] => True
+roundtrip VALS[1] => True
+roundtrip VALS[2] => True
+roundtrip VALS[3] => True
+roundtrip VALS[4] => True
+roundtrip VALS[5] => True
+roundtrip VALS[6] => True
+roundtrip VALS[7] => True
+roundtrip VALS[8] => True
+roundtrip VALS[9] => True
+roundtrip VALS[10] => True
+roundtrip VALS[11] => True
+roundtrip VALS[12] => True
+roundtrip VALS[13] => True
+roundtrip VALS[14] => True
+roundtrip VALS[15] => True
+roundtrip VALS[16] => True
+roundtrip VALS[17] => True
+roundtrip VALS[19] => True
+roundtrip VALS[20] => True
+roundtrip VALS[21] => True
+roundtrip VALS[22] => True
+roundtrip VALS[23] => True
+roundtrip VALS[24] => True
+roundtrip VALS[25] => True
+roundtrip VALS[26] => True
+roundtrip VALS[27] => True
+roundtrip VALS[28] => True
+roundtrip VALS[29] => True
+roundtrip VALS[30] => True
+roundtrip VALS[31] => True
+roundtrip VALS[32] => True
+roundtrip VALS[33] => True
+roundtrip VALS[34] => True
+roundtrip VALS[35] => True
+roundtrip VALS[36] => True
+roundtrip VALS[37] => True
+roundtrip VALS[38] => True
+roundtrip VALS[39] => True
+roundtrip VALS[40] => True
+roundtrip VALS[41] => True
+roundtrip VALS[42] => True
+roundtrip VALS[43] => True

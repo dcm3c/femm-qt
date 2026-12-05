@@ -30,6 +30,7 @@ def _record(self, s):
 
 femm.FemmSession.callfemm = _record
 femm.FemmSession.callfemm_noeval = _record
+femm.FemmSession.callfemm_text = lambda self, s: (EMIT.append(s), "")[1]   # *_gettitle's transport
 
 
 def sentinels(kinds, which):

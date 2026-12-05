@@ -1,0 +1,210 @@
+diff --git a/femm-qt/micropython/micropython_embed/lib/re1.5/compilecode.c b/femm-qt/micropython/micropython_embed/lib/re1.5/compilecode.c
+index 513a155..674cf24 100644
+--- a/femm-qt/micropython/micropython_embed/lib/re1.5/compilecode.c
++++ b/femm-qt/micropython/micropython_embed/lib/re1.5/compilecode.c
+@@ -9,9 +9,15 @@
+ 
+ #define INSERT_CODE(at, num, pc) \
+     ((code ? memmove(code + at + num, code + at, pc - at) : 0), pc += num)
+-#define REL(at, to) (to - at - 2)
++// FEMM patch 24: a jump's offset is two bytes (little-endian), not one, so a
++// group may compile to more than 127 bytes. Upstream's one byte made any
++// larger repeated or alternated group "too complex", and femm-qt's re
++// (pylib/re) translates a pattern to whole-UTF-8-character form, which is
++// longer. A jump instruction is now 3 bytes: the opcode and the offset.
++#define REL(at, to) ((to) - (at) - 3)
+ #define EMIT(at, byte) (code ? (code[at] = byte) : (at))
+ #define EMIT_CHECKED(at, byte) (_emit_checked(at, code, byte, &err))
++#define EMIT_REL(at, val) (_emit_rel(at, code, val, &err))
+ #define PC (prog->bytelen)
+ 
+ static void _emit_checked(int at, char *code, int val, bool *err) {
+@@ -21,6 +27,15 @@ static void _emit_checked(int at, char *code, int val, bool *err) {
+     }
+ }
+ 
++// FEMM patch 24: a jump offset, two bytes
++static void _emit_rel(int at, char *code, int val, bool *err) {
++    *err |= val != (int16_t)val;
++    if (code) {
++        code[at] = (char)(val & 0xff);
++        code[at + 1] = (char)((val >> 8) & 0xff);
++    }
++}
++
+ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode)
+ {
+     char *code = sizecode ? NULL : prog->insts;
+@@ -113,30 +128,30 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode)
+         }
+         case '?':
+             if (PC == term) return NULL; // nothing to repeat
+-            INSERT_CODE(term, 2, PC);
++            INSERT_CODE(term, 3, PC);
+             if (re[1] == '?') {
+                 EMIT(term, RSplit);
+                 re++;
+             } else {
+                 EMIT(term, Split);
+             }
+-            EMIT_CHECKED(term + 1, REL(term, PC));
++            EMIT_REL(term + 1, REL(term, PC));
+             prog->len++;
+             term = PC;
+             break;
+         case '*':
+             if (PC == term) return NULL; // nothing to repeat
+-            INSERT_CODE(term, 2, PC);
++            INSERT_CODE(term, 3, PC);
+             EMIT(PC, Jmp);
+-            EMIT_CHECKED(PC + 1, REL(PC, term));
+-            PC += 2;
++            EMIT_REL(PC + 1, REL(PC, term));
++            PC += 3;
+             if (re[1] == '?') {
+                 EMIT(term, RSplit);
+                 re++;
+             } else {
+                 EMIT(term, Split);
+             }
+-            EMIT_CHECKED(term + 1, REL(term, PC));
++            EMIT_REL(term + 1, REL(term, PC));
+             prog->len += 2;
+             term = PC;
+             break;
+@@ -148,20 +163,21 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode)
+             } else {
+                 EMIT(PC, RSplit);
+             }
+-            EMIT_CHECKED(PC + 1, REL(PC, term));
+-            PC += 2;
++            EMIT_REL(PC + 1, REL(PC, term));
++            PC += 3;
+             prog->len++;
+             term = PC;
+             break;
+         case '|':
+             if (alt_label) {
+-                EMIT_CHECKED(alt_label, REL(alt_label, PC) + 1);
++                EMIT_REL(alt_label, REL(alt_label - 1, PC));
+             }
+-            INSERT_CODE(start, 2, PC);
++            INSERT_CODE(start, 3, PC);
+             EMIT(PC++, Jmp);
+-            alt_label = PC++;
++            alt_label = PC;
++            PC += 2;
+             EMIT(start, Split);
+-            EMIT_CHECKED(start + 1, REL(start, PC));
++            EMIT_REL(start + 1, REL(start, PC));
+             prog->len += 2;
+             term = PC;
+             break;
+@@ -179,7 +195,7 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode)
+     }
+ 
+     if (alt_label) {
+-        EMIT_CHECKED(alt_label, REL(alt_label, PC) + 1);
++        EMIT_REL(alt_label, REL(alt_label - 1, PC));
+     }
+     return err ? NULL : re;
+ }
+@@ -205,11 +221,14 @@ int re1_5_compilecode(ByteProg *prog, const char *re)
+     // Add code to implement non-anchored operation ("search"),
+     // for anchored operation ("match"), this code will be just skipped.
+     // TODO: Implement search in much more efficient manner
++    // (FEMM patch 24: two-byte offsets, little-endian)
+     prog->insts[prog->bytelen++] = RSplit;
+-    prog->insts[prog->bytelen++] = 3;
++    prog->insts[prog->bytelen++] = 4;
++    prog->insts[prog->bytelen++] = 0;
+     prog->insts[prog->bytelen++] = Any;
+     prog->insts[prog->bytelen++] = Jmp;
+-    prog->insts[prog->bytelen++] = -5;
++    prog->insts[prog->bytelen++] = (char)-7;
++    prog->insts[prog->bytelen++] = (char)0xff;
+     prog->len += 3;
+ 
+     prog->insts[prog->bytelen++] = Save;
+diff --git a/femm-qt/micropython/micropython_embed/lib/re1.5/dumpcode.c b/femm-qt/micropython/micropython_embed/lib/re1.5/dumpcode.c
+index d7781d8..74f5de6 100644
+--- a/femm-qt/micropython/micropython_embed/lib/re1.5/dumpcode.c
++++ b/femm-qt/micropython/micropython_embed/lib/re1.5/dumpcode.c
+@@ -14,18 +14,25 @@ void re1_5_dumpcode(ByteProg *prog)
+                 default:
+                         assert(0);
+ //                        re1_5_fatal("printprog");
+-                case Split:
+-                        printf("split %d (%d)\n", pc + (signed char)code[pc] + 1, (signed char)code[pc]);
+-                        pc++;
++                // FEMM patch 24: a jump's offset is two bytes, little-endian
++                case Split: {
++                        int off = (int16_t)((unsigned char)code[pc] | ((unsigned char)code[pc + 1] << 8));
++                        printf("split %d (%d)\n", pc + 2 + off, off);
++                        pc += 2;
+                         break;
+-                case RSplit:
+-                        printf("rsplit %d (%d)\n", pc + (signed char)code[pc] + 1, (signed char)code[pc]);
+-                        pc++;
++                }
++                case RSplit: {
++                        int off = (int16_t)((unsigned char)code[pc] | ((unsigned char)code[pc + 1] << 8));
++                        printf("rsplit %d (%d)\n", pc + 2 + off, off);
++                        pc += 2;
+                         break;
+-                case Jmp:
+-                        printf("jmp %d (%d)\n", pc + (signed char)code[pc] + 1, (signed char)code[pc]);
+-                        pc++;
++                }
++                case Jmp: {
++                        int off = (int16_t)((unsigned char)code[pc] | ((unsigned char)code[pc + 1] << 8));
++                        printf("jmp %d (%d)\n", pc + 2 + off, off);
++                        pc += 2;
+                         break;
++                }
+                 case Char:
+                         printf("char %c\n", code[pc++]);
+                         break;
+diff --git a/femm-qt/micropython/micropython_embed/lib/re1.5/re1.5.h b/femm-qt/micropython/micropython_embed/lib/re1.5/re1.5.h
+index b1ec01c..7596b55 100644
+--- a/femm-qt/micropython/micropython_embed/lib/re1.5/re1.5.h
++++ b/femm-qt/micropython/micropython_embed/lib/re1.5/re1.5.h
+@@ -136,7 +136,7 @@ struct Subject {
+ };
+ 
+ 
+-#define NON_ANCHORED_PREFIX 5
++#define NON_ANCHORED_PREFIX 7   // FEMM patch 24: two-byte jump offsets
+ #define HANDLE_ANCHORED(bytecode, is_anchored) ((is_anchored) ? (bytecode) + NON_ANCHORED_PREFIX : (bytecode))
+ #define RE15_CLASS_NAMED_CLASS_INDICATOR 0
+ 
+diff --git a/femm-qt/micropython/micropython_embed/lib/re1.5/recursiveloop.c b/femm-qt/micropython/micropython_embed/lib/re1.5/recursiveloop.c
+index 17ecea3..53faef3 100644
+--- a/femm-qt/micropython/micropython_embed/lib/re1.5/recursiveloop.c
++++ b/femm-qt/micropython/micropython_embed/lib/re1.5/recursiveloop.c
+@@ -41,18 +41,22 @@ recursiveloop(char *pc, const char *sp, Subject *input, const char **subp, int n
+ 			continue;
+ 		case Match:
+ 			return 1;
++		// FEMM patch 24: a jump's offset is two bytes, little-endian
+ 		case Jmp:
+-			off = (signed char)*pc++;
++			off = (int16_t)((unsigned char)pc[0] | ((unsigned char)pc[1] << 8));
++			pc += 2;
+ 			pc = pc + off;
+ 			continue;
+ 		case Split:
+-			off = (signed char)*pc++;
++			off = (int16_t)((unsigned char)pc[0] | ((unsigned char)pc[1] << 8));
++			pc += 2;
+ 			if(recursiveloop(pc, sp, input, subp, nsubp))
+ 				return 1;
+ 			pc = pc + off;
+ 			continue;
+ 		case RSplit:
+-			off = (signed char)*pc++;
++			off = (int16_t)((unsigned char)pc[0] | ((unsigned char)pc[1] << 8));
++			pc += 2;
+ 			if(recursiveloop(pc + off, sp, input, subp, nsubp))
+ 				return 1;
+ 			continue;

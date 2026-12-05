@@ -3463,6 +3463,37 @@ MLPutWait[s_] := Module[{ss, response},
 	];
 ]
 
+(* MLPutText: send a command and return its reply as text, exactly as sent. *)
+(* For the commands whose reply IS text (the eight GetTitle). MLPutWait rewrites *)
+(* every e as *^ for Mathematica's exponents and then ToExpression's the *)
+(* reply, which is right for a number and wrong for a path: *)
+(* C:/Claude/x.fem came back as C:/Claud*^/x.f*^m. *)
+MLPutText[s_] := Module[{response},
+	If[femmErrored, Abort[]];
+	If[femmSocket === Null, Print["not connected!"]; Return[]];
+	If[!femmLiveQ[],
+		femmDropHandles[];
+		mlinkResult = Null;
+		Print["connection to femm-qt lost (Java was restarted); call OpenFEMM[] again"];
+		Return[]
+	];
+	femmOut@println[StringReplace[s, "\\" -> "\\\\"]];
+	response = Quiet[femmIn@readLine[], Java::excptn];
+	If[response === Null || response === $Failed || !StringQ[response],
+		femmDropHandles[];
+		mlinkResult = Null;
+		Print["femm-qt closed the connection; call OpenFEMM[] again"];
+		Return[]
+	];
+	response = StringTrim[response, "\r"];
+	If[StringMatchQ[response, "error:*"],
+		femmErrored = True;
+		Message[OpenFEMM::femmerr, response];
+		FrontEndExecute[FrontEndToken["EvaluatorAbort"]]
+	];
+	mlinkResult = response
+]
+
 MLGet[] := Chop[mlinkResult, 10^(-14)]
 
 MLGetNC[] := mlinkResult
@@ -4331,14 +4362,14 @@ HOGridSnap[flag_]:=MLPut["ho_gridsnap(" <> Quote[flag] <> ")"]
 COGridSnap[flag_]:=MLPut["co_gridsnap(" <> Quote[flag] <> ")"]
 
 (* femm-qt additions -- see the usage messages above. *)
-MOGetTitle[]:=MLPutWait["mo_gettitle()"]
-EOGetTitle[]:=MLPutWait["eo_gettitle()"]
-HOGetTitle[]:=MLPutWait["ho_gettitle()"]
-COGetTitle[]:=MLPutWait["co_gettitle()"]
-MIGetTitle[]:=MLPutWait["mi_gettitle()"]
-EIGetTitle[]:=MLPutWait["ei_gettitle()"]
-HIGetTitle[]:=MLPutWait["hi_gettitle()"]
-CIGetTitle[]:=MLPutWait["ci_gettitle()"]
+MOGetTitle[]:=MLPutText["mo_gettitle()"]
+EOGetTitle[]:=MLPutText["eo_gettitle()"]
+HOGetTitle[]:=MLPutText["ho_gettitle()"]
+COGetTitle[]:=MLPutText["co_gettitle()"]
+MIGetTitle[]:=MLPutText["mi_gettitle()"]
+EIGetTitle[]:=MLPutText["ei_gettitle()"]
+HIGetTitle[]:=MLPutText["hi_gettitle()"]
+CIGetTitle[]:=MLPutText["ci_gettitle()"]
 MOSmooth[flag_]:=MLPut["mo_smooth(" <> Quote[flag] <> ")"]
 MOSnapGrid[flag_]:=MLPut["mo_gridsnap(" <> Quote[flag] <> ")"]
 EOSmooth[flag_]:=MLPut["eo_smooth(" <> Quote[flag] <> ")"]

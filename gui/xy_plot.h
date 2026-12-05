@@ -25,7 +25,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
-#include <QSettings>
+#include "femm_prefs.h"
 #include <QString>
 #include <QStringList>
 #include <QVBoxLayout>
@@ -39,13 +39,13 @@ constexpr int kDefaultPoints = 1500;
 
 // The prompt. Returns false if the user cancelled; otherwise fills plotType
 // (an index into `types`) and npts. The point count starts at the Preferences
-// value under settingsKey and is NOT written back: a count typed here is for
+// value of this physics' postprocessor and is NOT written back: a count typed here is for
 // this plot only, as in OF's CXYPlotDlg. Writing it back once let a test
 // script's 12 silently become the preference for every later plot. The title
 // and list label default to the contour plot's; the B-H curve plot passes its
 // own, as OF's one CXYPlotDlg did.
 inline bool prompt(QWidget *parent, const QStringList &types, int defaultType,
-                   const QString &settingsKey, int &plotType, int &npts,
+                   int physics, int &plotType, int &npts,
                    const QString &title = QString(),
                    const QString &listLabel = QString())
 {
@@ -62,7 +62,8 @@ inline bool prompt(QWidget *parent, const QStringList &types, int defaultType,
         ? QCoreApplication::translate("xyplot", "Quantity:") : listLabel, typeCombo);
 
     auto *nptsEdit = new PyLineEdit;
-    nptsEdit->setText(QSettings().value(settingsKey, kDefaultPoints).toString());
+    nptsEdit->setText(QString::number(femmprefs::getInt(femmprefs::postSection(physics),
+                                                        "PlotPoints", kDefaultPoints)));
     form->addRow(QCoreApplication::translate("xyplot", "Number of points:"), nptsEdit);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);

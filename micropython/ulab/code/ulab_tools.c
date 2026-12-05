@@ -334,13 +334,20 @@ mp_obj_t ulab_tools_restore_dims(ndarray_obj_t *ndarray, ndarray_obj_t *results,
     }
 
     if(keepdims == mp_const_true) {
-        results->ndim += 1;
+        // femm-qt (FEMM-MODIFICATIONS.md item 26): the result has the input's
+        // number of dimensions (the reduced one kept as 1), and its strides are
+        // ITS OWN item size's. Upstream took the input's: a float std of an
+        // int16 array was read 2 bytes apart where it was written 8 apart --
+        // np.std(I2, axis=0, keepdims=True) gave [3.56, -5e-298, 5e-247, ...]
+        // -- and an int16 argmax of a float array 8 apart where written 2.
+        // And ndim += 1 made a 1-D input's result 2-D, shape (0, 1).
+        results->ndim = ndarray->ndim;
         for(int8_t i = 0; i < ULAB_MAX_DIMS; i++) {
             results->shape[i] = ndarray->shape[i];
         }
         results->shape[_shape_strides.axis] = 1;
 
-        results->strides[ULAB_MAX_DIMS - 1] = ndarray->itemsize;
+        results->strides[ULAB_MAX_DIMS - 1] = results->itemsize;
         for(uint8_t i = ULAB_MAX_DIMS; i > 1; i--) {
             results->strides[i - 2] = results->strides[i - 1] * results->shape[i - 1];
         }

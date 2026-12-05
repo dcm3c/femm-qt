@@ -33,7 +33,7 @@ divided into `maxseg' segments.
 
 \item {\tt hi\_deleteselectedsegments} Delete selected segments.
 
-\item {\tt hi\_deleteselectedarcsegments} Delete selects arcs.
+\item {\tt hi\_deleteselectedarcsegments} Delete selected arcs.
 \end{itemize}
 
 
@@ -48,17 +48,17 @@ segments.
 \item {\tt hi\_selectnode(x,y)} Select the node closest to (x,y).
 Returns the coordinates of the selected node.
 
-\item {\tt hi\_selectlabel(x,y)} Select the label closet to (x,y).
+\item {\tt hi\_selectlabel(x,y)} Select the label closest to (x,y).
 Returns the coordinates of the selected label.
 
 \item {\tt hi\_selectarcsegment(x,y)} Select the arc segment closest to (x,y)
 
-\item {\tt hi\_selectgroup(n)} Select the n$^{th}$ group of nodes, segments, arc
+\item {\tt hi\_selectgroup(n)} Select the $n^{th}$ group of nodes, segments, arc
 segments and block labels. This function will clear all previously selected
 elements and leave the edit mode in 4 (group)
 
 \item{\tt hi\_selectcircle(x,y,R,editmode)} selects objects within a circle of radius
-R centered at (x,y).  If only x, y, and R paramters are given, the current
+R centered at (x,y).  If only x, y, and R parameters are given, the current
 edit mode is used.  If the editmode parameter is used, 0 denotes nodes, 1 denotes segments,
 2 denotes block labels, 3 denotes arcs, and 4 specifies that all entity types are to be selected.
 
@@ -93,7 +93,7 @@ label.
 A member of group number \texttt{group}
 
 \item {\tt hi\_setsegmentprop("propname", elementsize, automesh, hide, group,
-"inconductor")} Set the select segments to have:
+"inconductor")} Set the selected segments to have:
 
 Boundary property \texttt{"propname"}
 
@@ -104,8 +104,8 @@ Local element size along segment no greater than
 \texttt{elementsize}, 1 = mesher automatically chooses mesh size along the
 selected segments
 
-\texttt{hide}: 0 = not hidden in post-processor, 1 == hidden in post
-processor
+\texttt{hide}: 0 = not hidden in post-processor, 1 = hidden in
+post-processor
 
 A member of group number \texttt{group}
 
@@ -122,17 +122,17 @@ per element
 
 Boundary property \texttt{"propname"}
 
-\texttt{hide}: 0 = not hidden in post-processor, 1 == hidden in post
-processor
+\texttt{hide}: 0 = not hidden in post-processor, 1 = hidden in
+post-processor
 
 A member of group number \texttt{group}
 
 A member of the conductor specified by the string
-\texttt{"inconductor".} If the segment is not part of a conductor,
+\texttt{"inconductor".} If the arc segment is not part of a conductor,
 this parameter can be specified as
 \texttt{"<None>"}.
 
-\item{\tt hi\_setgroup(n)} Set the group associated of the selected items to n
+\item{\tt hi\_setgroup(n)} Set the group associated with the selected items to n
 
 \end{itemize}
 
@@ -144,23 +144,28 @@ definition. The \texttt{units} parameter specifies the units used
 for measuring length in the problem domain. Valid \texttt{"units"}
 entries are
 \texttt{"inches"}, \texttt{"millimeters"}, \texttt{"centimeters"},
-\texttt{"mils"}, \texttt{"meters}, and \texttt{"micrometers"}. Set
-\texttt{problemtype} to \texttt{"planar"} for a 2-D planar problem, or to
+\texttt{"mils"}, \texttt{"meters"}, and \texttt{"micrometers"}. Set
+the parameter \texttt{type} to \texttt{"planar"} for a 2-D planar problem, or to
 \texttt{"axi"} for an axisymmetric problem. The \texttt{precision} parameter
 dictates the precision required by the solver. For example, entering
 \texttt{1.E-8} requires the RMS of the residual to be less than 10$^{ - 8}$.
+A precision looser than \texttt{1.E-8} (or 0) is not an error, but it is
+quietly tightened to \texttt{1.E-8}, and one tighter than \texttt{1.E-16}
+is raised to \texttt{1.E-16}; a looser precision is not a good idea in
+any case.
 A fourth parameter, representing the depth of the problem in the
-into-the-page direction for 2-D planar problems, can also be specified
+into-the-page direction, can also be specified
 for planar problems. A fifth parameter represents the minimum angle constraint sent to the mesh generator.
 The sixth parameter indicates the solution from the previous time step
 to be used in time-transient problems. The seventh parameter is the time step assumed
 for time transient problems.
 
 \item {\tt hi\_analyze(flag)} runs \texttt{hsolv} to solve the problem. The
-\texttt{flag} parameter controls whether the hsolve window is visible or
-minimized. For a visible window, either specify no value for
-\texttt{flag} or specify 0. For a minimized window, \texttt{flag}
-should be set to 1.
+\texttt{flag} parameter controls whether the {\tt Solver} progress window is
+shown. To show it, either specify no value for
+\texttt{flag} or specify 0. To run the solver with no window, \texttt{flag}
+should be set to 1. If the solver fails, an error is raised that gives its
+exit code; the codes are listed under {\em When an analysis fails} in Section~\ref{solverexitcodes}.
 
 \item {\tt hi\_loadsolution()} loads and displays the solution corresponding to the
 current geometry.
@@ -169,7 +174,7 @@ current geometry.
 heat flow input file upon which scripting commands are to act. If
 more than one heat flow input file is being edited at a time,
 this command can be used to switch between files so that the
-mutiple files can be operated upon programmatically via Python. {\tt
+multiple files can be operated upon programmatically via Python. {\tt
 documentname} should contain the name of the desired document as
 it appears on the window's title bar.
 
@@ -222,7 +227,7 @@ arc segments, 4- group
 
 \item{\tt hi\_createradius(x, y, r)} turns a corner located at {\tt (x,y)} into a curve of radius {\tt r}.
 
-\item \texttt{hi\_moverotate(bx,by,shiftangle (editaction))}
+\item \texttt{hi\_moverotate(bx,by,shiftangle,(editaction))}
 
 \texttt{bx, by} -- base point for rotation
 
@@ -282,7 +287,7 @@ parameter.
 \item \texttt{hi\_zoomin()} zoom in by a factor of 200{\%}.
 
 \item \texttt{hi\_zoom(x1,y1,x2,y2)} Set the display area to be from the bottom left
-corner specified by \texttt{(x1,y1}) to the top right corner
+corner specified by \texttt{(x1,y1)} to the top right corner
 specified by \texttt{(x2,y2)}.
 \end{itemize}
 
@@ -292,8 +297,8 @@ specified by \texttt{(x2,y2)}.
 
 \item \texttt{hi\_hidegrid()} Hide the grid points.
 
-\item \texttt{hi\_gridsnap("flag")} Setting flag to ''on'' turns on snap to grid,
-setting flag to "off"turns off snap to grid.
+\item \texttt{hi\_gridsnap("flag")} Setting flag to \texttt{"on"} turns on snap to grid;
+setting flag to \texttt{"off"} turns off snap to grid.
 
 \item \texttt{hi\_setgrid(density,"type")} Change the grid spacing. The density
 parameter specifies the space between grid points, and the type
@@ -321,7 +326,7 @@ parameter is set to \texttt{"cart"} for Cartesian coordinates or
 \item \texttt{hi\_getmaterial("materialname")} fetches the material specified by \texttt{materialname} 
 from the materials library.
 
-\item \texttt{hi\_addmaterial("materialname", kx, ky, qv, kt)} adds a new material with
+\item \texttt{hi\_addmaterial("materialname", kx, ky, qv, kt)} adds a new material
 called \texttt{"materialname"} with the material properties:
 
 \texttt{kx} Thermal conductivity in the x- or r-direction.
@@ -347,10 +352,10 @@ desired temperature and all other parameters to zero.
 {\tt Tinf} to the desired external temperature and set {\tt BdryFormat} to 2.  Heat flux {\tt qs} is also honored with this boundary
 condition type, i.e. can model convection + flux.
 \item For a Radiation boundary condition, set {\tt beta} equal to the desired emissivity and {\tt TinfRad} to the 
-desired external temperature and set {\tt BdryFormat} to 3. Also includes a convection contribution and heat , so {\tt h} and {\tt Tinf} that define convection and specified heat flux {\tt qs} are also honored with this BC type.  If no {\tt TinfRad} is specified, it is assumed that {\tt Tinf} applies to both convection and radiation portions.
+desired external temperature and set {\tt BdryFormat} to 3. This type also includes convection and heat-flux contributions, so {\tt h}, {\tt Tinf} and {\tt qs} are also honored with this boundary condition type.  If no {\tt TinfRad} is specified, {\tt Tinf} applies to both the convection and radiation portions.
 \item For a ``Periodic'' boundary condition, set {\tt BdryFormat} to 4 and set all other
 parameters to zero.
-\item For an ``Anti-Perodic'' boundary condition, set {\tt BdryFormat} to 5 set all other
+\item For an ``Anti-Periodic'' boundary condition, set {\tt BdryFormat} to 5 and set all other
 parameters to zero.
 \end{itemize}
 
@@ -367,14 +372,14 @@ prescribed heat flux and 1 for prescribed temperature.
 named \texttt{"boundpropname"}.
 
 \item \texttt{hi\_deleteconductor("conductorname")} deletes the conductor named
-\texttt{conductorname}.
+\texttt{"conductorname"}.
 
 \item \texttt{hi\_deletepointprop("pointpropname")} deletes the point property named
 \texttt{"pointpropname"}
 
 \item \texttt{hi\_modifymaterial("BlockName",propnum,value)} This function allows for
 modification of a material's properties without redefining the
-entire material (e.g. so that current can be modified from run to
+entire material (e.g. so that the heat generation can be changed from run to
 run). The material to be modified is specified by
 \texttt{"BlockName"}. The next parameter is the number of the
 property to be set. The last number is the value to be applied to
@@ -386,7 +391,7 @@ propnum & Symbol &  Description \\ \hline
  0 & \texttt{BlockName} & Name of the material \\
  1 & \texttt{kx} & x (or r) direction thermal conductivity \\
  2 & \texttt{ky} & y (or z) direction thermal conductivity \\
- 3 & \texttt{qs} & Volume heat generation \\
+ 3 & \texttt{qv} & Volume heat generation \\
  4 & \texttt{kt} & Volumetric heat capacity 
 \end{tabular}
 
@@ -403,7 +408,7 @@ The various properties that can be modified are listed below:
  1 & \texttt{BdryFormat} & Type of boundary condition:\\
    &   &
    \begin{tabular}{lll}
-   0 & = & Prescribed temperature \\
+   0 & = & Fixed temperature \\
    1 & = & Heat Flux \\
    2 & = & Convection \\
    3 & = & Radiation \\
@@ -444,7 +449,7 @@ The various properties that can be modified are listed below:
   0 & \texttt{ConductorName} & Name of the conductor property \\
   1 & \texttt{Tc} &  Conductor temperature \\
   2 & \texttt{qc} &  Total conductor heat flux \\
-  3 & \texttt{ConductorType} & 0 = Prescribed heat flow, 1 = Prescribed temperature
+  3 & \texttt{ConductorType} & 0 = Prescribed heat flux, 1 = Prescribed temperature
 \end{tabular}
 
 \item \texttt{hi\_addtkpoint("materialname",T,k)} adds
@@ -468,12 +473,10 @@ view to the file specified by \texttt{"filename"}.  As with
 compatibility but does nothing: femm-qt has no metafile output. Use
 \texttt{hi\_savebitmap} to save a picture of the current view.
 
-\item \texttt{hi\_refreshview()} Redraws the current view.
-
 \item \texttt{hi\_close()} closes the preprocessor window and
 destroys the current document.
 
-\item \texttt{hi\_shownames(flag)} This function allow the user to display or hide the
+\item \texttt{hi\_shownames(flag)} This function allows the user to display or hide the
 block label names on screen. To hide the block label names,
 \texttt{flag} should be 0. To display the names, the parameter
 should be set to 1.
@@ -483,14 +486,14 @@ should be set to 1.
 \item{\tt hi\_savedxf("filename")} This function saves geometry information in a dxf file specified by {\tt "filename"}.
 
 \item{\tt hi\_defineouterspace(Zo,Ro,Ri)} defines
-an axisymmetric external region to be used in conjuction with the
+an axisymmetric external region to be used in conjunction with the
 Kelvin Transformation method of modeling unbounded problems.  The
 {\tt Zo} parameter is the z-location of the origin of the outer region,
 the {\tt Ro} parameter is the radius of the outer region, and the {\tt
 Ri} parameter is the radius of the inner region ({\em i.e.} the region of
-interest). In the exterior region, the permeability varies as a function of
+interest). In the exterior region, the thermal conductivity varies as a function of
 distance from the origin of the external region.  These parameters
-are necessary to define the permeability variation in the external
+are necessary to define the thermal conductivity variation in the external
 region.
 
 \item{\tt hi\_attachouterspace()} marks all
@@ -541,16 +544,21 @@ carries exactly one underscore, the one after the two-letter prefix.
 
 \begin{tabular}{ll}
 \texttt{type} & Integral \\ \hline
- 0 & Temperature difference ($G \cdot t$) \\
+ 0 & Temperature drop ($G \cdot t$) \\
  1 & Heat flux through the contour ($F \cdot n$) \\
  2 & Contour length \\
  3 & Average Temperature \\
 \end{tabular}
 
-This integral returns either 1 or 2 values, depending on the
-integral type, $e.g.:$
+This integral always returns two values: the temperature drop and zero
+(type 0), the total heat flux and its average over the contour (type 1),
+the contour length and the swept or extruded surface area (type 2), or the
+average temperature and the surface area it is taken over (type 3),
+{\em e.g.}:
 
-\texttt{Ftot, Favg = ho\_lineintegral(2)}
+\texttt{Ftot, Favg = ho\_lineintegral(1)}
+
+Integrals of the field are exact for the computed solution, integrated element by element, and are taken just to the left of the contour as it was drawn; on the outer boundary of a model, draw the contour with the model on its left or the result is zero (the {\em Line Integrals} section of the postprocessor).
 
 \item \texttt{ho\_blockintegral(type)} Calculate a block integral for the selected
 blocks
@@ -564,7 +572,9 @@ blocks
  4 & Average $G$ over the block \\
 \end{tabular}
 
-Returns one or two floating point values as results, $e.g$.:
+Returns two floating point values: the $x$ (or $r$) and $y$ (or $z$)
+components for the vector-valued types 3 and 4, and the value followed by
+zero for types 0, 1 and 2, {\em e.g.}:
 
 \texttt{Gx, Gy = ho\_blockintegral(4)}
 
@@ -573,7 +583,7 @@ The return values, in order, are:
 
 \begin{tabular}{ll}
 \texttt{Symbol} &  Definition \\ \hline
-\texttt{V} & Temperature \\
+\texttt{T} & Temperature \\
 \texttt{Fx} & x- or r- direction component of heat flux density \\
 \texttt{Fy} & y- or z- direction component of heat flux density \\
 \texttt{Gx} & x- or r- direction component of temperature gradient \\
@@ -600,22 +610,22 @@ for PlotType are:
 
 \begin{tabular}{ll}
 \texttt{PlotType} &  Definition \\ \hline
- 0 & \texttt{V (Temperature)} \\
- 1 & \texttt{$\vert$D$\vert$ (Magnitude of heat flux density)} \\
- 2 & \texttt{D . n (Normal heat flux density)} \\
- 3 & \texttt{D . t (Tangential heat flux density)} \\
- 4 & \texttt{$\vert$E$\vert$ (Magnitude of field intensity)} \\
- 5 & \texttt{E . n (Normal field intensity)} \\
- 6 & \texttt{E . t (Tangential field intensity)}
+ 0 & \texttt{T (Temperature)} \\
+ 1 & \texttt{$\vert$F$\vert$ (Magnitude of heat flux density)} \\
+ 2 & \texttt{F . n (Normal heat flux density)} \\
+ 3 & \texttt{F . t (Tangential heat flux density)} \\
+ 4 & \texttt{$\vert$G$\vert$ (Magnitude of temperature gradient)} \\
+ 5 & \texttt{G . n (Normal temperature gradient)} \\
+ 6 & \texttt{G . t (Tangential temperature gradient)}
 \end{tabular}
 
 
-For example, if one wanted to plot $V $ to the screen with 200 points evaluated
+For example, if one wanted to plot $T$ to the screen with 200 points evaluated
 to make the graph, the command would be: \newline
 \texttt{ho\_makeplot(0,200) } \newline
 To write the data to disk instead of plotting it, the command would be of
 the form:\texttt{ } \newline
-\texttt{ho\_makeplot(0,200,"c:temp.txt")} \newline
+\verb+ho_makeplot(0,200,"c:\\temp\\temp.txt")+ \newline
 
 
 \item \texttt{ho\_getprobleminfo() }Returns info on problem description. Returns three
@@ -645,10 +655,8 @@ block labels that are members of group n. If no number is specified
 
 \item \texttt{ho\_selectconductor("name")} Selects all nodes, segments, and arc
 segments that are part of the conductor specified by the string
-\texttt{("name")}. This command is used to select conductors for the
-purposes of the ``weighted stress tensor'' force and torque
-integrals, where the conductors are points or surfaces, rather than
-regions ({\em i.e.} can't be selected with \texttt{ho\_selectblock}).
+\texttt{("name")}. A conductor is made of points or surfaces rather than
+regions, so it can't be selected with \texttt{ho\_selectblock}.
 
 \item \texttt{ho\_addcontour(x,y) }Adds a contour point at\texttt{ (x,y). }If this is
 the first point then it starts a contour, if there are existing
@@ -667,13 +675,13 @@ zero. If there are less than two points defined in the contour,
 this command is ignored.
 
 \item \texttt{ho\_selectpoint(x,y)} Adds a contour point at the closest input point to
-\texttt{(x,y).} If the selected point and a previous selected points lie at
+\texttt{(x,y).} If the selected point and a previously selected point lie at
 the ends of an arcsegment, a contour is added that traces along the
-arcsegment. The \texttt{selectpoint} command has the same
+arcsegment. The \texttt{ho\_selectpoint} command has the same
 functionality as the left-button-click contour point selection when
 the program is running in interactive mode.
 
-\item \texttt{ho\_clearcontour()} Clear a prevously defined contour
+\item \texttt{ho\_clearcontour()} Clear a previously defined contour
 
 \item \texttt{ho\_clearblock()} Clear block selection
 \end{itemize}
@@ -716,18 +724,18 @@ smoothing.
 
 \item \texttt{ho\_hidegrid()} Hide the grid points.
 
-\texttt{ho\_gridsnap("flag")} Setting flag to ''on'' turns on snap to grid,
-setting flag to "off" turns off snap to grid.
+\item \texttt{ho\_gridsnap("flag")} Setting flag to \texttt{"on"} turns on snap to grid;
+setting flag to \texttt{"off"} turns off snap to grid.
 
 \item \texttt{ho\_setgrid(density,"type")} Change the grid spacing. The density
 parameter specifies the space between grid points, and the type
 parameter is set to \texttt{"cart"} for Cartesian coordinates or
 \texttt{"polar"} for polar coordinates.
 
-\item \texttt{ho\_hidedensityplot()} hides the heat flux density plot.
+\item \texttt{ho\_hidedensityplot()} hides the density plot.
 
 \item \texttt{ho\_showdensityplot(legend,gscale,type,upper,lower)} Shows the
-heat flux density plot with options:
+density plot with options:
 
 \texttt{legend} Set to 0 to hide the plot legend or 1 to show the plot
 legend.
@@ -744,14 +752,14 @@ plots the magnitude of $F$, and 2 plots the magnitude of $G$
 
 \item \texttt{ho\_hidecontourplot()} Hides the contour plot.
 
-\item \texttt{ho\_showcontourplot(numcontours,lower{\_}V,upper{\_}V)} shows the
-$V$ contour plot with options:
+\item \texttt{ho\_showcontourplot(numcontours,lower{\_}T,upper{\_}T)} shows the
+temperature contour plot with options:
 
-\texttt{numcontours} Number of equipotential lines to be plotted.
+\texttt{numcontours} Number of isotherms to be plotted.
 
-\texttt{upper{\_}V} Upper limit for contours.
+\texttt{upper{\_}T} Upper limit for contours.
 
-\texttt{lower{\_}V} Lower limit for contours.
+\texttt{lower{\_}T} Lower limit for contours.
 
 If \texttt{numcontours} is -1 all parameters are ignored and
 default values are used, \\ e.g. \texttt{ho\_showcontourplot(-1)}
@@ -760,20 +768,20 @@ default values are used, \\ e.g. \texttt{ho\_showcontourplot(-1)}
 controls the display of vectors denoting the field strength and
 direction. The parameters taken are the \texttt{type} of plot,
 which should be set to 0 for no vector plot, 1 for heat flux density
-$F$, and 2 for temperature gradient $G$. The \texttt{scalefactor}
-determines the relative length of the vectors. If the scale is set
-to 1, the length of the vectors are chosen so that the highest flux
-density corresponds to a vector that is the same length as the
-current grid size setting.
+$F$, and 2 for temperature gradient $G$. The \texttt{scalefactor} argument
+is accepted for compatibility but has no effect: arrows are drawn with a
+fixed length on a regular grid across the visible view, pointing in the
+field direction and coloured by field magnitude using the density-plot
+colour scale.
 
-\item{\tt ho\_minimize()} minimizes the active heat flow input view.
+\item{\tt ho\_minimize()} minimizes the active heat flow output view.
 
-\item{\tt ho\_maximize()} maximizes the active heat flow input view.
+\item{\tt ho\_maximize()} maximizes the active heat flow output view.
 
-\item{\tt ho\_restore()} restores the active heat flow input view from a
+\item{\tt ho\_restore()} restores the active heat flow output view from a
  minimized or maximized state.
 
-\item{\tt ho\_resize(width,height)} resizes the active heat flow input
+\item{\tt ho\_resize(width,height)} resizes the active heat flow output
  window client area to width $\times$ height.
 
 \end{itemize}
@@ -802,7 +810,7 @@ nothing special.
 compatibility but does nothing: femm-qt has no metafile output. Use
 \texttt{ho\_savebitmap} to save a picture of the current view.
 
-\item \texttt{ho\_shownames(flag)} This function allow the user to display or hide the
+\item \texttt{ho\_shownames(flag)} This function allows the user to display or hide the
 block label names on screen. To hide the block label names,
 \texttt{flag} should be 0. To display the names, the parameter
 should be set to 1.
@@ -818,7 +826,7 @@ should be set to 1.
         \item Index of third element node
         \item x (or r) coordinate of the element centroid
         \item y (or z) coordinate of the element centroid
-        \item element area using the length unit defined for the problem
+        \item element area, in the square of the length unit defined for the problem
         \item group number associated with the element
     \end{enumerate}
 \medskip\noindent
@@ -828,7 +836,13 @@ where the script runs.  Called from a language binding over the IPC connection,
 the values arrive as a single flat array and the binding wrapper reshapes them
 into the matrix described below.  Called from a script running inside FEMM
 itself, the function returns that matrix directly, as a numpy array --- there is
-nothing to reshape.  Either way the values, their order and their units are the
+nothing to reshape.  The one exception is {\tt *\_getallelements}: inside FEMM
+it returns a tuple of four arrays, {\tt conn, ctr, area, grp =
+ho\_getallelements()}, where {\tt conn} is an $N \times 3$ integer array of
+1-based node indices, {\tt ctr} an $N \times 2$ array of centroid coordinates,
+{\tt area} a vector of $N$ element areas and {\tt grp} a vector of $N$ integer
+group numbers.  Over the IPC connection the same data arrive as the
+$N \times 7$ matrix described below.  Either way the values, their order and their units are the
 same.  Mesh node indices are {\bf 1-based}, matching {\tt *\_getnode} and
 {\tt *\_getelement}.  (Note that the element records inside a solution file are
 0-based; the scripting interface adds one on the way out.)  Quantities that can
@@ -840,10 +854,17 @@ complex; everything else comes back real.
 an $N \times 2$ matrix, one row per node: $x_k, y_k$.  Much faster than calling
 {\tt ho\_getnode} in a loop.
 
-\item{\tt ho\_getallelements()} Returns data for {\em all} mesh elements as an
-$N \times 7$ matrix.  Each row holds the same seven fields, in the same order,
-as {\tt ho\_getelement}: the three node indices, the centroid coordinates, the
-element area and the group number.
+\item{\tt ho\_getallelements()} Returns data for {\em all} mesh elements as
+four arrays, {\tt conn, ctr, area, grp = ho\_getallelements()}:
+{\tt conn} is an $N \times 3$ integer array of node indices (1-based),
+{\tt ctr} an $N \times 2$ array of centroid coordinates, {\tt area} the $N$
+element areas, and {\tt grp} the $N$ group numbers (integers).  These are
+the same fields as {\tt ho\_getelement}.  The indices stay integers so that
+{\tt numpy.take(x, conn[:,0]-1)} works directly.  (Through a language
+binding over the IPC connection the result arrives instead as an
+$N \times 7$ matrix, each row holding the same seven fields, in the same
+order, as {\tt ho\_getelement}: the three node indices, the centroid
+coordinates, the element area and the group number.)
 
 \item{\tt ho\_getallf()} Returns the heat flux density $F$ for {\em all} mesh
 elements as an $N \times 2$ matrix, one row per element: $F_x, F_y$.  The value

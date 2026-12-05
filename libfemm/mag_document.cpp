@@ -146,7 +146,7 @@ bool MagDocument::OpenDocument(const std::string &pathname)
         if (_strnicmp(q, "[lengthunits]", 13) == 0) {
             v = StripKey(s);
             sscanf(v, "%s", q);
-            if (_strnicmp(q, "inches", 6) == 0) LengthUnits = 0;
+            if (_strnicmp(q, "inches", 2) == 0) LengthUnits = 0;
             else if (_strnicmp(q, "millimeters", 11) == 0) LengthUnits = 1;
             else if (_strnicmp(q, "centimeters", 1) == 0) LengthUnits = 2;
             else if (_strnicmp(q, "mils", 4) == 0) LengthUnits = 4;
@@ -512,8 +512,19 @@ bool MagDocument::OpenDocument(const std::string &pathname)
 
     fclose(fp);
 
-    // Handle old files where depth wasn't defined
-    if (Depth < 0) Depth = 1.0;
+    // A v3.2 file has no [Depth]: make it 1 meter in the model's units,
+    // because 3.2 did all its calculations per meter (as FEMM 4.2 did, and
+    // as the electrostatics, heat and current-flow readers do).
+    if (Depth == -1) {
+        switch (LengthUnits) {
+            case 1:  Depth = 1000.0; break;          // mm
+            case 2:  Depth = 100.0; break;           // cm
+            case 3:  Depth = 1.0; break;             // m
+            case 4:  Depth = 1000.0 / 0.0254; break; // mils
+            case 5:  Depth = 1.e6; break;            // microns
+            default: Depth = 1.0 / 0.0254; break;    // inches
+        }
+    }
 
     filePath = pathname;
     return true;

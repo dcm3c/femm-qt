@@ -1,7 +1,7 @@
 %------------------------------------------------------------------------------------
 \section{Current Flow Preprocessor}
 
-The preprocessor is used for drawing the problems geometry, defining
+The preprocessor is used for drawing the problem's geometry, defining
 materials, and defining boundary conditions. The process of construction of current
 flow problems is mechanically nearly identical to the construction of
 magnetics problems--refer to Sections~\ref{pencil} through~\ref{coffee} for
@@ -39,7 +39,7 @@ drop box allows the user to choose from a 2-D planar problem (the
 \texttt{Axisymmetric} selection).
 
 \item{\tt Precision}. The
-number in this edit box specifies the stopping criteria for the
+number in this edit box specifies the stopping criterion for the
 linear solver. The linear algebra problem could be represented by:
 
 \begin{displaymath}
@@ -50,13 +50,15 @@ M x = b
 where $M$ is a square matrix, $b$ is a vector, and $x$ is a vector of
 unknowns to be determined. The solver precision value determines the maximum
 allowable value for $\vert \vert b - Mx\vert \vert / \vert \vert b\vert
-\vert $. The default value is $10^{ - 8}$.
+\vert $. The default value is $10^{ - 8}$.  A looser value than this (or
+zero) is quietly tightened to $10^{-8}$; it is not an error, but a looser
+precision is not a good idea in any case.
 
 \item{\tt Depth}. If a Planar
 problem is selected, this edit box becomes enabled. This value is
 the length of the geometry in the ``into the page'' direction. This
 value is used for scaling integral results in the post processor
-(e.g. force, inductance, etc.) to the appropriate length. The units
+(e.g. current, power, force, etc.) to the appropriate length. The units
 of the Depth selection are the same as the selected length units.
 
 \item{\tt Min Angle (deg)}.  The entry in this box is used as a
@@ -68,7 +70,7 @@ terminate (assuming infinite precision arithmetic -- the mesh generator may
 fail to terminate if you run out of precision).  In practice, the
 algorithm often succeeds for minimum angles up to 33.8 degrees.
 For highly refined meshes, however, it may be necessary to reduce
-the minimum angle to well below 20 to avoid problems associated
+the minimum angle to well below 20 degrees to avoid problems associated
 with insufficient floating-point precision.  The edit box will accept
 values between 1 and 33.8 degrees.
 
@@ -145,7 +147,7 @@ The \texttt{Boundary Properties} dialog box is used to specify the
 properties of line segments or arc segments that are to be
 boundaries of the solution domain. When a new boundary property is
 added or an existing property modified, the \texttt{Boundary
-Property} dialog pictured in Figure~\ref{cfig9} appears.
+Properties} dialog pictured in Figure~\ref{cfig9} appears.
 
 \begin{figure}[htbp]
 \centerline{\includegraphics[scale=\dlgscale,max width=\textwidth]{cd3}}
@@ -163,7 +165,8 @@ specifies the boundary condition type, and the dialog shows only the
 parameters that belong to the selected type. Currently, FEMM supports the
 following types of boundaries: Fixed Voltage, Mixed BC, Surface Current
 Density, Periodic, and Anti-Periodic. These boundary conditions are
-described in detail in Section~\ref{bcsection}.
+analogous to the electrostatic ones described in Section~\ref{bcsection},
+with Surface Current Density taking the place of Surface Charge Density.
 
 \subsubsection{Materials Properties}
 
@@ -228,23 +231,25 @@ a lossy dielectric, this value is considered to be the amplitude of complex perm
 
 A common way of describing lossy dielectrics is via the ``loss tangent''.
 Losses can be considered as resulting from a complex-valued electrical permittivity.
-If the complex-valued permittivity is defined as:
+If the complex-valued permittivity in the x direction is defined as:
 \begin{equation}
-\epsilon = \left| \epsilon \right| \left( \cos \phi - j \sin \phi \right)
+\epsilon_x = \left| \epsilon_x \right| \left( \cos \delta_x - j \sin \delta_x \right)
+= \left| \epsilon_x \right| e^{-j \delta_x}
 \end{equation}
-The loss tangent is then defined as:
-\begin{equation} \mbox{loss tangent} = \frac{\sin \phi}{\cos \phi} \end{equation}
+The loss tangent in the x direction is then defined as:
+\begin{equation} \mbox{loss tangent} = \tan \delta_x = \frac{\sin \delta_x}{\cos \delta_x} \end{equation}
+and likewise $\epsilon_y$ and $\tan \delta_y$ in the y direction.
 The loss tangent is entered separately for each direction, in the
 {\tt Loss Tangent, tan $\delta$x} and {\tt Loss Tangent, tan $\delta$y}
 boxes.
 
-For material that are also conductive, FEMM combines the defined conductivity, permittivity,
+For materials that are also conductive, FEMM combines the defined conductivity, permittivity,
 and loss tangent to obtain the complex-valued effective electrical conductivities:
 \begin{eqnarray}
-\sigma_{x,eff} & = & \sigma_x + j \omega \epsilon_o \epsilon_x e^{-j \phi} \\ \nonumber
-\sigma_{y,eff} & = & \sigma_y + j \omega \epsilon_o \epsilon_y e^{-j \phi}
+\sigma_{x,eff} & = & \sigma_x + j \omega \epsilon_o \epsilon_x e^{-j \delta_x} \nonumber \\
+\sigma_{y,eff} & = & \sigma_y + j \omega \epsilon_o \epsilon_y e^{-j \delta_y}
 \end{eqnarray}
-which takes into account resistive losses and addition dielectric losses due to the
+which takes into account resistive losses and additional dielectric losses due to the
 definition of a non-zero loss tangent.
 
 \subsubsection{Material Library}
@@ -270,21 +275,23 @@ A number of different options are available via a mouse button right-click
 when the cursor is located on top of a material or folder. Materials can be
 edited by double-clicking on the desired material.
 
-Material from other material libraries or models can be imported by selecting
+Materials from other material libraries or models can be imported by selecting
 the ``Import Materials'' option from the right-button menu that appears when
 the pointer is over the root-level folder of either the Library or Model
 materials lists.
 
-The materials library should be located in the same directory as
-the FEMM executable files, under the filename \texttt{condlib.dat}.
-If you move the materials library, FEMM will not be able to find it.
+The library is kept as described for magnetics in
+Section~\ref{matlib_section}: FEMM ships a read-only copy, \texttt{condlib.dat},
+beside its executable files, and the first time you press OK in this dialog
+your own copy is written to your personal FEMM directory and used from then
+on.
 
 \subsubsection{Conductor Properties}
 
 The purpose of the conductor properties is mainly to allow the user to apply
 constraints on the total amount of current flowing in and out of a surface.
 Alternatively, conductors with a fixed voltage can be defined, and the
-program will compute the total current flow through the during the
+program will compute the total current flow through the conductor during the
 solution process.
 
 For fixed voltages, one could alternatively apply a \texttt{Fixed
@@ -378,8 +385,8 @@ Sections~\ref{tape} through~\ref{scissors} for this information.
 \subsection{Contour Plot}
 
 One of the most useful ways to get a subjective feel for a solution
-is by plotting the eqipotentials of voltage. The number and type of equipotential
-lines to be plotted can be altered using the Contours Plot icon in
+is by plotting the equipotentials of voltage. The number and type of equipotential
+lines to be plotted can be altered using the Contour Plot icon in
 the Graph Mode section of the toolbar (see Figure~\ref{cfig17}). The
 Contour Plot icon is the icon with the black contours.
 
@@ -398,10 +405,10 @@ Density plots are also a useful way to get a quick feel for the
 voltage, current density, etc., in various parts of the model. By default,
 a density plot denoting voltage is displayed when the postprocessor first starts.
 (This behavior can be changed via Edit|Preferences on the main menu).
-However, the plot can be displayed by pressing the ``spectrum'' button in
+The plot can be changed or turned off by pressing the ``spectrum'' button in
 the Graph Mode section of the toolbar (see Figure~\ref{cfig17}). A
-dialog the pops up that allows the user to turn density plotting
-on.
+dialog then pops up that allows the user to turn density plotting
+on or off.
 
 The user can select between density plots of voltage or the magnitude of
 voltage gradient or current density. The solution at each
@@ -413,8 +420,11 @@ either the minimum and maximum densities or user-specified bounds.
 A good way of getting a feel for the direction and magnitude of the
 field is with plots of the field vectors. With this type of plot
 arrows are plotted such that the direction of the arrow indicates
-the direction of the field and the size of the arrow indicates the
-magnitude of the field. The presence and appearance of this type of
+the direction of the field and the colour of the arrow indicates the
+magnitude of the field, on the same colour scale as the density plot.  The
+arrows all have the same length and are drawn on a regular grid across the
+visible view.  For AC problems the arrows show the instantaneous field at
+the phase set by the phase slider in the results view. The presence and appearance of this type of
 plot can be controlled by pressing the ``arrows'' icon pictured in
 Figure~\ref{cfig17}.
 
@@ -422,8 +432,8 @@ Figure~\ref{cfig17}.
 
 When the postprocessor is in Contours Mode, various field values of
 interest can be plotted along the defined contour. A plot of a
-field value defined contour is performed by pressing the ``graphed
-function'' icon in the Plot, Integration and Conductor Results group of toolbar
+field value along the defined contour is made by pressing the ``graphed
+function'' icon in the Line Plot, Integration, and Conductor Results group of toolbar
 buttons, shown in Figure~\ref{cfig18}.
 
 \begin{figure}[htbp]
@@ -455,7 +465,7 @@ comma-separated values (\texttt{.csv}), with a header row naming the
 columns: position along the contour, followed by one column for each
 curve on the plot.
 
-Currently, the type of line plots supported are: 
+Currently, the types of line plots supported are:
 \begin{itemize}
     \item {\tt V}      Voltage
 	\item {\tt |J|   } Magnitude of current density
@@ -467,39 +477,65 @@ Currently, the type of line plots supported are:
 	\item {\tt |Jc|   } Magnitude of conduction current density
 	\item {\tt Jc.n } Normal conduction current density
 	\item {\tt Jc.t } Tangential conduction current density
-	\item {\tt |Jd|   } Magnitude of displacment current density
+	\item {\tt |Jd|   } Magnitude of displacement current density
 	\item {\tt Jd.n } Normal displacement current density
 	\item {\tt Jd.t } Tangential displacement current density
 \end{itemize}
 \subsection{Line Integrals}
 
 Once a contour has been specified in Contours mode, Line Integrals can be
-performed along the specified contour. These integrals are performed by
-evaluating a large number of points at evenly spaced along the contour and
-integrating using a simple trapezoidal-type integration scheme.
+performed along the specified contour.  All are exact for the computed
+solution: those that depend only on the contour's endpoints or length
+directly, the others by integrating the field along each segment of the
+contour, element by element.
+
+These integrals are taken at a very small distance to the left of the
+contour, looking along it in the direction in which it was drawn
+(Figure~\ref{this_side}).  Where the contour runs along an interface between
+two materials, the direction therefore chooses which side's values are used:
+draw the same contour the other way round to integrate on the other side.  On
+the outer boundary of the model there is only one side.  A contour there must
+be drawn with the model on its left, that is anticlockwise around the outside
+of the model, or the integration path falls outside the mesh and these
+integrals come out as zero.  This does not apply to {\tt E.t (voltage drop)}
+and {\tt Average voltage}, which use the voltage on the contour itself.
+
+Parts of a contour outside the mesh, in a hole or beyond the model,
+contribute nothing to the integrals taken along it, and the averages are
+over the part of the contour on the mesh.  {\tt E.t (voltage drop)} uses only
+the voltage at the contour's two ends, so both ends must lie on the mesh: an
+end outside it is taken as $V = 0$, and the result is wrong without any
+warning.
+
+These integrals are exact for the computed solution.  Each segment of the
+contour is split where it crosses the edges of mesh elements, and each piece
+--- including the pieces at the segment's ends, which begin or end inside an
+element --- is integrated with three-point Gauss quadrature.  Within an
+element the computed flux is constant, or linear with smoothing on, which
+three points integrate exactly, axisymmetric $2\pi r$ weight included.  There
+is no sample count to choose: a thin part crossed by a long segment is
+integrated as accurately as the rest, and scripts get the same result in the
+program and in {\tt femm\_headless}.
 
 To perform an integration, press the ``integral'' icon on the
 toolbar (as shown in Figure~\ref{cfig18}). A small dialog will appear with a
 drop list. Choose the desired integral from the drop list and press
-\texttt{OK}. The amount of time required to perform the integral
-will be virtually instantaneous for some types of integrals;
-however, some types may require several seconds to evaluate. When
-the evaluation of the integral is completed, the answer appears on
-the screen in a pop-up box.
+\texttt{OK}. The result appears at once in a pop-up box.
 
 The line integrals currently supported are:
 
 \begin{itemize}
-\item \texttt{Voltage Difference (E.t)}. This integral returns the 
-voltage difference between the ends of the contour
+\item \texttt{E.t (voltage drop)}. This integral returns the voltage drop
+along the contour, that is, the voltage at the starting point minus the
+voltage at the end point.
 
-\item \texttt{Current Flow (J.n)}. This integral returns the total current passing through
-a volume defined by extruding or sweeping the defined contour.
+\item \texttt{J.n (current)}. This integral returns the total current passing through
+the surface defined by extruding or sweeping the defined contour.
 
-\item \texttt{Contour length \& area}. The length of the contour, and the area formed by
+\item \texttt{Contour length}. The length of the contour, and the area formed by
 extruding the contour.
 
-\item \texttt{Average Voltage}. The average voltage along the line.
+\item \texttt{Average voltage}. The average voltage along the line.
 \end{itemize}
 
 
@@ -508,7 +544,10 @@ extruding the contour.
 
 To select the regions over which a block integral is to be performed,
 left-click with the mouse in the desired region. The selected region will
-appear highlighted in green.
+appear highlighted in green. For the Henrotte force and torque integrals,
+one may instead select a conductor composed of lines and points, rather
+than a block. In this case, the desired conductor can be selected by
+clicking on it with the right mouse button.
 
 To perform an integration, press the ``integral'' icon on the
 toolbar (as shown in Figure~\ref{cfig18}), and a dialog will appear
@@ -516,8 +555,10 @@ with a drop list. Choose the desired integral from the drop list
 and press \texttt{OK}. The integral is then performed by
 analytically integrating the specified kernel over each element in
 the defined region, and summing the results for all elements.
-Volume integrals may take several seconds to evaluate, especially
-on dense meshes. Be patient. When the evaluation of the integral is
+Most volume integrals are evaluated at once. The Henrotte force and
+torque first solve an auxiliary problem for the stress tensor mask, which
+can take a few seconds on a dense mesh; a progress dialog is shown
+meanwhile. When the evaluation of the integral is
 completed, the answer appears on the screen in a pop-up box.
 
 The block integrals currently supported are:
@@ -525,10 +566,24 @@ The block integrals currently supported are:
 \item \texttt{Real Power}
 \item \texttt{Reactive Power}
 \item \texttt{Apparent Power}
-\item \texttt{Time-Average Stored Energy}
-\item \texttt{Block cross-section area}
-\item \texttt{Block volume}
+\item \texttt{Time-Avg Stored Energy}
+\item \texttt{Cross-section area}
+\item \texttt{Volume}
+\item \texttt{x/r Henrotte force (SS)}, \texttt{y/z Henrotte force (SS)},
+\texttt{Henrotte torque (SS)}.  The force on the selected blocks or
+conductor, and the torque on them about the origin, computed from the
+electric field by a weighted stress tensor method.  In an AC
+problem these are the steady (time-average) parts.
+\item \texttt{x/r Henrotte force (2x)}, \texttt{y/z Henrotte force (2x)},
+\texttt{Henrotte torque (2x)}.  In an AC problem, the part of the same force
+or torque that oscillates at twice the frequency, returned as a complex
+phasor.
 \end{itemize}
+In an axisymmetric problem only the {\tt y/z} force is computed; the
+{\tt x/r} force and the torque are returned as zero.  The selected region
+may not abut any region that is not free space (relative permittivity 1 in
+both directions); if it does, the program
+reports the selection as invalid.
 \subsection{Conductor Results}
 
 If conductor properties are used to specify the excitation, a

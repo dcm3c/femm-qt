@@ -477,9 +477,160 @@ static mp_obj_t int_to_bytes(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(int_to_bytes_obj, 1, 4, int_to_bytes);
 
+// FEMM patch 21: the rest of CPython's int methods -- bit_length,
+// bit_count, as_integer_ratio and is_integer (and numerator and denominator
+// in int_attr below) -- which MicroPython omits. bit_length and bit_count are
+// of abs(x), on MicroPython's arbitrary-precision ints too.
+static size_t femm_bits_of(mp_uint_t v) {
+    size_t n = 0;
+    while (v) {
+        n++;
+        v >>= 1;
+    }
+    return n;
+}
+
+size_t femm_int_bit_length(mp_obj_t self_in) {
+    if (mp_obj_is_small_int(self_in)) {
+        mp_int_t v = MP_OBJ_SMALL_INT_VALUE(self_in);
+        return femm_bits_of(v < 0 ? (mp_uint_t)0 - (mp_uint_t)v : (mp_uint_t)v);
+    }
+    #if MICROPY_LONGINT_IMPL == MICROPY_LONGINT_IMPL_MPZ
+    const mpz_t *z = &((mp_obj_int_t *)MP_OBJ_TO_PTR(self_in))->mpz;
+    if (z->len == 0) {
+        return 0;
+    }
+    return (z->len - 1) * MPZ_DIG_SIZE + femm_bits_of(z->dig[z->len - 1]);
+    #else
+    long long v = mp_obj_int_get_checked(self_in);
+    return femm_bits_of(v < 0 ? (mp_uint_t)0 - (mp_uint_t)v : (mp_uint_t)v);
+    #endif
+}
+
+#if MICROPY_PY_BUILTINS_FLOAT
+// FEMM patch 22: a / b for ints, correctly rounded, as CPython's
+// long_true_divide: the exact quotient to about 60 bits, a sticky bit for
+// the rest, then one rounding (half to even) to the double's precision -- or
+// to the subnormal grid below 2**-1022 -- and an OverflowError past the
+// largest double. MicroPython divided the two as doubles: 10**400 / 10**399
+// was inf / inf, a nan (CPython: 10.0), and ints past 2**53 were rounded
+// twice. Called for operands a double cannot hold exactly; b is not 0.
+mp_obj_t femm_int_true_divide(mp_obj_t a, mp_obj_t b) {
+    #define FEMM_OP(o, x, y) mp_binary_op(MP_BINARY_OP_##o, x, y)
+    #define FEMM_SI(v) MP_OBJ_NEW_SMALL_INT(v)
+    bool neg = (mp_obj_int_sign(a) < 0) != (mp_obj_int_sign(b) < 0);
+    if (mp_obj_int_sign(a) < 0) {
+        a = mp_unary_op(MP_UNARY_OP_NEGATIVE, a);
+    }
+    if (mp_obj_int_sign(b) < 0) {
+        b = mp_unary_op(MP_UNARY_OP_NEGATIVE, b);
+    }
+    if (mp_obj_int_sign(a) == 0) {
+        return mp_obj_new_float(neg ? -0.0 : 0.0);
+    }
+    mp_int_t diff = (mp_int_t)femm_int_bit_length(a) - (mp_int_t)femm_int_bit_length(b);
+    if (diff > 1025) {
+        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("integer division result too large for a float"));
+    }
+    if (diff < -1080) {
+        return mp_obj_new_float(neg ? -0.0 : 0.0);
+    }
+    // q = floor(a * 2**k / b), about 60 bits; sticky: anything left over
+    mp_int_t k = 60 - diff;
+    mp_obj_t num = k >= 0 ? FEMM_OP(LSHIFT, a, FEMM_SI(k)) : a;
+    mp_obj_t den = k >= 0 ? b : FEMM_OP(LSHIFT, b, FEMM_SI(-k));
+    mp_obj_t q = FEMM_OP(FLOOR_DIVIDE, num, den);
+    bool sticky = mp_obj_int_sign(FEMM_OP(MODULO, num, den)) != 0;
+    mp_int_t L = (mp_int_t)femm_int_bit_length(q);
+    mp_int_t top = L - 1 - k;                   // the exponent of q's top bit
+    mp_int_t m = 53;                            // bits to keep
+    if (top < -1022) {
+        m = 53 - (-1022 - top);                 // fewer below the normal range
+    }
+    mp_int_t d = L - m;                         // bits to drop, >= 1 here
+    mp_obj_t low;
+    if (d >= L + 1) {
+        low = q;
+        q = FEMM_SI(0);
+    } else {
+        low = FEMM_OP(AND, q, FEMM_OP(SUBTRACT, FEMM_OP(LSHIFT, FEMM_SI(1), FEMM_SI(d)), FEMM_SI(1)));
+        q = FEMM_OP(RSHIFT, q, FEMM_SI(d));
+    }
+    mp_obj_t half = FEMM_OP(LSHIFT, FEMM_SI(1), FEMM_SI(d - 1));
+    bool up;
+    if (mp_obj_is_true(FEMM_OP(MORE, low, half))) {
+        up = true;
+    } else if (mp_obj_is_true(FEMM_OP(EQUAL, low, half))) {
+        up = sticky || mp_obj_is_true(FEMM_OP(AND, q, FEMM_SI(1)));
+    } else {
+        up = false;
+    }
+    if (up) {
+        q = FEMM_OP(ADD, q, FEMM_SI(1));
+    }
+    // q now has at most 54 bits (53, and the carry), exact as a double
+    mp_float_t r = MICROPY_FLOAT_C_FUN(ldexp)(mp_obj_get_float(q), (int)(d - k));
+    if (isinf(r)) {
+        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("integer division result too large for a float"));
+    }
+    return mp_obj_new_float(neg ? -r : r);
+    #undef FEMM_OP
+    #undef FEMM_SI
+}
+#endif
+
+static mp_obj_t int_bit_length(mp_obj_t self_in) {
+    return MP_OBJ_NEW_SMALL_INT(femm_int_bit_length(self_in));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(int_bit_length_obj, int_bit_length);
+
+static size_t femm_popcount(mp_uint_t v) {
+    size_t n = 0;
+    while (v) {
+        n += v & 1;
+        v >>= 1;
+    }
+    return n;
+}
+
+static mp_obj_t int_bit_count(mp_obj_t self_in) {
+    if (mp_obj_is_small_int(self_in)) {
+        mp_int_t v = MP_OBJ_SMALL_INT_VALUE(self_in);
+        return MP_OBJ_NEW_SMALL_INT(femm_popcount(v < 0 ? (mp_uint_t)0 - (mp_uint_t)v : (mp_uint_t)v));
+    }
+    #if MICROPY_LONGINT_IMPL == MICROPY_LONGINT_IMPL_MPZ
+    const mpz_t *z = &((mp_obj_int_t *)MP_OBJ_TO_PTR(self_in))->mpz;
+    size_t n = 0;
+    for (size_t k = 0; k < z->len; k++) {
+        n += femm_popcount(z->dig[k]);
+    }
+    return MP_OBJ_NEW_SMALL_INT(n);
+    #else
+    long long v = mp_obj_int_get_checked(self_in);
+    return MP_OBJ_NEW_SMALL_INT(femm_popcount(v < 0 ? (mp_uint_t)0 - (mp_uint_t)v : (mp_uint_t)v));
+    #endif
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(int_bit_count_obj, int_bit_count);
+
+static mp_obj_t int_as_integer_ratio(mp_obj_t self_in) {
+    mp_obj_t t[2] = { self_in, MP_OBJ_NEW_SMALL_INT(1) };
+    return mp_obj_new_tuple(2, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(int_as_integer_ratio_obj, int_as_integer_ratio);
+
+static mp_obj_t int_is_integer(mp_obj_t self_in) {
+    (void)self_in;
+    return mp_const_true;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(int_is_integer_obj, int_is_integer);
+
 static const mp_rom_map_elem_t int_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR_from_bytes), MP_ROM_PTR(&int_from_bytes_obj) },
     { MP_ROM_QSTR(MP_QSTR_to_bytes), MP_ROM_PTR(&int_to_bytes_obj) },
+    { MP_ROM_QSTR(MP_QSTR_bit_length), MP_ROM_PTR(&int_bit_length_obj) },
+    { MP_ROM_QSTR(MP_QSTR_bit_count), MP_ROM_PTR(&int_bit_count_obj) },
+    { MP_ROM_QSTR(MP_QSTR_as_integer_ratio), MP_ROM_PTR(&int_as_integer_ratio_obj) },
+    { MP_ROM_QSTR(MP_QSTR_is_integer), MP_ROM_PTR(&int_is_integer_obj) },
 };
 
 static MP_DEFINE_CONST_DICT(int_locals_dict, int_locals_dict_table);
@@ -505,6 +656,10 @@ static void int_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     } else if (attr == MP_QSTR_conjugate) {
         dest[0] = MP_OBJ_FROM_PTR(&int_conjugate_obj);
         dest[1] = self_in;                     // bound method
+    } else if (attr == MP_QSTR_numerator) {
+        dest[0] = self_in;                     // FEMM patch 21: an int is its own numerator
+    } else if (attr == MP_QSTR_denominator) {
+        dest[0] = MP_OBJ_NEW_SMALL_INT(1);     // FEMM patch 21: over 1
     } else {
         dest[1] = MP_OBJ_SENTINEL;             // fall through to locals_dict
     }

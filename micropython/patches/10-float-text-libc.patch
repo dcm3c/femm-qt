@@ -1,0 +1,261 @@
+diff --git a/femm-qt/micropython/micropython_embed/py/formatfloat.c b/femm-qt/micropython/micropython_embed/py/formatfloat.c
+index 1ea34f8..882907a 100644
+--- a/femm-qt/micropython/micropython_embed/py/formatfloat.c
++++ b/femm-qt/micropython/micropython_embed/py/formatfloat.c
+@@ -35,6 +35,151 @@
+ #include "py/formatfloat.h"
+ #include "py/parsenum.h"
+ 
++#if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
++#include <stdio.h>
++#include <string.h>
++// FEMM patch 10: a finite, non-negative double to text with the C library's
++// correctly rounded conversions, in place of MicroPython's own arithmetic.
++//
++// MicroPython's formatter is exact only where `long double` is wider than
++// `double` (x86). On Apple Silicon it is not, MicroPython falls back to an
++// approximate method, and floats printed by scripts came out wrong: one
++// value in a few hundred did not read back as the same number, and
++// subnormals were garbage. Its exact method also differs from CPython in
++// small ways everywhere (repr not always the shortest that reads back,
++// halfway cases rounded up, "%.17g" cut short at 16 digits). The C library
++// has none of these problems on any platform FEMM is built for, so it is
++// used on all of them and every platform prints what CPython prints.
++//
++//   repr/str (prec == MP_FLOAT_REPR_PREC): the fewest digits, up to 17, that
++//       read back as the same double; positional for exponents -4..15,
++//       else d.ddde+XX. This is CPython's float repr.
++//   %e %f %g with a precision: the C library's rendering, which is what
++//       CPython's % and format() give.
++//
++// The caller's buffer is small (36 characters). MicroPython turned a %f that
++// does not fit into %g; that is kept, and the precision then comes down
++// until the text fits.
++#ifdef __MINGW32__
++// mingw-w64's own (gdtoa) conversions, not the Microsoft runtime's
++#define FEMM_FF_SNPRINTF __mingw_snprintf
++#define FEMM_FF_STRTOD __mingw_strtod
++extern int __mingw_snprintf(char *, size_t, const char *, ...);
++extern double __mingw_strtod(const char *, char **);
++#else
++#define FEMM_FF_SNPRINTF snprintf
++#define FEMM_FF_STRTOD strtod
++#endif
++
++static int femm_format_double(double f, char *buf, size_t size, char fmt, int prec) {
++    char lofmt = (char)(fmt | 0x20);
++    char echar = (fmt & 0x20) ? 'e' : 'E';
++    int n;
++
++    if (prec == MP_FLOAT_REPR_PREC) {
++        // the shortest run of digits that reads back as f
++        char tmp[40];
++        int p;
++        for (p = 1; p <= 17; p++) {
++            FEMM_FF_SNPRINTF(tmp, sizeof(tmp), "%.*e", p - 1, f);
++            if (p == 17 || FEMM_FF_STRTOD(tmp, NULL) == f) {
++                break;
++            }
++        }
++        // tmp is d[.ddd]e+XX (the decimal mark is the locale's): take the
++        // digits and the exponent apart
++        char dig[20];
++        int nd = 0, x = 0;
++        const char *q = tmp;
++        for (; *q && *q != 'e' && *q != 'E'; q++) {
++            if (*q >= '0' && *q <= '9' && nd < 18) {
++                dig[nd++] = *q;
++            }
++        }
++        if (*q) {
++            x = (int)strtol(q + 1, NULL, 10);
++        }
++        while (nd > 1 && dig[nd - 1] == '0') {
++            nd--;
++        }
++        char *s = buf;
++        if (x >= -4 && x < 16) {
++            if (x >= 0) {
++                for (int i = 0; i <= x; i++) {
++                    *s++ = (i < nd) ? dig[i] : '0';
++                }
++                if (nd > x + 1) {
++                    *s++ = '.';
++                    for (int i = x + 1; i < nd; i++) {
++                        *s++ = dig[i];
++                    }
++                }
++            } else {
++                *s++ = '0';
++                *s++ = '.';
++                for (int i = -1; i > x; i--) {
++                    *s++ = '0';
++                }
++                for (int i = 0; i < nd; i++) {
++                    *s++ = dig[i];
++                }
++            }
++        } else {
++            *s++ = dig[0];
++            if (nd > 1) {
++                *s++ = '.';
++                for (int i = 1; i < nd; i++) {
++                    *s++ = dig[i];
++                }
++            }
++            *s++ = echar;
++            *s++ = (x < 0) ? '-' : '+';
++            int ax = (x < 0) ? -x : x;
++            if (ax >= 100) {
++                *s++ = (char)('0' + ax / 100);
++            }
++            *s++ = (char)('0' + (ax / 10) % 10);
++            *s++ = (char)('0' + ax % 10);
++        }
++        *s = '\0';
++        return (int)(s - buf);
++    }
++
++    if (prec < 0) {
++        prec = 6;
++    }
++    char spec[5] = {'%', '.', '*', fmt, '\0'};
++    n = FEMM_FF_SNPRINTF(buf, size, spec, prec, f);
++    if (n < 0 || (size_t)n >= size) {
++        // does not fit: %f becomes %g with one more digit, as MicroPython
++        // did, and then the precision comes down until it fits
++        if (lofmt == 'f') {
++            spec[3] = (char)(fmt + ('g' - 'f'));
++            prec++;
++        }
++        for (;;) {
++            n = FEMM_FF_SNPRINTF(buf, size, spec, prec, f);
++            if ((n >= 0 && (size_t)n < size) || prec == 0) {
++                break;
++            }
++            prec--;
++        }
++        if (n < 0 || (size_t)n >= size) {
++            buf[0] = '\0';
++            return 0;
++        }
++    }
++    // the decimal mark is a point whatever the locale says
++    for (char *s = buf; *s; s++) {
++        char c = *s;
++        if (!((c >= '0' && c <= '9') || c == '+' || c == '-' || c == 'e' || c == 'E')) {
++            *s = '.';
++        }
++    }
++    return n;
++}
++#endif
++
+ /***********************************************************************
+ 
+   Routine for converting a arbitrary floating
+@@ -306,6 +451,15 @@ int mp_format_float(mp_float_t f_entry, char *buf_entry, size_t buf_size, char f
+         }
+     }
+ 
++    #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
++    // FEMM patch 10: the digits come from the C library (femm_format_double,
++    // above). Everything below this is MicroPython's own method, no longer
++    // reached for a double.
++    if (1) {
++        return femm_format_double((double)f, buf, buf_size, fmt, prec) + (int)(buf - buf_entry);
++    }
++    #endif
++
+     // Decode format character
+     int fmt_flags = (unsigned char)uc;  // setup FMT_E_CASE, clear all other bits
+     char lofmt = (char)(fmt | 0x20);  // fmt in lowercase
+diff --git a/femm-qt/micropython/micropython_embed/py/parsenum.c b/femm-qt/micropython/micropython_embed/py/parsenum.c
+index 05bcc0f..7b63a22 100644
+--- a/femm-qt/micropython/micropython_embed/py/parsenum.c
++++ b/femm-qt/micropython/micropython_embed/py/parsenum.c
+@@ -301,9 +301,27 @@ static mp_large_float_uint_t accept_digit(mp_large_float_uint_t p_mantissa, unsi
+     }
+ }
+ 
++// FEMM patch 10 (see mp_parse_float_internal below)
++#if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
++#include <stdio.h>
++#ifdef __MINGW32__
++// mingw-w64's own (gdtoa) conversions, not the Microsoft runtime's
++extern int __mingw_snprintf(char *, size_t, const char *, ...);
++extern double __mingw_strtod(const char *, char **);
++#define FEMM_PN_SNPRINTF __mingw_snprintf
++#define FEMM_PN_STRTOD __mingw_strtod
++#else
++#define FEMM_PN_SNPRINTF snprintf
++#define FEMM_PN_STRTOD strtod
++#endif
++#endif
++
+ // Helper to parse an unsigned decimal number into a mp_float_t
+ const char *mp_parse_float_internal(const char *str, size_t len, mp_float_t *res) {
+     const char *top = str + len;
++    #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
++    const char *femm_begin = str;       // FEMM patch 10
++    #endif
+ 
+     parse_dec_in_t in = PARSE_DEC_IN_INTG;
+     bool exp_neg = false;
+@@ -372,10 +390,56 @@ const char *mp_parse_float_internal(const char *str, size_t len, mp_float_t *res
+     if (exp_neg) {
+         exp_val = -exp_val;
+     }
++    #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
++    const int femm_exp = exp_val;       // FEMM patch 10: the exponent as written
++    #endif
+     exp_val += exp_extra + trailing_zeros_intg;
+ 
+     // At this point, we just need to multiply the mantissa by its base 10 exponent.
++    #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
++    // FEMM patch 10: that multiplication is done in floating point, exactly
++    // only where `long double` is wider than `double`, and not always even
++    // there: a few numbers in ten thousand came out one unit in the last
++    // place away from what their text says. With the printing side (see
++    // formatfloat.c) now giving the true shortest text, such a number would
++    // no longer read back as itself. The digits and the exponent are handed
++    // to the C library's strtod instead, which rounds correctly: the digits
++    // as they stand in the text (up to 40 of them; the 19 kept above are not
++    // always enough to round the right way), with no decimal mark, so the
++    // locale does not come into it.
++    {
++        char femm_tmp[64];
++        int femm_nd = 0, femm_frac = 0, femm_dropped = 0;
++        bool femm_in_frac = false, femm_any = false;
++        for (const char *q = femm_begin; q < str; q++) {
++            char c = *q;
++            if (c == '.') {
++                femm_in_frac = true;
++            } else if ((c | 0x20) == 'e') {
++                break;
++            } else if (c >= '0' && c <= '9') {
++                if (!femm_any && c == '0') {
++                    femm_frac += femm_in_frac;          // a leading zero
++                    continue;
++                }
++                femm_any = true;
++                if (femm_nd < 40) {
++                    femm_tmp[femm_nd++] = c;
++                    femm_frac += femm_in_frac;
++                } else if (!femm_in_frac) {
++                    femm_dropped++;
++                }
++            }
++        }
++        if (femm_nd == 0) {
++            femm_tmp[femm_nd++] = '0';
++        }
++        FEMM_PN_SNPRINTF(femm_tmp + femm_nd, sizeof(femm_tmp) - femm_nd, "e%d", femm_exp - femm_frac + femm_dropped);
++        *res = (mp_float_t)FEMM_PN_STRTOD(femm_tmp, NULL);
++    }
++    #else
+     *res = (mp_float_t)mp_decimal_exp(mantissa, exp_val);
++    #endif
+ 
+     return str;
+ }

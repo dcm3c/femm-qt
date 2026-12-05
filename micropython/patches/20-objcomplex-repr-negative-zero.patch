@@ -1,0 +1,17 @@
+diff --git a/femm-qt/micropython/micropython_embed/py/objcomplex.c b/femm-qt/micropython/micropython_embed/py/objcomplex.c
+index 9f97669..aa430cd 100644
+--- a/femm-qt/micropython/micropython_embed/py/objcomplex.c
++++ b/femm-qt/micropython/micropython_embed/py/objcomplex.c
+@@ -54,7 +54,11 @@ static void complex_print(const mp_print_t *print, mp_obj_t o_in, mp_print_kind_
+     mp_obj_complex_t *o = MP_OBJ_TO_PTR(o_in);
+     const char *suffix;
+     int flags = 0;
+-    if (o->real != 0) {
++    // FEMM patch 20: the real part is left out only when it is +0.0, as in
++    // CPython's complex_repr (copysign(1, real) == 1). Upstream tested
++    // real != 0, which is false for -0.0, so complex(-0.0, 1) printed "1j"
++    // where CPython prints "(-0+1j)".
++    if (o->real != 0 || signbit(o->real)) {
+         mp_print_str(print, "(");
+         mp_print_float(print, o->real, 'g', 0, '\0', -1, MP_FLOAT_REPR_PREC);
+         flags = PF_FLAG_SHOW_SIGN;

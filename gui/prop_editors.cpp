@@ -137,8 +137,15 @@ MaterialEditorDialog::MaterialEditorDialog(QWidget *parent) : QDialog(parent)
 // 4 magnet / 5 stranded / 6 litz / 7 square wire.
 void MaterialEditorDialog::onLamTypeChanged(int idx)
 {
+    applyLamType(idx, true);
+}
+
+void MaterialEditorDialog::applyLamType(int idx, bool reset)
+{
     const bool isLaminated = (idx >= 1 && idx <= 3);   // in-plane, x, y
-    const bool isWire = (idx >= 4);
+    // An "Other (LamType N)" entry, a type this dialog does not know, is
+    // not treated as a wire: nothing about it is changed or locked.
+    const bool isWire = (idx >= 4 && idx < kLamTypeItems);
 
     if (isWire) {
         // Magnet (4) and square (7) wire are a single strand; stranded (5),
@@ -152,19 +159,22 @@ void MaterialEditorDialog::onLamTypeChanged(int idx)
         }
         m_WireD->setEnabled(true);
         m_wireLabel->setEnabled(true);
-        applyWireDefaults();
+        applyWireDefaults(reset);
         return;
     }
 
     m_NStrands->setEnabled(false);
     m_WireD->setEnabled(false);
     m_wireLabel->setEnabled(false);
+    m_Jsrc->setEnabled(true);                       // locked only for a wire
+    m_Theta_hx->setEnabled(!m_nonlinear->isChecked());
+    m_Theta_hy->setEnabled(!m_nonlinear->isChecked());
     m_Lam_d->setEnabled(isLaminated);
     m_LamFill->setEnabled(isLaminated);
 
     if (isLaminated) {
         // A lamination is soft-magnetic: it carries no coercivity.
-        m_Hc->setText("0");
+        if (reset) m_Hc->setText("0");
         m_Hc->setEnabled(false);
         m_hcLabel->setEnabled(false);
     } else {
@@ -173,30 +183,43 @@ void MaterialEditorDialog::onLamTypeChanged(int idx)
     }
 }
 
-// OF CMatDlg::IsWire(): a wire's magnetic and source properties are fixed by its
+// OF CMatDlg::IsWire(): a wire's magnetic properties are fixed by its
 // geometry, so reset them and lock the fields that don't apply. The wire's own
 // parameters (strand count, diameter) are left untouched.
-void MaterialEditorDialog::applyWireDefaults()
+//
+// A wire carries no source current density of its own: its current density
+// follows from the current given for the winding (its circuit), and the
+// solver would ADD a J here as a bulk source on top of it. Nor does it use the
+// hysteresis angles (the solver reads them only for solid and laminated
+// material). So J and the two angles are 0 and greyed out for every wire type,
+// whether the material is opened or the type changed -- the rule FEMM 4.2
+// applied silently on every OK, made visible. The other defaults (mu, the
+// lamination, the B-H curve) are put in only when the user CHANGES the type to
+// a wire (reset); opening an existing wire material keeps what it stores.
+void MaterialEditorDialog::applyWireDefaults(bool reset)
 {
-    m_mu_x->setText("1");
-    m_mu_y->setText("1");
-    m_Hc->setText("0");
     m_Jsrc->setText("0");
-    m_Lam_d->setText("0");
-    m_LamFill->setText("1");
-    m_Theta_hn->setText("0");
     m_Theta_hx->setText("0");
     m_Theta_hy->setText("0");
-    m_bhB.clear();
-    m_bhH.clear();
-    m_bhPoints = 0;
-    m_nonlinear->setChecked(false);   // a wire cannot be nonlinear
+    if (reset) {
+        m_mu_x->setText("1");
+        m_mu_y->setText("1");
+        m_Hc->setText("0");
+        m_Lam_d->setText("0");
+        m_LamFill->setText("1");
+        m_Theta_hn->setText("0");
+        m_bhB.clear();
+        m_bhH.clear();
+        m_bhPoints = 0;
+        m_nonlinear->setChecked(false);   // a wire cannot be nonlinear
+    }
 
     m_mu_x->setEnabled(true);
     m_mu_y->setEnabled(true);
     m_muLabel->setEnabled(true);
-    m_Theta_hx->setEnabled(true);
-    m_Theta_hy->setEnabled(true);
+    m_Jsrc->setEnabled(false);
+    m_Theta_hx->setEnabled(false);
+    m_Theta_hy->setEnabled(false);
     m_Lam_d->setEnabled(false);
     m_LamFill->setEnabled(false);
     m_Hc->setEnabled(false);
@@ -210,11 +233,13 @@ void MaterialEditorDialog::applyWireDefaults()
 // active, or the B-H curve editor and single hysteresis-lag angle instead.
 void MaterialEditorDialog::onNonlinearToggled(bool on)
 {
+    const int idx = m_lamType->currentIndex();
+    const bool isWire = (idx >= 4 && idx < kLamTypeItems);   // a wire uses no hysteresis angle
     m_mu_x->setEnabled(!on);
     m_mu_y->setEnabled(!on);
     m_muLabel->setEnabled(!on);
-    m_Theta_hx->setEnabled(!on);
-    m_Theta_hy->setEnabled(!on);
+    m_Theta_hx->setEnabled(!on && !isWire);
+    m_Theta_hy->setEnabled(!on && !isWire);
     m_bhButton->setEnabled(on);
     m_Theta_hn->setEnabled(on);
 
@@ -284,7 +309,7 @@ void MaterialEditorDialog::fromProp(const FMaterialProp &m)
     m_Theta_hy->setText(QString::number(m.Theta_hy, 'g', 15));
     m_NStrands->setText(QString::number(m.NStrands));
     m_WireD->setText(QString::number(m.WireD, 'g', 15));
-    onLamTypeChanged(lamIdx);
+    applyLamType(lamIdx, false);   // the enable rules only: keep the stored values
     onNonlinearToggled(m.BHpoints > 0);
 
     // Load B-H data

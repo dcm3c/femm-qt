@@ -300,6 +300,16 @@ mp_obj_t mp_obj_equal_not_equal(mp_binary_op_t op, mp_obj_t o1, mp_obj_t o2) {
 }
 
 bool mp_obj_equal(mp_obj_t o1, mp_obj_t o2) {
+    // FEMM patch 13: identity first, as CPython's PyObject_RichCompareBool,
+    // which `in`, list.index/count/remove and dict and set lookup use. The
+    // == operator keeps no such shortcut for a type whose equality is not
+    // reflexive (ulab's ndarray: a == a is an array of element tests, and
+    // a != a finds the nans); without this, `a in [a, b]` would ask that
+    // array for a truth value and raise. Floats are unchanged except here,
+    // where CPython agrees: nan in [nan] is True for the same object.
+    if (o1 == o2) {
+        return true;
+    }
     return mp_obj_is_true(mp_obj_equal_not_equal(MP_BINARY_OP_EQUAL, o1, o2));
 }
 

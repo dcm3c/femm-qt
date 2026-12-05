@@ -21,11 +21,17 @@ Pass \verb+OpenFEMM[1]+ to launch the headless engine ({\tt femm\_headless})
 instead, with no window, or \verb+OpenFEMM[bHide, port]+ to choose both the
 visibility and the port.
 
-If a FEMM process is already listening on that port, {\tt OpenFEMM} attaches to
-it rather than starting a second one.  That is what allows a notebook to be
-re-run after an aborted script without leaving a trail of orphaned FEMM
-windows, and it means the {\tt bHide} argument has no effect when an instance
-is already running.
+If a FEMM process is already listening on that port --- for instance a
+{\tt femm\_gui} you started yourself, which listens on port 48015 by default
+--- {\tt OpenFEMM} attaches to it rather than starting a second one, and the
+{\tt bHide} argument has no effect.  Because a FEMM process exits when its
+client disconnects (see the {\em TCP/IP Interface} chapter), that instance
+closes when the notebook's connection ends.
+
+Aborting an evaluation does not close the connection.  Calling
+{\tt OpenFEMM[]} again after an aborted script clears the error state and
+carries on with the same FEMM process (it prints {\tt already connected!}),
+so re-running a notebook does not leave a trail of orphaned FEMM windows.
 
 The package reaches the socket through J/Link.  Mathematica 15 ships a Java
 runtime whose module system blocks the reflective access J/Link needs for a
@@ -37,8 +43,10 @@ that is the route by which the options reach it there.  The restart
 invalidates any Java objects other packages hold in that kernel; older
 runtimes are left alone.)  A Java restart made after the connection exists,
 by {\tt ReinstallJava} for instance, leaves the connection unusable; so does
-closing the FEMM process by hand.  In either case the next command reports
-it and {\tt OpenFEMM} reconnects.
+closing the FEMM process by hand.  In either case the next command says so,
+and you must call {\tt OpenFEMM[]} again.  Since the old FEMM process has
+exited (it closes when its connection is lost), this starts a fresh one, so
+any documents must be reopened.
 
 Once connected, FEMM is controlled through the Mathematica functions provided by
 the package, which mirror the Python command set documented in the scripting

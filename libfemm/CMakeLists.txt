@@ -3,7 +3,10 @@ add_library(libfemm STATIC
     py_state.cpp
     py_state_globals.cpp
     py_clinalg.cpp
+    py_special.cpp
+    dense_linalg.cpp
     py_os.cpp
+    py_time.cpp
     py_pybridge.cpp
     pybridge_host.cpp
     py_bind.cpp
@@ -43,6 +46,30 @@ target_include_directories(libfemm PUBLIC
 target_include_directories(libfemm PRIVATE "${MPY_DIR}/ulab/code")
 target_link_libraries(libfemm PUBLIC micropython_embed femm_common tangle_lib
     Threads::Threads)
+# numpy.linalg's dense complex kernels (dense_linalg.cpp) are LAPACK, from
+# numpy's lapack_lite (third_party/lapack_lite/FEMM-VENDORED.md): machine-
+# translated C, compiled as vendored (warnings off), every routine femm_-prefixed
+# by femm/npy_cblas.h. libfemm only -- the solvers do not link it.
+set(LAPACK_LITE_DIR "${CMAKE_SOURCE_DIR}/third_party/lapack_lite")
+add_library(femm_lapack STATIC
+    "${LAPACK_LITE_DIR}/f2c.c"
+    "${LAPACK_LITE_DIR}/f2c_blas.c"
+    "${LAPACK_LITE_DIR}/f2c_lapack.c"
+    "${LAPACK_LITE_DIR}/f2c_config.c"
+    "${LAPACK_LITE_DIR}/f2c_z_lapack.c"
+    "${LAPACK_LITE_DIR}/f2c_d_lapack.c"
+    "${LAPACK_LITE_DIR}/femm/femm_xerbla.c")
+# femm/ first: its Python.h, numpy/npy_common.h and npy_cblas.h stand in for
+# numpy's, so the vendored files compile unmodified
+target_include_directories(femm_lapack PRIVATE "${LAPACK_LITE_DIR}/femm" "${LAPACK_LITE_DIR}")
+target_compile_options(femm_lapack PRIVATE -w)
+target_link_libraries(libfemm PRIVATE femm_lapack)
+# scipy.special's functions (py_special.cpp) are xsf's, the header-only C++
+# library scipy.special is built on (third_party/xsf/FEMM-VENDORED.md), vendored
+# unmodified: its headers on that one file's include path, its warnings off.
+set_source_files_properties(py_special.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/third_party/xsf/include"
+    COMPILE_OPTIONS "-w")
 # pybridge_host.cpp talks to the matplotlib worker over a loopback socket.
 # Winsock is not linked by default under MinGW the way it is by MSVC's pragma.
 if(WIN32)
@@ -120,6 +147,10 @@ add_custom_target(femm_pylib ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_SOURCE_DIR}/pylib/re"
             "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/python/re"
+    # json is written here, not vendored (it shadows the built-in, kept as ujson).
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/pylib/json"
+            "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/python/json"
     # Single-file modules written here.
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/pylib/csv.py"
@@ -130,6 +161,16 @@ add_custom_target(femm_pylib ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/pylib/textwrap.py"
             "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/python/"
+    # os and os.path: the Python half of the os module (the system calls are
+    # libfemm/py_os.cpp's _femm_os).
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/pylib/os.py"
+            "${CMAKE_SOURCE_DIR}/pylib/ntpath.py"
+            "${CMAKE_SOURCE_DIR}/pylib/posixpath.py"
+            "${CMAKE_SOURCE_DIR}/pylib/genericpath.py"
+            "${CMAKE_SOURCE_DIR}/pylib/time.py"
+            "${CMAKE_SOURCE_DIR}/pylib/_strptime.py"
+            "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/python/"
     # Single-file modules taken verbatim from micropython-lib, with the one
     # notice that covers all of them. Copied as a directory so that adding
     # another needs no CMake edit -- unlike the entries above, nothing here is
@@ -139,6 +180,15 @@ add_custom_target(femm_pylib ALL
             "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/python"
     COMMENT "Staging the pure-Python stdlib modules into bin/python/")
 add_dependencies(libfemm femm_pylib)
+# pyfemmlib/ holds femm-qt's OWN Python packages -- not standard-library
+# equivalents, which is what pylib/ is for (and what its license audit checks).
+# Same destination, same reasoning; one line per package.
+add_custom_target(femm_pyfemmlib ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/pyfemmlib/scipy"
+            "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/python/scipy"
+    COMMENT "Staging femm-qt's own Python modules into bin/python/")
+add_dependencies(libfemm femm_pyfemmlib)
 # The four material libraries, staged beside the binaries that read them.
 # libfemm/material_lib_path.cpp resolves them relative to exeDir() on Windows
 # and Linux, so without these a build tree cannot open a material library at

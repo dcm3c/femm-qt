@@ -199,8 +199,10 @@ static mp_obj_t mod_json_load(mp_obj_t stream_obj) {
                     goto fail;
                 }
                 break;
-            case '"':
+            case '"': {
                 vstr_reset(&vstr);
+                mp_uint_t json_hi = 0;      // FEMM patch 22: a high surrogate just added,
+                size_t json_hi_end = 0;     // and where it ends
                 for (; !S_END(s) && S_CUR(s) != '"';) {
                     byte c = S_CUR(s);
                     if (c == '\\') {
@@ -228,9 +230,32 @@ static mp_obj_t mod_json_load(mp_obj_t stream_obj) {
                                     if (c > 9) {
                                         c -= ('a' - ('9' + 1));
                                     }
+                                    // FEMM patch 22: a bad hex digit is an error, as
+                                    // CPython's (it decoded as garbage)
+                                    if (c > 15) {
+                                        goto fail;
+                                    }
                                     num = (num << 4) | c;
                                 }
+                                // FEMM patch 22: a surrogate pair is one character, as
+                                // CPython's: json.loads('"\\ud83d\\ude00"') is U+1F600, the
+                                // way CPython's json.dumps writes it by default (it was two
+                                // lone surrogates). A low surrogate right after a high
+                                // one replaces it: no lookahead in a stream
+                                if (num >= 0xdc00 && num <= 0xdfff && json_hi && vstr.len == json_hi_end) {
+                                    vstr.len -= 3;
+                                    num = 0x10000 + ((json_hi - 0xd800) << 10) + (num - 0xdc00);
+                                    json_hi = 0;
+                                    vstr_add_char(&vstr, num);
+                                    goto str_cont;
+                                }
                                 vstr_add_char(&vstr, num);
+                                if (num >= 0xd800 && num <= 0xdbff) {
+                                    json_hi = num;
+                                    json_hi_end = vstr.len;
+                                } else {
+                                    json_hi = 0;
+                                }
                                 goto str_cont;
                             }
                         }
@@ -245,6 +270,7 @@ static mp_obj_t mod_json_load(mp_obj_t stream_obj) {
                 S_NEXT(s);
                 next = mp_obj_new_str(vstr.buf, vstr.len);
                 break;
+            }
             case '-':
             case '0':
             case '1':

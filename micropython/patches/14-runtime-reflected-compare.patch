@@ -1,0 +1,31 @@
+diff --git a/femm-qt/micropython/micropython_embed/py/runtime.c b/femm-qt/micropython/micropython_embed/py/runtime.c
+index 618e9b5..f1e26d3 100644
+--- a/femm-qt/micropython/micropython_embed/py/runtime.c
++++ b/femm-qt/micropython/micropython_embed/py/runtime.c
+@@ -643,6 +643,26 @@ generic_binary_op:
+         goto generic_binary_op;
+     }
+ 
++    // FEMM patch 14: reflected comparisons, as CPython. When the left operand's
++    // type cannot compare (a float or int with an ndarray: 0.5 < x), CPython
++    // asks the right operand with the mirrored operator (x > 0.5); MicroPython
++    // raised "unsupported types for __lt__". Only < <= > >=: == and != have
++    // their own path (mp_obj_equal_not_equal), which already tries both sides.
++    if (op == MP_BINARY_OP_LESS || op == MP_BINARY_OP_MORE ||
++        op == MP_BINARY_OP_LESS_EQUAL || op == MP_BINARY_OP_MORE_EQUAL) {
++        const mp_obj_type_t *rtype = mp_obj_get_type(rhs);
++        if (rtype != type && MP_OBJ_TYPE_HAS_SLOT(rtype, binary_op)) {
++            mp_binary_op_t mop = (op == MP_BINARY_OP_LESS) ? MP_BINARY_OP_MORE
++                : (op == MP_BINARY_OP_MORE) ? MP_BINARY_OP_LESS
++                : (op == MP_BINARY_OP_LESS_EQUAL) ? MP_BINARY_OP_MORE_EQUAL
++                : MP_BINARY_OP_LESS_EQUAL;
++            mp_obj_t result = MP_OBJ_TYPE_GET_SLOT(rtype, binary_op)(mop, rhs, lhs);
++            if (result != MP_OBJ_NULL) {
++                return result;
++            }
++        }
++    }
++
+     #if MICROPY_PY_REVERSE_SPECIAL_METHODS
+     if (op >= MP_BINARY_OP_OR && op <= MP_BINARY_OP_POWER) {
+         mp_obj_t t = rhs;

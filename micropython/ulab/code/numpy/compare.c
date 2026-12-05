@@ -303,19 +303,22 @@ mp_obj_t compare_clip(mp_obj_t x1, mp_obj_t x2, mp_obj_t x3) {
     // RUN_COMPARE_LOOP. However, that would add around 2 kB of compile size, while we
     // would not gain a factor of two in speed, since the two comparisons should still be
     // evaluated. In contrast, calling the function twice adds only 140 bytes to the firmware
+    // femm-qt (FEMM-MODIFICATIONS.md item 31): numpy's order,
+    // minimum(maximum(x, lo), hi), so that when lo > hi the result is hi.
+    // Upstream applied the lower bound last: np.clip(1, 9, 2) was 9 (numpy 2).
     if(mp_obj_is_int(x1) || mp_obj_is_float(x1)) {
         mp_float_t v1 = mp_obj_get_float(x1);
         mp_float_t v2 = mp_obj_get_float(x2);
         mp_float_t v3 = mp_obj_get_float(x3);
-        if(v1 < v2) {
-            return x2;
-        } else if(v1 > v3) {
+        if(v1 > v3 || v2 > v3) {
             return x3;
+        } else if(v1 < v2) {
+            return x2;
         } else {
             return x1;
         }
     } else { // assume ndarrays
-        return compare_function(x2, compare_function(x1, x3, COMPARE_MINIMUM), COMPARE_MAXIMUM);
+        return compare_function(compare_function(x1, x2, COMPARE_MAXIMUM), x3, COMPARE_MINIMUM);
     }
 }
 

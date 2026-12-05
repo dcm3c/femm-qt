@@ -27,6 +27,8 @@
 #include "script_callbacks.h"   // set_exit_hook
 #include "utf8_io.h"
 #include "build_info.h"
+#include "femm_prefs.h"
+#include "pybridge_host.h"
 
 #include <csignal>
 #include <vector>
@@ -368,6 +370,13 @@ int main(int argc, char *argv[])
 
     // Layer 1: initialize Python
     init_py();
+
+    // The Python bridge settings from the shared preferences file
+    // (femm_prefs.h), the same ones the GUI applies. Everything else in that
+    // file reaches documents as they are created and loaded.
+    femm_pybridge_set_interpreter(
+        femmprefs::getString(femmprefs::kScripting, "PythonInterpreter", ""));
+    femm_pybridge_set_backend(femmprefs::getString(femmprefs::kScripting, "PlotBackend", ""));
 
     // Ctrl+C interrupts a running script/command when launched from a terminal.
     std::signal(SIGINT, sigint_handler);

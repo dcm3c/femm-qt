@@ -265,7 +265,9 @@ HeatConductorEditorDialog::HeatConductorEditorDialog(QWidget *parent) : QDialog(
     form->addRow(tr("Temperature (K):"), m_T);
 
     m_q = new PyLineEdit; m_q->setText("0");
-    form->addRow(tr("Heat flux (W/m):"), m_q);
+    // the conductor's total heat flow, in W (FEMM 4.2: "Total Heat Flow, W";
+    // the postprocessor reports it as "Heat Flux = ... W")
+    form->addRow(tr("Total heat flow (W):"), m_q);
 
     connect(m_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &HeatConductorEditorDialog::onTypeChanged);

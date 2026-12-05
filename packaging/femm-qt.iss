@@ -225,7 +225,16 @@ Source: "C:\Qt\Tools\mingw1310_64\licenses\gcc\COPYING3";        DestDir: "{app}
 ; copy of the directory is still a compliant copy); this is the one a user
 ; browsing bin\ should find.
 Source: "..\pylib\vendor\LICENSE.micropython-lib"; DestDir: "{app}\bin"; DestName: "LICENSE-micropython-lib.txt"; Flags: ignoreversion
-Source: "..\LICENSE-melihaltun.txt";        DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "..\third_party\lapack_lite\LICENSE.txt"; DestDir: "{app}\bin"; DestName: "LICENSE-LAPACK.txt"; Flags: ignoreversion
+Source: "..\third_party\lapack_lite\LICENSE-numpy.txt"; DestDir: "{app}\bin"; DestName: "LICENSE-numpy.txt"; Flags: ignoreversion
+Source: "..\common\LICENSE.python"; DestDir: "{app}\bin"; DestName: "LICENSE-Python.txt"; Flags: ignoreversion
+Source: "..\pyfemmlib\scipy\LICENSE.txt"; DestDir: "{app}\bin"; DestName: "LICENSE-SciPy.txt"; Flags: ignoreversion
+Source: "..\pyfemmlib\scipy\LICENSE.minpack"; DestDir: "{app}\bin"; DestName: "LICENSE-MINPACK.txt"; Flags: ignoreversion
+Source: "..\third_party\xsf\LICENSE"; DestDir: "{app}\bin"; DestName: "LICENSE-xsf.txt"; Flags: ignoreversion
+Source: "..\third_party\xsf\LICENSES_bundled.txt"; DestDir: "{app}\bin"; DestName: "LICENSE-xsf-bundled.txt"; Flags: ignoreversion
+Source: "..\third_party\openlibm\LICENSE.md"; DestDir: "{app}\bin"; DestName: "LICENSE-openlibm.txt"; Flags: ignoreversion
+Source: "..\third_party\musl\COPYRIGHT"; DestDir: "{app}\bin"; DestName: "LICENSE-musl.txt"; Flags: ignoreversion
+Source: "..\third_party\dtoa\LICENSE.txt"; DestDir: "{app}\bin"; DestName: "LICENSE-dtoa.txt"; Flags: ignoreversion
 Source: "..\readme.txt";                    DestDir: "{app}"    ; Flags: ignoreversion isreadme
 
 ; Example files

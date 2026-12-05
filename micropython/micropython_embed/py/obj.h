@@ -906,9 +906,29 @@ extern const mp_obj_type_t mp_type_SyntaxError;
 extern const mp_obj_type_t mp_type_SystemExit;
 extern const mp_obj_type_t mp_type_TypeError;
 extern const mp_obj_type_t mp_type_UnicodeError;
+// FEMM patch 25: UnicodeError's two subclasses
+extern const mp_obj_type_t mp_type_UnicodeDecodeError;
+extern const mp_obj_type_t mp_type_UnicodeEncodeError;
 extern const mp_obj_type_t mp_type_ValueError;
 extern const mp_obj_type_t mp_type_ViperTypeError;
 extern const mp_obj_type_t mp_type_ZeroDivisionError;
+// FEMM patch 23: the OSError subclasses
+extern const mp_obj_type_t mp_type_BlockingIOError;
+extern const mp_obj_type_t mp_type_ChildProcessError;
+extern const mp_obj_type_t mp_type_ConnectionError;
+extern const mp_obj_type_t mp_type_BrokenPipeError;
+extern const mp_obj_type_t mp_type_ConnectionAbortedError;
+extern const mp_obj_type_t mp_type_ConnectionRefusedError;
+extern const mp_obj_type_t mp_type_ConnectionResetError;
+extern const mp_obj_type_t mp_type_InterruptedError;
+extern const mp_obj_type_t mp_type_IsADirectoryError;
+extern const mp_obj_type_t mp_type_NotADirectoryError;
+extern const mp_obj_type_t mp_type_PermissionError;
+extern const mp_obj_type_t mp_type_ProcessLookupError;
+extern const mp_obj_type_t mp_type_TimeoutError;
+extern const mp_obj_type_t mp_type_FileExistsError;
+extern const mp_obj_type_t mp_type_FileNotFoundError;
+extern const mp_obj_type_t mp_type_ModuleNotFoundError;
 
 // Constant objects, globally accessible: None, False, True
 // These should always be accessed via the below macros.
@@ -1180,6 +1200,8 @@ mp_obj_t mp_obj_float_binary_op(mp_binary_op_t op, mp_float_t lhs_val, mp_obj_t 
 // complex
 void mp_obj_complex_get(mp_obj_t self_in, mp_float_t *real, mp_float_t *imag);
 mp_obj_t mp_obj_complex_binary_op(mp_binary_op_t op, mp_float_t lhs_real, mp_float_t lhs_imag, mp_obj_t rhs_in); // can return MP_OBJ_NULL if op not supported
+// FEMM patch 15: a real left operand, CPython 3.14+'s mixed-mode arithmetic
+mp_obj_t mp_obj_real_complex_binary_op(mp_binary_op_t op, mp_float_t lhs, mp_obj_t rhs_in); // can return MP_OBJ_NULL
 #else
 #define mp_obj_is_float(o) (false)
 #endif

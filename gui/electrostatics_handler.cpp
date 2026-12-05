@@ -6,7 +6,8 @@
 #include "xy_plot.h"
 #include "scalar_results_widget.h"
 #include "elec_results_doc.h"
-#include "scalar_prefs_dialog.h"
+#include "preferences_dialog.h"
+#include "femm_prefs.h"
 #include "output_dialog.h"
 #include "plot_widget.h"
 #include "py_line_edit.h"
@@ -31,7 +32,7 @@
 
 void ElectrostaticsHandler::showPrefsDialog(QWidget *parent)
 {
-    ScalarPrefsDialog dlg(parent);
+    PreferencesDialog dlg(PreferencesDialog::postTab(1), parent);
     dlg.exec();
 }
 
@@ -53,9 +54,6 @@ void ElectrostaticsHandler::showIntegrateDialog(QWidget *parent, OutputDialog *o
         if (!ok) return;
         int intType = types.indexOf(choice);
         double z[4] = {};
-        // Sampling density comes from the user's preference, read here rather
-        // than at load time so a change takes effect on the next integral.
-        doc->d_LineIntegralPoints = QSettings().value("eo/liPoints", 400).toInt();
         doc->LineIntegral(intType, z);
         QString text;
         switch (intType) {
@@ -164,7 +162,7 @@ void ElectrostaticsHandler::showXYPlotDialog(QWidget *parent)
     // columns with the same names.
     const QStringList types = xyplot::quantityList(xyexport::elecPlotNames());
     int plotType = 0, npts = 0;
-    if (!xyplot::prompt(parent, types, 0, "eo/plotPoints", plotType, npts)) return;
+    if (!xyplot::prompt(parent, types, 0, 1, plotType, npts)) return;
 
     std::vector<ElecResultsDoc::XYPlotPoint> pts;
     doc->GetLineValues(pts, plotType, npts);

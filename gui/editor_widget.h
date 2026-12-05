@@ -13,6 +13,8 @@
 
 #include <QWidget>
 #include <QColor>
+#include <QPolygonF>
+#include <string>
 
 class DocumentBase;
 
@@ -59,6 +61,12 @@ public:
     // Display options
     void setShowNames(bool on) { m_showNames = on; update(); }
     bool showNames() const { return m_showNames; }
+    // What the edit mode assigns drawn on the geometry, with a legend (View >
+    // Show BCs and Assignments; the preference is still ShowBCs): boundary
+    // conditions, conductors and point properties, or in Point mode the
+    // nodes' properties only, or in Group mode the groups
+    void setShowBCs(bool on) { m_showBCs = on; update(); }
+    bool showBCs() const { return m_showBCs; }
     void setShowMesh(bool on) { m_showMesh = on; update(); }
     bool showMesh() const { return m_showMesh; }
 
@@ -105,6 +113,25 @@ private:
     void drawSegments(QPainter &p);
     void drawArcSegments(QPainter &p);
     void drawBlockLabels(QPainter &p);
+    // Show BCs and Assignments: index of a name in the document's list of
+    // boundaries, conductors or point properties (-1 for none); the colour and
+    // line style of index i; and the legend
+    int boundaryIndex(const std::string &name) const;
+    int conductorIndex(const std::string &name) const;
+    int pointPropIndex(const std::string &name) const;
+    bool conductorsOnEdges() const;
+    QColor bcColor(int i) const;
+    Qt::PenStyle bcStyle(int i) const;
+    void drawEdge(QPainter &p, const QPolygonF &line, bool selected,
+                  const std::string &boundary, const std::string &conductor, int group);
+    void drawBCLegend(QPainter &p);
+    // Show BCs and Assignments shows what the current edit mode assigns:
+    // groups in Group mode, point properties (and conductors) in Point mode,
+    // boundary conditions otherwise
+    enum AssignView { AV_BCs, AV_Points, AV_Groups };
+    AssignView assignView() const;
+    // a group's colour index (-1 for group 0, which keeps the default colours)
+    static int groupIndex(int group) { return group == 0 ? -1 : group - 1; }
     void drawMesh(QPainter &p);
 
     DocumentBase *m_doc;
@@ -129,6 +156,7 @@ private:
 
     // Display
     bool m_showNames = true;
+    bool m_showBCs = false;
     bool m_showMesh = false;
 
     // Mesh display (loaded from tangle output)

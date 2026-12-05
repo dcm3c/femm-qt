@@ -1246,6 +1246,7 @@ int CFemmeDocCore::WriteStatic2D(CBigLinProb &L)
 	// as an initial condition
 	//@@@
 	int thisCircuit = -1;
+	bool echoEndsLine=true;
 	while (fgets(s,1024,fz)!=NULL)
 	{
 		sscanf(s,"%s",q);
@@ -1282,7 +1283,13 @@ int CFemmeDocCore::WriteStatic2D(CBigLinProb &L)
 		}
 
 		fputs(s,fp);
+		{ size_t ecl=strlen(s); if(ecl>0) echoEndsLine=(s[ecl-1]=='\n'); }
 	}
+	// A model file whose last line has no newline (hand-written, or written by
+	// another program) used to get the marker below glued onto that line, and
+	// the postprocessor then found no solution in the file at all: zero nodes,
+	// no error. End the echo on a line boundary whatever the input did.
+	if(!echoEndsLine) fputc('\n',fp);
 
 	fclose(fz);
 

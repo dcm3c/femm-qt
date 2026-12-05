@@ -15,10 +15,12 @@
 // path whether or not it exists; a caller that writes creates it when it
 // writes. Nothing should be making directories during startup.
 //
-// The location on each platform is the one Qt already uses for this
-// application's own data: gui/main.cpp sets both setApplicationName("FEMM") and
-// setOrganizationName("FEMM"), so these sit beside the preferences Qt writes
-// rather than inventing a second convention.
+// The location is the platform's per-user data directory plus "FEMM". It
+// holds the user's material libraries (material_lib_path.cpp) and
+// preferences.cfg (femm_prefs.h), which femm_gui and femm_headless both read.
+// It is NOT where Qt's own settings store lives (~/.config/FEMM/FEMM.conf on
+// Linux, a plist on macOS, the registry on Windows); that keeps only GUI
+// state such as Recent Files.
 //
 // Header-only on purpose. py_state.cpp is also compiled by
 // micropython/build_test.sh, which links a curated list of objects rather than

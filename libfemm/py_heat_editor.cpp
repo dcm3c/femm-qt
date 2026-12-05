@@ -303,9 +303,9 @@ void register_heat_editor_py(HeatDocument *doc) {
     });
 
     // ---- Problem info ----
-    m.def("hi_getprobleminfo", []() -> std::tuple<double, double, double> {
+    m.def("hi_getprobleminfo", []() -> std::tuple<int, double, double> {
         check_doc(s_doc, HERR);
-        return std::make_tuple((double)s_doc->ProblemType, s_doc->Depth, s_doc->lengthScale());
+        return std::make_tuple(s_doc->ProblemType, s_doc->Depth, s_doc->lengthScale());
     });
 
     // ---- T-K curve points (heat-only) ----

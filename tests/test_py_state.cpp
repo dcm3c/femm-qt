@@ -235,6 +235,16 @@ int main() {
         CHECK(py_eval_string("25.4/2", &s) && s == "12.7", "eval_string arith");
         s.clear();
         CHECK(py_eval_string("3+4*I", &s) && s == "3+4j", "eval_string complex (j display)");
+        // Signs of zero as CPython's repr writes them (28 Nov 2026): the real
+        // part left out only when it is +0.0, the imaginary sign its sign bit,
+        // a nan always "+nan". This printed "5+-0j" and "1j".
+        CHECK(py_eval_string("complex(5, -0.0)", &s) && s == "5-0j", "eval_string complex -0 imaginary");
+        CHECK(py_eval_string("complex(-0.0, 1)", &s) && s == "-0+1j", "eval_string complex -0 real");
+        CHECK(py_eval_string("complex(0.0, -2)", &s) && s == "-2j", "eval_string complex +0 real");
+        CHECK(py_eval_string("complex(-0.0, -0.0)", &s) && s == "-0-0j", "eval_string complex -0-0j");
+        CHECK(py_eval_string("complex(1, -float('nan'))", &s) && s == "1+nanj", "eval_string complex nan imaginary");
+        CHECK(py_eval_string("0j", &s) && s == "0j", "eval_string complex zero (as print() and CPython)");
+        CHECK(py_eval_string("complex(-float('nan'), -1)", &s) && s == "nan-1j", "eval_string complex nan real");
         s.clear();
         CHECK(py_eval_string("42", &s) && s == "42", "eval_string int");
         s.clear();

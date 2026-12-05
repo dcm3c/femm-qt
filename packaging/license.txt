@@ -56,9 +56,50 @@ installed alongside the program in the bin\ directory:
     separate file beside it (an __init__.py next to the upstream _core.py)
     and is FEMM's own, under the MIT License above. csv and glob are FEMM's
     entirely -- micropython-lib has neither.
-  * the complex eigen-decomposition in common/fullmatrix.cpp, adapted from
-    melihaltun/complexEigenPairSolver
-    (MIT, Copyright (c) 2018 melihaltun)                  -- LICENSE-melihaltun.txt
+  * the dense linear algebra of numpy.linalg in scripts (eig, qr, svd, solve,
+    inv, det, pinv), from LAPACK as translated to C in numpy's lapack_lite:
+    LAPACK (modified BSD, Copyright (c) 1992-2013 The University of
+    Tennessee and The University of Tennessee Research Foundation;
+    2000-2013 The University of California Berkeley; 2006-2013 The
+    University of Colorado Denver)                        -- LICENSE-LAPACK.txt
+    and the translation (BSD 3-clause, Copyright (c) 2005-2025 NumPy
+    Developers)                                           -- LICENSE-numpy.txt
+  * the complex elementary functions (sin, cos, tan, sinh, cosh, tanh,
+    their inverses, and log) in common/complex_cmath.cpp, derived from
+    CPython's cmath module (Python Software Foundation License
+    Version 2, Copyright (c) 2001-2024 Python Software
+    Foundation; All Rights Reserved)                      -- LICENSE-Python.txt
+  * scipy for scripts (pyfemmlib/scipy): parts adapted from SciPy (BSD
+    3-clause, Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy
+    Developers)                                           -- LICENSE-SciPy.txt
+    and its least-squares fitting (leastsq, curve_fit), transcribed from
+    MINPACK (Minpack Copyright Notice (1999) University of Chicago. All
+    rights reserved). This product includes software developed by the
+    University of Chicago, as Operator of Argonne National
+    Laboratory.                                           -- LICENSE-MINPACK.txt
+  * the special functions of scipy.special in scripts, from xsf, the C++
+    library scipy.special is built on (BSD 3-clause, Copyright (c) 2024,
+    SciPy)                                                -- LICENSE-xsf.txt
+    with the libraries it bundles: Cephes (BSD 3-clause, Copyright 1984,
+    1995, 2000 by Stephen L. Moshier), the Faddeeva package (MIT, Copyright
+    (c) 2012 Massachusetts Institute of Technology) and qd (BSD-3-Clause-
+    LBNL)                                                 -- LICENSE-xsf-bundled.txt
+    and translations of D. E. Amos's TOMS algorithm 644 and of Zhang and
+    Jin's Computation of Special Functions, whose terms are in their
+    headers in third_party/xsf/include/xsf/amos and specfun.
+  * sin, cos, tan, sincos and acosh throughout the program, from openlibm
+    (FreeBSD msun / FDLIBM): Sun Microsystems' FDLIBM notice (Copyright (C) 1993 by
+    Sun Microsystems, Inc.), the FreeBSD 2-clause BSD licence (Copyright (c)
+    2002 David Schultz, 2003 Mike Barcroft), ISC (Copyright (c) 2008
+    Martynas Venckus) and MIT (Copyright (c) 2011-14 The Julia Project)
+                                                          -- LICENSE-openlibm.txt
+  * pow throughout the program, from musl (Arm's optimized-routines): MIT
+    (Copyright (c) 2005-2020 Rich Felker, et al.; Copyright (c) 2018 Arm
+    Limited)                                              -- LICENSE-musl.txt
+  * the conversion of floats to text and back in scripts, from CPython's
+    dtoa.c by David M. Gay (Copyright (c) 1991, 2000, 2001 by Lucent
+    Technologies; Gay's permissive notice), with CPython's changes under the
+    Python Software Foundation License        -- LICENSE-dtoa.txt, LICENSE-Python.txt
 
 This program is built with the MinGW-w64 GCC toolchain and redistributes its
 runtime libraries: libgcc and libstdc++ (GNU GPL v3 with the GCC

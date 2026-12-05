@@ -276,7 +276,9 @@ check("uint8 arithmetic still uint8",
 check("uint8 + uint16 unchanged",
       int((np.array([5], dtype=np.uint8) + np.array([5], dtype=np.uint16)).dtype)
       == int(np.array([1], dtype=np.uint16).dtype))
-check("float still the default", int(np.array([1, 2]).dtype) == F64)
+# an int list is int32 since 28 Nov 2026 (numpy's is int64); a float list is float
+check("an int list is int32", int(np.array([1, 2]).dtype) == I32)
+check("a float list is float", int(np.array([1.0, 2]).dtype) == F64)
 check("float arithmetic untouched", (np.array([1.5]) * 2)[0] == 3.0)
 check("complex untouched", np.array([1 + 2j], dtype=np.complex)[0] == 1 + 2j)
 
@@ -307,7 +309,25 @@ SKIP = ("ndinfo", "set_printoptions", "get_printoptions", "save", "savetxt",
         "load", "loadtxt", "frombuffer", "array", "asarray", "ndarray",
         "vectorize",
         "zeros", "ones", "empty", "eye", "full", "arange", "linspace",
-        "logspace", "meshgrid")
+        "logspace", "meshgrid",
+        # iinfo and finfo read a DTYPE, not data: iinfo(float) raises, as numpy's does
+        "iinfo", "finfo")
+# Integer results that WRAP at 32 bits for the sweep's 1e6 and 40000, as
+# NumPy's own int32 does (1e6 squared does not fit): a difference from the
+# float64 oracle that is int32's behaviour, not a dtype being lost.
+# power and pow too since 29 Nov 2026 (ulab item 56): a narrow integer power
+# is an integer power, wrapping at its own width as numpy's -- 6 ** 6 in int16
+# is -18880 -- where it was a float, and so agreed with int32 by accident
+WRAPS = ("square", "cumprod", "cumulative_prod", "nancumprod", "power", "pow")
+# Integer-only functions: numpy refuses a float array for these too, so "raises
+# for float64 only" is numpy's behaviour, not a lost dtype (added 28 Nov 2026)
+# bincount too: numpy refuses float input ("Cannot cast array data from
+# float64 to int64"), and since 29 Nov 2026 the proxy's bincount is numpy's
+INT_ONLY = ("invert", "bitwise_not", "bitwise_invert", "bincount")
+# Integer results by numpy's integer rule, not the float one (29 Nov 2026, the
+# ufunc sweep): numpy's reciprocal of an integer is an integer -- 1 and -1 are
+# their own, every other value truncates to 0 -- where it was a float
+INT_RULE = ("reciprocal",)
 
 
 def flatten(v):
@@ -399,7 +419,7 @@ def sweep(tag, argsets_i, argsets_f, report):
     ran = 0
     skip = 0
     for name in sorted(dir(np)):
-        if name.startswith("_") or name in SKIP:
+        if name.startswith("_") or name in SKIP or name in WRAPS or name in INT_ONLY or name in INT_RULE:
             continue
         try:
             fn = getattr(np, name)
@@ -499,7 +519,10 @@ check("nonzero()[0] - 1 gives -1", (np.nonzero(z)[0] - 1)[0] == -1,
 
 # 2. arange(): escaped int16 -> float, so np.take(x, arange(n)) worked for
 #    n <= 32768 and failed above it -- the same line, deciding on length.
-check("arange stays int16 while it fits", int(np.arange(1000).dtype) == int(np.int16))
+# since 28 Nov 2026 an integer arange is int32 at every length (numpy's is
+# int64): int16 for a short one let np.arange(4) * 20000 wrap
+check("a short arange is int32", int(np.arange(1000).dtype) == I32)
+check("a short arange does not wrap", (np.arange(4) * 20000)[3] == 60000)
 check("arange escapes to int32, not float", int(np.arange(40000).dtype) == I32,
       "dtype %d" % np.arange(40000).dtype)
 check("arange(32769) is int32", int(np.arange(32769).dtype) == I32)
@@ -542,7 +565,9 @@ check("empty uint16+int16 agrees with non-empty",
 # finding, the machinery above is broken and its silence means nothing.
 
 canary = []
-wrap_i = np.array([40000], dtype=np.int16)
+# (made by arithmetic: numpy 2 refuses np.array([40000], dtype=np.int16)
+# with OverflowError, and so does the proxy since 29 Nov 2026)
+wrap_i = np.array([20000], dtype=np.int16) * 2
 wrap_f = np.array([40000.0])
 compare("canary sum", np.sum(wrap_i), None, np.sum(wrap_f), None, canary)
 check("canary: comparator detects a known difference", len(canary) == 1,

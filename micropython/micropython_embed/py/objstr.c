@@ -31,6 +31,7 @@
 #include "py/unicode.h"
 #include "py/objstr.h"
 #include "py/objlist.h"
+#include "py/builtin.h"  // FEMM patch 22: ascii() for %a and !a
 #include "py/runtime.h"
 #include "py/cstack.h"
 #include "py/objtuple.h"
@@ -188,6 +189,35 @@ static void str_print(const mp_print_t *print, mp_obj_t self_in, mp_print_kind_t
 }
 
 mp_obj_t mp_obj_str_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+    // FEMM patch 25: str(object, encoding, errors), by keyword too, decoded by
+    // femm_codec_decode (femm_port_hooks.c) with CPython's codecs and handlers
+    if (n_args + n_kw >= 2 || (n_kw == 1 && n_args == 0)) {
+        enum { ARG_object, ARG_encoding, ARG_errors };
+        static const mp_arg_t allowed[] = {
+            { MP_QSTR_object, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+            { MP_QSTR_encoding, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+            { MP_QSTR_errors, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+        };
+        mp_arg_val_t a[3];
+        mp_arg_parse_all_kw_array(n_args, n_kw, args, 3, allowed, a);
+        if (a[ARG_object].u_obj == MP_OBJ_NULL) {
+            return MP_OBJ_NEW_QSTR(MP_QSTR_);
+        }
+        if (a[ARG_encoding].u_obj == MP_OBJ_NULL && a[ARG_errors].u_obj == MP_OBJ_NULL) {
+            return mp_obj_str_make_new(type, 1, 0, &a[ARG_object].u_obj);
+        }
+        if (mp_obj_is_str(a[ARG_object].u_obj)) {
+            mp_raise_TypeError(MP_ERROR_TEXT("decoding str is not supported"));
+        }
+        mp_buffer_info_t bufinfo;
+        if (!mp_get_buffer(a[ARG_object].u_obj, &bufinfo, MP_BUFFER_READ)) {
+            mp_raise_msg_varg(&mp_type_TypeError,
+                MP_ERROR_TEXT("decoding to str: need a bytes-like object, %s found"),
+                mp_obj_get_type_str(a[ARG_object].u_obj));
+        }
+        return femm_codec_decode(a[ARG_object].u_obj, bufinfo.buf, bufinfo.len,
+            a[ARG_encoding].u_obj, a[ARG_errors].u_obj);
+    }
     #if MICROPY_CPYTHON_COMPAT
     if (n_kw != 0) {
         mp_arg_error_unimpl_kw();
@@ -244,13 +274,37 @@ mp_obj_t mp_obj_str_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
 static mp_obj_t bytes_make_new(const mp_obj_type_t *type_in, size_t n_args, size_t n_kw, const mp_obj_t *args) {
     (void)type_in;
 
-    #if MICROPY_CPYTHON_COMPAT
-    if (n_kw != 0) {
-        mp_arg_error_unimpl_kw();
+    // FEMM patch 25: bytes(source, encoding, errors), by keyword too; a str
+    // is encoded by femm_codec_encode (femm_port_hooks.c)
+    if (n_kw != 0 || n_args >= 2) {
+        enum { ARG_source, ARG_encoding, ARG_errors };
+        static const mp_arg_t allowed[] = {
+            { MP_QSTR_source, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+            { MP_QSTR_encoding, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+            { MP_QSTR_errors, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+        };
+        mp_arg_val_t a[3];
+        mp_arg_parse_all_kw_array(n_args, n_kw, args, 3, allowed, a);
+        mp_obj_t src = a[ARG_source].u_obj;
+        if (mp_obj_is_str(src)) {
+            if (a[ARG_encoding].u_obj == MP_OBJ_NULL) {
+                mp_raise_TypeError(MP_ERROR_TEXT("string argument without an encoding"));
+            }
+            size_t len;
+            const char *data = mp_obj_str_get_data(src, &len);
+            return femm_codec_encode(src, (const byte *)data, len, a[ARG_encoding].u_obj, a[ARG_errors].u_obj);
+        }
+        if (a[ARG_encoding].u_obj != MP_OBJ_NULL) {
+            mp_raise_TypeError(MP_ERROR_TEXT("encoding without a string argument"));
+        }
+        if (a[ARG_errors].u_obj != MP_OBJ_NULL) {
+            mp_raise_TypeError(MP_ERROR_TEXT("errors without a string argument"));
+        }
+        if (src == MP_OBJ_NULL) {
+            return mp_const_empty_bytes;
+        }
+        return bytes_make_new(type_in, 1, 0, &src);
     }
-    #else
-    (void)n_kw;
-    #endif
 
     if (n_args == 0) {
         return mp_const_empty_bytes;
@@ -958,18 +1012,169 @@ static mp_obj_t str_center(mp_obj_t str_in, mp_obj_t width_in) {
 MP_DEFINE_CONST_FUN_OBJ_2(str_center_obj, str_center);
 #endif
 
+// FEMM patch 16: str/bytes .ljust, .rjust, .center and .zfill as CPython
+// defines them -- the width counted in characters, an optional fill
+// character (exactly one; a byte string of length 1 for bytes), center's
+// left margin marg/2 + (marg & width & 1), and zfill's zeros after a leading
+// sign. MicroPython has no ljust, rjust or zfill, and its center
+// (MICROPY_PY_BUILTINS_STR_CENTER, left off) takes no fill character and
+// splits an odd margin the other way.
+static size_t femm_str_chars(mp_obj_t self_in, const byte *s, size_t len) {
+    #if MICROPY_PY_BUILTINS_STR_UNICODE
+    if (mp_obj_is_str(self_in)) {
+        return utf8_charlen(s, len);
+    }
+    #endif
+    (void)self_in;
+    return len;
+}
+
+static mp_obj_t femm_str_pad(size_t n_args, const mp_obj_t *args, int mode) {
+    // mode 0 ljust, 1 rjust, 2 center
+    mp_check_self(mp_obj_is_str_or_bytes(args[0]));
+    GET_STR_DATA_LEN(args[0], str, str_len);
+    mp_int_t width = mp_obj_get_int(args[1]);
+    const byte *fill = (const byte *)" ";
+    size_t fill_len = 1;
+    if (n_args > 2) {
+        if (mp_obj_get_type(args[2]) != mp_obj_get_type(args[0])) {
+            if (mp_obj_is_str(args[0])) {
+                mp_raise_TypeError(MP_ERROR_TEXT("The fill character must be a unicode character"));
+            }
+            mp_raise_TypeError(MP_ERROR_TEXT("fill character must be a byte string of length 1"));
+        }
+        GET_STR_DATA_LEN(args[2], f, flen);
+        if (femm_str_chars(args[2], f, flen) != 1) {
+            if (mp_obj_is_str(args[0])) {
+                mp_raise_TypeError(MP_ERROR_TEXT("The fill character must be exactly one character long"));
+            }
+            mp_raise_TypeError(MP_ERROR_TEXT("fill character must be a byte string of length 1"));
+        }
+        fill = f;
+        fill_len = flen;
+    }
+    size_t nchars = femm_str_chars(args[0], str, str_len);
+    if (width <= (mp_int_t)nchars) {
+        return args[0];
+    }
+    size_t marg = (size_t)width - nchars;
+    size_t left = mode == 0 ? 0 : mode == 1 ? marg : marg / 2 + (marg & (size_t)width & 1);
+    size_t right = marg - left;
+    vstr_t vstr;
+    vstr_init_len(&vstr, str_len + marg * fill_len);
+    byte *p = (byte *)vstr.buf;
+    for (size_t i = 0; i < left; i++, p += fill_len) {
+        memcpy(p, fill, fill_len);
+    }
+    memcpy(p, str, str_len);
+    p += str_len;
+    for (size_t i = 0; i < right; i++, p += fill_len) {
+        memcpy(p, fill, fill_len);
+    }
+    return mp_obj_new_str_type_from_vstr(mp_obj_get_type(args[0]), &vstr);
+}
+
+static mp_obj_t femm_str_ljust(size_t n_args, const mp_obj_t *args) {
+    return femm_str_pad(n_args, args, 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(femm_str_ljust_obj, 2, 3, femm_str_ljust);
+
+static mp_obj_t femm_str_rjust(size_t n_args, const mp_obj_t *args) {
+    return femm_str_pad(n_args, args, 1);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(femm_str_rjust_obj, 2, 3, femm_str_rjust);
+
+static mp_obj_t femm_str_center(size_t n_args, const mp_obj_t *args) {
+    return femm_str_pad(n_args, args, 2);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(femm_str_center_obj, 2, 3, femm_str_center);
+
+static mp_obj_t femm_str_zfill(mp_obj_t self_in, mp_obj_t width_in) {
+    mp_check_self(mp_obj_is_str_or_bytes(self_in));
+    GET_STR_DATA_LEN(self_in, str, str_len);
+    mp_int_t width = mp_obj_get_int(width_in);
+    size_t nchars = femm_str_chars(self_in, str, str_len);
+    if (width <= (mp_int_t)nchars) {
+        return self_in;
+    }
+    size_t fill = (size_t)width - nchars;
+    vstr_t vstr;
+    vstr_init_len(&vstr, str_len + fill);
+    byte *p = (byte *)vstr.buf;
+    size_t sign = (str_len > 0 && (str[0] == '+' || str[0] == '-')) ? 1 : 0;
+    memcpy(p, str, sign);
+    memset(p + sign, '0', fill);
+    memcpy(p + sign + fill, str + sign, str_len - sign);
+    return mp_obj_new_str_type_from_vstr(mp_obj_get_type(self_in), &vstr);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(femm_str_zfill_obj, femm_str_zfill);
+
 // Takes an int arg, but only parses unsigned numbers, and only changes
 // *num if at least one digit was parsed.
 static const char *str_to_int(const char *str, const char *top, int *num) {
     if (str < top && '0' <= *str && *str <= '9') {
-        *num = 0;
+        // FEMM patch 22: CPython's ValueError past a Py_ssize_t (the number
+        // overflowed, silently); past an int it is INT_MAX, which a width
+        // takes as CPython's MemoryError and an index as out of range
+        long long v = 0;
         do {
-            *num = *num * 10 + (*str - '0');
+            if (v > (0x7fffffffffffffffLL - (*str - '0')) / 10) {
+                mp_raise_ValueError(MP_ERROR_TEXT("Too many decimal digits in format string"));
+            }
+            v = v * 10 + (*str - '0');
             str++;
         }
         while (str < top && '0' <= *str && *str <= '9');
+        *num = v > 0x7fffffff ? 0x7fffffff : (int)v;
     }
     return str;
+}
+
+// FEMM patch 22: the widths and precisions of a str count characters, as
+// CPython's do. They counted bytes: '%4s' % '\u00e9' had two spaces, not
+// three, and '%.1s' % '\u00e9\u00e8' cut the first character in half.
+// femm_utf8_prefix: the bytes in the first nchars characters of s.
+static size_t femm_utf8_prefix(const char *s, size_t len, size_t nchars) {
+    const byte *p = (const byte *)s, *top = p + len;
+    while (nchars > 0 && p < top) {
+        p = utf8_next_char(p);
+        nchars--;
+    }
+    return p > top ? len : (size_t)(p - (const byte *)s);
+}
+// femm_utf8_width: the width in bytes that pads s (len bytes) to width characters
+static int femm_utf8_width(int width, const char *s, size_t len) {
+    return width > 0 ? width + (int)(len - utf8_charlen((const byte *)s, len)) : width;
+}
+
+// FEMM patch 22: a format spec's fill may be any character, as CPython's:
+// format(1, '\u2605^5'). The printers pad with one byte, so they pad with
+// 0xff -- a byte valid UTF-8 never holds -- and femm_fill_flush then puts the
+// fill's bytes in its place, in the text from *from on.
+static void femm_fill_flush(vstr_t *vstr, size_t *from, const byte *fill, size_t flen) {
+    if (*from == (size_t)-1) {
+        return;
+    }
+    size_t n = 0;
+    for (size_t i = *from; i < vstr->len; i++) {
+        n += (byte)vstr->buf[i] == 0xff;
+    }
+    if (n > 0) {
+        size_t r = vstr->len;
+        vstr_add_len(vstr, n * (flen - 1));
+        char *b = vstr->buf;
+        size_t w = vstr->len;
+        while (r > *from) {
+            r--;
+            if ((byte)b[r] == 0xff) {
+                w -= flen;
+                memcpy(b + w, fill, flen);
+            } else {
+                b[--w] = b[r];
+            }
+        }
+    }
+    *from = (size_t)-1;
 }
 
 static bool isalignment(char ch) {
@@ -1018,15 +1223,43 @@ static void femm_print_complex(const mp_print_t *print, mp_obj_t arg, char type,
     mp_float_t re, im;
     mp_obj_complex_get(arg, &re, &im);
 
-    mp_print_float(&vstr_print, re, type, 0, 0, 0, prec);
-    // Negative zero counts as negative, as it does in CPython: 3-0.0j prints
-    // "3-0j". Comparing 1/im catches it without needing signbit().
-    bool neg = (im < 0) || (im == 0 && (mp_float_t)1 / im < 0);
-    mp_print_str(&vstr_print, neg ? "-" : "+");
-    mp_print_float(&vstr_print, neg ? -im : im, type, 0, 0, 0, prec);
-    mp_print_str(&vstr_print, "j");
+    // FEMM patch 22: CPython's complex_format. No type ('Z' here, set by
+    // str.format) is str()'s layout: repr digits, or 'g' given a precision,
+    // in parentheses -- or the imaginary part alone when the real part is
+    // +0.0: format(3+4j, '^12') is '   (3+4j)   ' (it was '    3+4j    '),
+    // format(1e20j, '') is '1e+20j' (it was '0+1e+20j'). The sign, '#' and
+    // the grouping apply to each part, the imaginary always signed unless it
+    // stands alone. A '0' fill and '=' alignment are ValueErrors.
+    if (fill == '0') {
+        mp_raise_ValueError(MP_ERROR_TEXT("Zero padding is not allowed in complex format specifier"));
+    }
+    if (flags & PF_FLAG_PAD_AFTER_SIGN) {
+        mp_raise_ValueError(MP_ERROR_TEXT("'=' alignment flag is not allowed in complex format specifier"));
+    }
+    bool parens = false, skip_re = false;
+    if (type == 'Z') {
+        type = prec < 0 ? 'r' : 'g';
+        if (re == 0 && (mp_float_t)1 / re > 0) {
+            skip_re = true;
+        } else {
+            parens = true;
+        }
+    } else if (type == 'n') {
+        type = 'g';
+    }
+    unsigned int part = flags & ~(PF_FLAG_LEFT_ADJUST | PF_FLAG_CENTER_ADJUST | PF_FLAG_PAD_AFTER_SIGN);
+    if (parens) {
+        mp_print_str(&vstr_print, "(");
+    }
+    if (!skip_re) {
+        mp_print_float(&vstr_print, re, type, part, ' ', 0, prec);
+        part = (part & ~PF_FLAG_SPACE_SIGN) | PF_FLAG_SHOW_SIGN;
+    }
+    // the sign from the sign bit: 3-0.0j is "3-0j", as in CPython
+    mp_print_float(&vstr_print, im, type, part, ' ', 0, prec);
+    mp_print_str(&vstr_print, parens ? "j)" : "j");
 
-    mp_print_strn(print, vstr.buf, vstr.len, flags, fill, width);
+    mp_print_strn(print, vstr.buf, vstr.len, flags & (PF_FLAG_LEFT_ADJUST | PF_FLAG_CENTER_ADJUST), fill, width);
     vstr_clear(&vstr);
 }
 #endif
@@ -1055,8 +1288,13 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
     vstr_t vstr;
     mp_print_t print;
     vstr_init_print(&vstr, 16, &print);
+    // FEMM patch 22: a field padded with a multi-byte fill (femm_fill_flush)
+    size_t femm_mb_from = (size_t)-1;
+    byte femm_mb_fill[4];
+    size_t femm_mb_len = 0;
 
     for (; str < top; str++) {
+        femm_fill_flush(&vstr, &femm_mb_from, femm_mb_fill, femm_mb_len);
         if (*str == '}') {
             str++;
             if (str < top && *str == '}') {
@@ -1099,7 +1337,8 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
 
         if (str < top && *str == '!') {
             str++;
-            if (str < top && (*str == 'r' || *str == 's')) {
+            // FEMM patch 22: and '!a', CPython's ascii()
+            if (str < top && (*str == 'r' || *str == 's' || *str == 'a')) {
                 conversion = *str++;
             } else {
                 #if MICROPY_ERROR_REPORTING <= MICROPY_ERROR_REPORTING_TERSE
@@ -1211,14 +1450,18 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
             if (conversion == 's') {
                 print_kind = PRINT_STR;
             } else {
-                assert(conversion == 'r');
+                assert(conversion == 'r' || conversion == 'a');
                 print_kind = PRINT_REPR;
             }
-            vstr_t arg_vstr;
-            mp_print_t arg_print;
-            vstr_init_print(&arg_vstr, 16, &arg_print);
-            mp_obj_print_helper(&arg_print, arg, print_kind);
-            arg = mp_obj_new_str_type_from_vstr(&mp_type_str, &arg_vstr);
+            if (conversion == 'a') {
+                arg = mp_call_function_1(MP_OBJ_FROM_PTR(&mp_builtin_ascii_obj), arg);
+            } else {
+                vstr_t arg_vstr;
+                mp_print_t arg_print;
+                vstr_init_print(&arg_vstr, 16, &arg_print);
+                mp_obj_print_helper(&arg_print, arg, print_kind);
+                arg = mp_obj_new_str_type_from_vstr(&mp_type_str, &arg_vstr);
+            }
         }
 
         char fill = '\0';
@@ -1244,7 +1487,15 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
             vstr_t format_spec_vstr = mp_obj_str_format_helper(format_spec, str, arg_i, n_args, args, kwargs);
             const char *s = vstr_null_terminated_str(&format_spec_vstr);
             const char *stop = s + format_spec_vstr.len;
-            if (isalignment(*s)) {
+            size_t femm_lead = (byte)*s >= 0xf0 ? 4 : (byte)*s >= 0xe0 ? 3 : (byte)*s >= 0xc0 ? 2 : 0;
+            if (femm_lead && mp_obj_is_str(args[0]) && s + femm_lead < stop && isalignment(s[femm_lead])) {
+                // FEMM patch 22: a fill of more than one byte (femm_fill_flush)
+                memcpy(femm_mb_fill, s, femm_lead);
+                femm_mb_len = femm_lead;
+                fill = (char)0xff;
+                s += femm_lead;
+                align = *s++;
+            } else if (isalignment(*s)) {
                 align = *s++;
             } else if (*s && isalignment(s[1])) {
                 fill = *s++;
@@ -1271,6 +1522,9 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
                 }
             }
             s = str_to_int(s, stop, &width);
+            if (width == 0x7fffffff) {
+                mp_raise_type(&mp_type_MemoryError);    // FEMM patch 22 (str_to_int)
+            }
             if (*s == ',' || *s == '_') {
                 MP_STATIC_ASSERT((unsigned)'_' << PF_FLAG_SEP_POS >> PF_FLAG_SEP_POS == '_');
                 flags |= (unsigned)*s << PF_FLAG_SEP_POS;
@@ -1278,7 +1532,30 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
             }
             if (*s == '.') {
                 s++;
-                s = str_to_int(s, stop, &precision);
+                // FEMM patch 22: CPython's precision: at most INT_MAX - 1024
+                // (a ValueError past it, where it overflowed), then CPython
+                // 3.14's grouping of the fraction ('.3,f', '._f');
+                // '.' with neither is refused
+                const char *p0 = s;
+                long long prec_ll = 0;
+                while (*s >= '0' && *s <= '9') {
+                    if (prec_ll < 0x7fffffffLL) {
+                        prec_ll = prec_ll * 10 + (*s - '0');
+                    }
+                    s++;
+                }
+                if (prec_ll > 0x7fffffffLL - 1024) {
+                    mp_raise_ValueError(MP_ERROR_TEXT("precision too big"));
+                }
+                if (s > p0) {
+                    precision = (int)prec_ll;
+                }
+                if (*s == ',' || *s == '_') {
+                    flags |= (unsigned)*s << PF_FLAG_FRAC_SEP_POS;
+                    s++;
+                } else if (s == p0) {
+                    mp_raise_ValueError(MP_ERROR_TEXT("Format specifier missing precision"));
+                }
             }
             if (istype(*s)) {
                 type = *s++;
@@ -1308,6 +1585,9 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
         }
         if (!fill) {
             fill = ' ';
+        }
+        if (fill == (char)0xff && femm_mb_len) {
+            femm_mb_from = vstr.len;    // FEMM patch 22: flushed at the next field
         }
 
         if (flags & (PF_FLAG_SHOW_SIGN | PF_FLAG_SPACE_SIGN)) {
@@ -1347,8 +1627,15 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
                     continue;
 
                 case 'c': {
-                    char ch = mp_obj_get_int(arg);
-                    mp_print_strn(&print, &ch, 1, flags, fill, width);
+                    // FEMM patch 22: a code point, as CPython's: '{:c}'.format(0x20ac)
+                    // is the euro sign (it was one byte, 0xac)
+                    mp_int_t cp;
+                    if (!mp_obj_get_int_maybe(arg, &cp) || cp < 0 || cp >= 0x110000) {
+                        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("%c arg not in range(0x110000)"));
+                    }
+                    VSTR_FIXED(cbuf, 4);
+                    vstr_add_char(&cbuf, (unichar)cp);
+                    mp_print_strn(&print, cbuf.buf, cbuf.len, flags, fill, femm_utf8_width(width, cbuf.buf, cbuf.len));
                     continue;
                 }
 
@@ -1437,8 +1724,25 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
                 //   at least one digit after the decimal point. */
 
                 type = 'g';
+                // FEMM patch 22: and so it does now, for a real number: repr's
+                // digits ('r') with no precision, else 'g' that keeps a '.0' --
+                // format(14.285714285714286, '>20') is that number, not
+                // 14.2857 (a complex keeps femm's own layout)
+                #if MICROPY_PY_BUILTINS_COMPLEX
+                if (mp_obj_is_type(arg, &mp_type_complex)) {
+                    type = 'Z'; // femm_print_complex's own: CPython's untyped complex
+                } else
+                #endif
+                {
+                    type = precision < 0 ? 'r' : 'g';
+                    flags |= PF_FLAG_ADD_DOT_0;
+                }
             }
             if (type == 'n') {
+                // FEMM patch 22: CPython refuses a grouping with 'n'
+                if (flags & ((0xffu << PF_FLAG_SEP_POS) | (0xffu << PF_FLAG_FRAC_SEP_POS))) {
+                    mp_raise_ValueError(MP_ERROR_TEXT("Cannot specify ',' with 'n'."));
+                }
                 type = 'g';
             }
 
@@ -1450,6 +1754,8 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
                 case 'F':
                 case 'g':
                 case 'G':
+                case 'r':   // FEMM patch 22: the omitted type of a real number
+                case 'Z':   // FEMM patch 22: ... and of a complex
                     // FEMM patch: complex -> CComplex::ToString style (re+I*im).
                     if (mp_obj_is_type(arg, &mp_type_complex)) {
                         femm_print_complex(&print, arg, type, flags, fill, width, precision);
@@ -1459,6 +1765,13 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
                     break;
 
                 case '%':
+                    #if MICROPY_PY_BUILTINS_COMPLEX
+                    // FEMM patch 22: CPython's ValueError (it was a TypeError
+                    // from the float conversion)
+                    if (mp_obj_is_type(arg, &mp_type_complex)) {
+                        mp_raise_ValueError(MP_ERROR_TEXT("Unknown format code '%' for object of type 'complex'"));
+                    }
+                    #endif
                     flags |= PF_FLAG_ADD_PERCENT;
                     #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_FLOAT
                     #define F100 100.0F
@@ -1496,13 +1809,13 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
                 case 's': {
                     size_t slen;
                     const char *s = mp_obj_str_get_data(arg, &slen);
-                    if (precision < 0) {
-                        precision = slen;
+                    // FEMM patch 22: in characters for a str (femm_utf8_prefix)
+                    bool femm_u = mp_obj_is_str(arg);
+                    if (precision >= 0) {
+                        slen = femm_u ? femm_utf8_prefix(s, slen, precision)
+                            : slen > (size_t)precision ? (size_t)precision : slen;
                     }
-                    if (slen > (size_t)precision) {
-                        slen = precision;
-                    }
-                    mp_print_strn(&print, s, slen, flags, fill, width);
+                    mp_print_strn(&print, s, slen, flags, fill, femm_u ? femm_utf8_width(width, s, slen) : width);
                     break;
                 }
 
@@ -1517,6 +1830,7 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
             }
         }
     }
+    femm_fill_flush(&vstr, &femm_mb_from, femm_mb_fill, femm_mb_len);
 
     return vstr;
 }
@@ -1540,6 +1854,7 @@ static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_
     const byte *start_str = str;
     #endif
     bool is_bytes = mp_obj_is_type(pattern, &mp_type_bytes);
+    bool femm_used_key = false; // FEMM patch 22: a %(key) seen
     size_t arg_i = 0;
     vstr_t vstr;
     mp_print_t print;
@@ -1560,13 +1875,19 @@ static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_
         }
 
         // Dictionary value lookup
+        // FEMM patch 22: CPython's rules: parentheses nest inside the key
+        // ('%((x))s' is the key '(x)'; an unclosed one is a ValueError, it
+        // was a KeyError), '*' cannot go with a key, and once a key is used
+        // every conversion needs one (ValueErrors; they were TypeErrors)
+        bool femm_keyed = false;
         if (*str == '(') {
             if (dict == MP_OBJ_NULL) {
                 mp_raise_TypeError(MP_ERROR_TEXT("format needs a dict"));
             }
             arg_i = 1; // we used up the single dict argument
             const byte *key = ++str;
-            while (*str != ')') {
+            int depth = 1;
+            for (;;) {
                 if (str >= top) {
                     #if MICROPY_ERROR_REPORTING <= MICROPY_ERROR_REPORTING_TERSE
                     terse_str_format_value_error();
@@ -1574,11 +1895,20 @@ static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_
                     mp_raise_ValueError(MP_ERROR_TEXT("incomplete format key"));
                     #endif
                 }
+                if (*str == '(') {
+                    depth++;
+                } else if (*str == ')' && --depth == 0) {
+                    break;
+                }
                 ++str;
             }
             mp_obj_t k_obj = mp_obj_new_str_via_qstr((const char *)key, str - key);
             arg = mp_obj_dict_get(dict, k_obj);
             str++;
+            femm_keyed = true;
+            femm_used_key = true;
+        } else if (femm_used_key) {
+            mp_raise_ValueError(MP_ERROR_TEXT("format requires a parenthesised mapping key"));
         }
 
         int flags = 0;
@@ -1602,32 +1932,76 @@ static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_
             str++;
         }
         // parse width, if it exists
+        // FEMM patch 22: CPython's: a ValueError past INT_MAX (the width
+        // overflowed, and '%99999999999999999999d' % 1 hung); '*' takes a
+        // machine int, a negative width left-adjusts, a negative precision
+        // is 0; '*' cannot go with a key
         int width = 0;
         if (str < top) {
             if (*str == '*') {
+                if (femm_keyed) {
+                    mp_raise_ValueError(MP_ERROR_TEXT("* cannot be used with a parenthesised mapping key"));
+                }
                 if (arg_i >= n_args) {
                     goto not_enough_args;
                 }
-                width = mp_obj_get_int(args[arg_i++]);
+                mp_int_t w = mp_obj_get_int(args[arg_i++]);
+                if (w < 0) {
+                    flags |= PF_FLAG_LEFT_ADJUST;
+                    w = -w;
+                }
+                if (w > 0x7fffffff) {
+                    mp_raise_type(&mp_type_MemoryError);    // CPython tries, and fails
+                }
+                width = (int)w;
                 str++;
             } else {
-                str = (const byte *)str_to_int((const char *)str, (const char *)top, &width);
+                long long w = 0;
+                while (str < top && *str >= '0' && *str <= '9') {
+                    if (w > (0x7fffffffffffffffLL - (*str - '0')) / 10) {
+                        mp_raise_ValueError(MP_ERROR_TEXT("width too big"));
+                    }
+                    w = w * 10 + (*str++ - '0');
+                }
+                if (w > 0x7fffffff) {
+                    mp_raise_type(&mp_type_MemoryError);    // CPython tries, and fails
+                }
+                width = (int)w;
             }
         }
         int prec = -1;
         if (str < top && *str == '.') {
             if (++str < top) {
                 if (*str == '*') {
+                    if (femm_keyed) {
+                        mp_raise_ValueError(MP_ERROR_TEXT("* cannot be used with a parenthesised mapping key"));
+                    }
                     if (arg_i >= n_args) {
                         goto not_enough_args;
                     }
-                    prec = mp_obj_get_int(args[arg_i++]);
+                    mp_int_t p = mp_obj_get_int(args[arg_i++]);
+                    if (p > 0x7fffffff) {
+                        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("too big for precision"));
+                    }
+                    prec = p < 0 ? 0 : (int)p;
                     str++;
                 } else {
-                    prec = 0;
-                    str = (const byte *)str_to_int((const char *)str, (const char *)top, &prec);
+                    long long p = 0;
+                    while (str < top && *str >= '0' && *str <= '9') {
+                        p = p * 10 + (*str++ - '0');
+                        if (p > 0x7fffffff) {
+                            mp_raise_ValueError(MP_ERROR_TEXT("precision too big"));
+                        }
+                    }
+                    prec = (int)p;
                 }
             }
+        }
+        // FEMM patch 22: '-' overrides '0', as CPython's: '%-05d' % 1 is
+        // '1    ' (it padded with zeros on the right)
+        if (flags & PF_FLAG_LEFT_ADJUST) {
+            flags &= ~PF_FLAG_PAD_AFTER_SIGN;
+            fill = ' ';
         }
 
         if (str >= top) {
@@ -1649,16 +2023,24 @@ static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_
         }
         switch (*str) {
             case 'c':
+                // FEMM patch 22: a character is one code point, not one byte,
+                // and an int is chr() of it, with CPython's OverflowError out of
+                // range ('%c' % 0x20ac is the euro sign; it was one byte, 0xac)
                 if (mp_obj_is_str(arg)) {
                     size_t slen;
                     const char *s = mp_obj_str_get_data(arg, &slen);
-                    if (slen != 1) {
-                        mp_raise_TypeError(MP_ERROR_TEXT("%c needs int or char"));
+                    if (utf8_charlen((const byte *)s, slen) != 1) {
+                        mp_raise_TypeError(MP_ERROR_TEXT("%c requires an int or a unicode character, not a string of length > 1"));
                     }
-                    mp_print_strn(&print, s, 1, flags, ' ', width);
+                    mp_print_strn(&print, s, slen, flags, ' ', is_bytes ? width : femm_utf8_width(width, s, slen));
                 } else if (arg_looks_integer(arg)) {
-                    char ch = mp_obj_get_int(arg);
-                    mp_print_strn(&print, &ch, 1, flags, ' ', width);
+                    mp_int_t cp;
+                    if (!mp_obj_get_int_maybe(arg, &cp) || cp < 0 || cp >= 0x110000) {
+                        mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("%c arg not in range(0x110000)"));
+                    }
+                    VSTR_FIXED(cbuf, 4);
+                    vstr_add_char(&cbuf, (unichar)cp);
+                    mp_print_strn(&print, cbuf.buf, cbuf.len, flags, ' ', is_bytes ? width : femm_utf8_width(width, cbuf.buf, cbuf.len));
                 } else {
                     mp_raise_TypeError(MP_ERROR_TEXT("integer needed"));
                 }
@@ -1681,7 +2063,8 @@ static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_
                 if (mp_obj_is_type(arg, &mp_type_complex)) {
                     femm_print_complex(&print, arg, *str, flags, fill, width, prec);
                 } else {
-                    mp_print_float(&print, mp_obj_get_float(arg), *str, flags, fill, width, prec);
+                    // FEMM patch 22: with '#' (alt), the alternate form
+                    mp_print_float(&print, mp_obj_get_float(arg), *str, flags | alt, fill, width, prec);
                 }
                 break;
             #endif
@@ -1693,6 +2076,16 @@ static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_
                 mp_print_mp_int(&print, arg, 8, 'a', flags, fill, width, prec);
                 break;
 
+            case 'a': {
+                // FEMM patch 22: '%a', CPython's ascii() of the argument
+                size_t alen;
+                const char *as = mp_obj_str_get_data(mp_call_function_1(MP_OBJ_FROM_PTR(&mp_builtin_ascii_obj), arg), &alen);
+                if (prec >= 0 && alen > (size_t)prec) {
+                    alen = prec;
+                }
+                mp_print_strn(&print, as, alen, flags, ' ', width);
+                break;
+            }
             case 'r':
             case 's': {
                 vstr_t arg_vstr;
@@ -1706,13 +2099,12 @@ static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_
                 }
                 mp_obj_print_helper(&arg_print, arg, print_kind);
                 uint vlen = arg_vstr.len;
-                if (prec < 0) {
-                    prec = vlen;
+                // FEMM patch 22: in characters, but for a bytes pattern
+                if (prec >= 0) {
+                    vlen = !is_bytes ? femm_utf8_prefix(arg_vstr.buf, vlen, prec)
+                        : vlen > (uint)prec ? (uint)prec : vlen;
                 }
-                if (vlen > (uint)prec) {
-                    vlen = prec;
-                }
-                mp_print_strn(&print, arg_vstr.buf, vlen, flags, ' ', width);
+                mp_print_strn(&print, arg_vstr.buf, vlen, flags, ' ', is_bytes ? width : femm_utf8_width(width, arg_vstr.buf, vlen));
                 vstr_clear(&arg_vstr);
                 break;
             }
@@ -2024,31 +2416,30 @@ MP_DEFINE_CONST_FUN_OBJ_1(str_islower_obj, str_islower);
 #if MICROPY_CPYTHON_COMPAT
 // These methods are superfluous in the presence of str() and bytes()
 // constructors.
-// TODO: should accept kwargs too
-static mp_obj_t bytes_decode(size_t n_args, const mp_obj_t *args) {
-    mp_obj_t new_args[2];
-    if (n_args == 1) {
-        new_args[0] = args[0];
-        new_args[1] = MP_OBJ_NEW_QSTR(MP_QSTR_utf_hyphen_8);
-        args = new_args;
-        n_args++;
-    }
-    return mp_obj_str_make_new(&mp_type_str, n_args, 0, args);
-}
-MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(bytes_decode_obj, 1, 3, bytes_decode);
+// FEMM patch 25: encoding and errors honoured, by keyword too (upstream
+// took every encoding for utf-8 and every failure as a bare UnicodeError)
+static const mp_arg_t femm_codec_args[] = {
+    { MP_QSTR_encoding, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+    { MP_QSTR_errors, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+};
 
-// TODO: should accept kwargs too
-static mp_obj_t str_encode(size_t n_args, const mp_obj_t *args) {
-    mp_obj_t new_args[2];
-    if (n_args == 1) {
-        new_args[0] = args[0];
-        new_args[1] = MP_OBJ_NEW_QSTR(MP_QSTR_utf_hyphen_8);
-        args = new_args;
-        n_args++;
-    }
-    return bytes_make_new(NULL, n_args, 0, args);
+static mp_obj_t bytes_decode(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
+    mp_arg_val_t a[2];
+    mp_arg_parse_all(n_args - 1, pos_args + 1, kw_args, 2, femm_codec_args, a);
+    mp_buffer_info_t bufinfo;
+    mp_get_buffer_raise(pos_args[0], &bufinfo, MP_BUFFER_READ);
+    return femm_codec_decode(pos_args[0], bufinfo.buf, bufinfo.len, a[0].u_obj, a[1].u_obj);
 }
-MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(str_encode_obj, 1, 3, str_encode);
+MP_DEFINE_CONST_FUN_OBJ_KW(bytes_decode_obj, 1, bytes_decode);
+
+static mp_obj_t str_encode(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
+    mp_arg_val_t a[2];
+    mp_arg_parse_all(n_args - 1, pos_args + 1, kw_args, 2, femm_codec_args, a);
+    size_t len;
+    const char *data = mp_obj_str_get_data(pos_args[0], &len);
+    return femm_codec_encode(pos_args[0], (const byte *)data, len, a[0].u_obj, a[1].u_obj);
+}
+MP_DEFINE_CONST_FUN_OBJ_KW(str_encode_obj, 1, str_encode);
 #endif
 
 #if MICROPY_PY_BUILTINS_BYTES_HEX
@@ -2182,7 +2573,12 @@ static const mp_rom_map_elem_t array_bytearray_str_bytes_locals_table[] = {
     #endif
     #if MICROPY_PY_BUILTINS_STR_CENTER
     { MP_ROM_QSTR(MP_QSTR_center), MP_ROM_PTR(&str_center_obj) },
+    #else
+    { MP_ROM_QSTR(MP_QSTR_center), MP_ROM_PTR(&femm_str_center_obj) },
     #endif
+    { MP_ROM_QSTR(MP_QSTR_ljust), MP_ROM_PTR(&femm_str_ljust_obj) },
+    { MP_ROM_QSTR(MP_QSTR_rjust), MP_ROM_PTR(&femm_str_rjust_obj) },
+    { MP_ROM_QSTR(MP_QSTR_zfill), MP_ROM_PTR(&femm_str_zfill_obj) },
     { MP_ROM_QSTR(MP_QSTR_lower), MP_ROM_PTR(&str_lower_obj) },
     { MP_ROM_QSTR(MP_QSTR_upper), MP_ROM_PTR(&str_upper_obj) },
     { MP_ROM_QSTR(MP_QSTR_isspace), MP_ROM_PTR(&str_isspace_obj) },

@@ -10,5 +10,8 @@
 #define PY_INIT_SCRIPT_H
 
 extern const char *PY_INIT_SCRIPT;
+// The numpy/scipy proxy, which PY_INIT_SCRIPT runs in a private namespace
+// (so that its helpers are not every script's globals).
+extern const char *PY_NUMPY_PROXY_SCRIPT;
 
 #endif  // PY_INIT_SCRIPT_H

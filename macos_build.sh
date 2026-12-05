@@ -669,7 +669,15 @@ copy_license() {        # $1 = source path, $2 = name inside Resources/
 copy_license ../LICENSE-MIT                      LICENSE-MIT
 copy_license ../LICENSE-GPL                      LICENSE-GPL
 copy_license ../NOTICE-Qt.txt                    NOTICE-Qt.txt
-copy_license ../LICENSE-melihaltun.txt           LICENSE-melihaltun.txt
+copy_license ../third_party/lapack_lite/LICENSE.txt       LICENSE-LAPACK.txt
+copy_license ../third_party/lapack_lite/LICENSE-numpy.txt LICENSE-numpy.txt
+copy_license ../common/LICENSE.python            LICENSE-Python.txt
+copy_license ../pyfemmlib/scipy/LICENSE.txt      LICENSE-SciPy.txt
+copy_license ../pyfemmlib/scipy/LICENSE.minpack  LICENSE-MINPACK.txt
+copy_license ../third_party/xsf/LICENSE          LICENSE-xsf.txt
+copy_license ../third_party/xsf/LICENSES_bundled.txt LICENSE-xsf-bundled.txt
+copy_license ../third_party/openlibm/LICENSE.md    LICENSE-openlibm.txt
+copy_license ../third_party/musl/COPYRIGHT          LICENSE-musl.txt
 copy_license ../lua/liblua/COPYRIGHT             Lua-COPYRIGHT.txt
 copy_license ../lua/luasocket-1.0/COPYRIGHT      LuaSocket-COPYRIGHT.txt
 copy_license ../micropython/LICENSE.micropython  LICENSE-MicroPython.txt

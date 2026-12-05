@@ -10,6 +10,7 @@
 //   - Wheel: zoom toward cursor
 
 #include "editor_widget.h"
+#include <set>
 #include "coord_display.h"
 #include "zoom_fit.h"
 #include "document.h"
@@ -22,6 +23,10 @@
 #include "view_colors.h"
 
 #include <QPainter>
+#include <QFontMetrics>
+#include <algorithm>
+#include <functional>
+#include <vector>
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QInputDialog>
@@ -249,6 +254,7 @@ void EditorWidget::paintEvent(QPaintEvent *)
     drawArcSegments(p);
     drawNodes(p);
     drawBlockLabels(p);
+    if (m_showBCs) drawBCLegend(p);
 
     // Rubber band for zoom/select window
     if (m_zoomWndFlag == 2 || m_selectWndFlag == 2) {
@@ -304,12 +310,295 @@ void EditorWidget::drawGrid(QPainter &p)
 void EditorWidget::drawNodes(QPainter &p)
 {
     // Nodes are small squares (4x4 pixels), matching original FEMM
+    const AssignView av = assignView();
+    const bool cond = m_showBCs && conductorsOnEdges();
     for (auto &n : m_doc->nodelist) {
         QPointF sp = toScreen(n.x, n.y);
+        if (m_showBCs && !n.IsSelected && av == AV_Groups) {
+            // Group mode: a node in a group other than 0 is filled with the
+            // group's colour
+            const int gi = groupIndex(n.InGroup);
+            if (gi >= 0) {
+                p.setPen(QPen(viewColors().node(), 1));
+                p.setBrush(bcColor(gi));
+                p.drawRect(QRectF(sp.x() - 3.5, sp.y() - 3.5, 7, 7));
+                p.setBrush(Qt::NoBrush);
+                continue;
+            }
+        } else if (m_showBCs && !n.IsSelected) {
+            // Show BCs and Assignments: a point property fills the node's
+            // square in its colour; a node in a conductor is ringed in the
+            // conductor's
+            const int pp = pointPropIndex(n.BoundaryMarker);
+            if (pp >= 0) {
+                p.setPen(QPen(viewColors().node(), 1));
+                p.setBrush(bcColor(pp));
+                p.drawRect(QRectF(sp.x() - 3.5, sp.y() - 3.5, 7, 7));
+                p.setBrush(Qt::NoBrush);
+            }
+            const int ci = cond ? conductorIndex(n.InConductor) : -1;
+            if (ci >= 0) {
+                p.setPen(QPen(bcColor(ci), 2));
+                p.setBrush(Qt::NoBrush);
+                p.drawRect(QRectF(sp.x() - 5, sp.y() - 5, 10, 10));
+            }
+            if (pp >= 0) continue;
+        }
         QColor c = n.IsSelected ? viewColors().selected() : viewColors().node();
         p.setPen(QPen(c, 1));
         p.setBrush(Qt::NoBrush);
         p.drawRect(QRectF(sp.x() - 2, sp.y() - 2, 4, 4));
+    }
+}
+
+// ---- Show BCs and Assignments ---------------------------------------------
+// What is shown follows the edit mode (assignView): in Segment, Arc Segment
+// and Block Label mode, boundary conditions on edges, conductors and point
+// properties on nodes, as when this was Show Boundary Conditions (27 Nov
+// 2026); in Point mode, the point properties and conductors of the nodes
+// only; in Group mode, the group of every node, edge and block label, group
+// 0 in the default colours.
+// Each boundary condition, conductor and point property gets a colour by its
+// place in the problem's list, so assigning one edge never repaints another;
+// a group's colour is by its number (group n takes index n - 1), for the
+// same reason.
+// Five hues, the categorical palette of the data-visualisation guidance less
+// its blue (FEMM's plain line colour) and its orange and red (within OKLab
+// dE 15 of the selection colour), checked against FEMM's line, selection and
+// name colours; past five they repeat, dotted. A light and a dark set,
+// picked by the background.
+QColor EditorWidget::bcColor(int i) const
+{
+    static const char *light[] = { "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2" };
+    static const char *dark[]  = { "#00a888", "#d28e05", "#ee7fac", "#0aac23", "#9887ef" };
+    const bool isDark = viewColors().background().lightnessF() < 0.5;
+    return QColor((isDark ? dark : light)[((i % 5) + 5) % 5]);
+}
+
+Qt::PenStyle EditorWidget::bcStyle(int i) const
+{
+    static const Qt::PenStyle s[] = { Qt::SolidLine, Qt::DotLine, Qt::DashDotDotLine };
+    return s[(i / 5) % 3];
+}
+
+static int indexOfName(const std::string &name, int count,
+                       const std::function<std::string(int)> &at)
+{
+    if (name.empty() || name == "<None>") return -1;
+    for (int i = 0; i < count; i++)
+        if (at(i) == name) return i;
+    return -1;
+}
+
+int EditorWidget::boundaryIndex(const std::string &name) const
+{
+    return indexOfName(name, m_doc->numBoundaries(), [this](int i) { return m_doc->boundaryName(i); });
+}
+
+int EditorWidget::conductorIndex(const std::string &name) const
+{
+    return indexOfName(name, m_doc->numCircuits(), [this](int i) { return m_doc->circuitName(i); });
+}
+
+int EditorWidget::pointPropIndex(const std::string &name) const
+{
+    return indexOfName(name, m_doc->numPointProps(), [this](int i) { return m_doc->pointPropName(i); });
+}
+
+EditorWidget::AssignView EditorWidget::assignView() const
+{
+    if (m_editAction == 4) return AV_Groups;
+    if (m_editAction == 0) return AV_Points;
+    return AV_BCs;
+}
+
+// Conductors live on segments, arcs and nodes in electrostatics, current flow
+// and heat; magnetics' circuits belong to block labels.
+bool EditorWidget::conductorsOnEdges() const
+{
+    return m_doc && m_doc->physicsType() != 0;
+}
+
+void EditorWidget::drawEdge(QPainter &p, const QPolygonF &line, bool selected,
+                            const std::string &boundary, const std::string &conductor, int group)
+{
+    const AssignView av = assignView();
+    if (!m_showBCs || selected || av == AV_Points) {
+        p.setPen(QPen(selected ? viewColors().selected() : viewColors().line(), 1));
+        p.drawPolyline(line);
+        return;
+    }
+    if (av == AV_Groups) {
+        const int gi = groupIndex(group);
+        if (gi < 0)
+            p.setPen(QPen(viewColors().line(), 1));
+        else
+            p.setPen(QPen(bcColor(gi), 3, bcStyle(gi), Qt::FlatCap, Qt::RoundJoin));
+        p.drawPolyline(line);
+        return;
+    }
+    const int bi = boundaryIndex(boundary);
+    const int ci = conductorsOnEdges() ? conductorIndex(conductor) : -1;
+    if (bi < 0 && ci < 0) {
+        p.setPen(QPen(viewColors().line(), 1));
+        p.drawPolyline(line);
+        return;
+    }
+    if (bi >= 0) {
+        QPen pen(bcColor(bi), 3, bcStyle(bi), Qt::FlatCap, Qt::RoundJoin);
+        p.setPen(pen);
+        p.drawPolyline(line);
+    } else {
+        // a conductor alone: its dashes over the plain line
+        p.setPen(QPen(viewColors().line(), 1));
+        p.drawPolyline(line);
+    }
+    if (ci >= 0) {
+        QPen pen(bcColor(ci), 3, ci < 5 ? Qt::DashLine : Qt::DashDotLine, Qt::FlatCap, Qt::RoundJoin);
+        p.setPen(pen);
+        p.drawPolyline(line);
+    }
+}
+
+void EditorWidget::drawBCLegend(QPainter &p)
+{
+    // kind 0 header, 1 boundary, 2 conductor, 3 point, 4 group
+    struct Row { QString text; int kind; int index; };
+    std::vector<Row> rows;
+    const AssignView av = assignView();
+    const bool cond = conductorsOnEdges();
+    auto count = [](auto &list, auto pred) { int k = 0; for (auto &e : list) if (pred(e)) k++; return k; };
+    const int nb = av == AV_BCs ? m_doc->numBoundaries() : 0;
+    const int nc = (cond && av != AV_Groups) ? m_doc->numCircuits() : 0;
+    const int np = av != AV_Groups ? m_doc->numPointProps() : 0;
+    if (av == AV_Groups) {
+        // every group number in use, in order, with what is in it
+        std::set<int> groups;
+        for (auto &n : m_doc->nodelist) groups.insert(n.InGroup);
+        for (auto &s : m_doc->linelist) groups.insert(s.InGroup);
+        for (auto &a : m_doc->arclist) groups.insert(a.InGroup);
+        for (auto &b : m_doc->blocklist) groups.insert(b.InGroup);
+        groups.erase(0);
+        if (!groups.empty()) rows.push_back({tr("Groups"), 0, -1});
+        for (int g : groups) {
+            const int kn = count(m_doc->nodelist, [&](auto &n) { return n.InGroup == g; });
+            const int ke = count(m_doc->linelist, [&](auto &s) { return s.InGroup == g; }) +
+                           count(m_doc->arclist, [&](auto &a) { return a.InGroup == g; });
+            const int kb = count(m_doc->blocklist, [&](auto &b) { return b.InGroup == g; });
+            QStringList parts;
+            if (kn) parts << QString("%1 %2").arg(kn).arg(kn == 1 ? tr("node") : tr("nodes"));
+            if (ke) parts << QString("%1 %2").arg(ke).arg(ke == 1 ? tr("edge") : tr("edges"));
+            if (kb) parts << QString("%1 %2").arg(kb).arg(kb == 1 ? tr("label") : tr("labels"));
+            rows.push_back({QString("%1 %2  (%3)").arg(tr("Group")).arg(g).arg(parts.join(", ")), 4, groupIndex(g)});
+        }
+        if (rows.empty()) rows.push_back({tr("Everything is in group 0"), 0, -1});
+    }
+    if (nb) {
+        rows.push_back({tr("Boundary conditions"), 0, -1});
+        for (int i = 0; i < nb; i++) {
+            const std::string name = m_doc->boundaryName(i);
+            int k = count(m_doc->linelist, [&](auto &s) { return s.BoundaryMarker == name; }) +
+                    count(m_doc->arclist, [&](auto &a) { return a.BoundaryMarker == name; });
+            rows.push_back({QString("%1  (%2)").arg(QString::fromStdString(name)).arg(k), 1, i});
+        }
+    }
+    if (nc) {
+        rows.push_back({tr("Conductors"), 0, -1});
+        for (int i = 0; i < nc; i++) {
+            const std::string name = m_doc->circuitName(i);
+            int k = count(m_doc->linelist, [&](auto &s) { return s.InConductor == name; }) +
+                    count(m_doc->arclist, [&](auto &a) { return a.InConductor == name; });
+            int kn = count(m_doc->nodelist, [&](auto &n) { return n.InConductor == name; });
+            if (av == AV_Points)    // Point mode: the conductor's nodes only, ringed
+                rows.push_back({QString("%1  (%2 %3)").arg(QString::fromStdString(name))
+                                    .arg(kn).arg(kn == 1 ? tr("node") : tr("nodes")), 5, i});
+            else
+                rows.push_back({QString("%1  (%2, %3 %4)").arg(QString::fromStdString(name)).arg(k)
+                                    .arg(kn).arg(kn == 1 ? tr("node") : tr("nodes")), 2, i});
+        }
+    }
+    if (np) {
+        rows.push_back({tr("Point properties"), 0, -1});
+        for (int i = 0; i < np; i++) {
+            const std::string name = m_doc->pointPropName(i);
+            int k = count(m_doc->nodelist, [&](auto &n) { return n.BoundaryMarker == name; });
+            rows.push_back({QString("%1  (%2)").arg(QString::fromStdString(name)).arg(k), 3, i});
+        }
+    }
+    if (rows.empty())
+        rows.push_back({av == AV_Points ? tr("No point properties defined") : tr("No boundary conditions defined"), 0, -1});
+
+    // (n) counts edges -- segments and arcs -- or, for point properties,
+    // nodes; an entry at (0) is defined but on nothing, often the edge missed
+    // In the display font (ViewFont), at the block labels' size: 8 points by
+    // default, which is what it always was -- it inherited the painter's font,
+    // which drawBlockLabels had just set to 8. Taking the painter's size and
+    // scaling it scaled twice (14 pt labels gave a 24.5 pt legend).
+    QFont f = viewColors().font.make(font(), 8);
+    p.setFont(f);
+    QFont bold = f;
+    bold.setBold(true);
+    QFontMetrics fm(f), fb(bold);
+    // the swatches scale with the display font, as the text does
+    const double s = viewColors().font.scale();
+    const int sw = (int)std::lround(24 * s), gap = (int)std::lround(6 * s),
+              pad = (int)std::lround(6 * s), lh = fm.height() + 2;
+    int w = 0;
+    for (auto &r : rows)
+        w = std::max(w, (r.kind == 0 ? fb.horizontalAdvance(r.text) : sw + gap + fm.horizontalAdvance(r.text)));
+    // Top RIGHT (29 Nov 2026, the maintainer's request): the default zoom
+    // tends to leave geometry in the upper left and the upper right empty.
+    const double bw = w + 2 * pad;
+    const QRectF box(std::max(8.0, width() - 8 - bw), 8, bw, (int)rows.size() * lh + 2 * pad);
+    QColor bg = viewColors().background();
+    bg.setAlpha(230);
+    p.setPen(QPen(viewColors().c[CI_Text], 1));
+    p.setBrush(bg);
+    p.drawRect(box);
+    p.setBrush(Qt::NoBrush);
+    double y = box.top() + pad;
+    for (auto &r : rows) {
+        const double mid = y + lh / 2.0;
+        const double x = box.left() + pad;
+        if (r.kind == 0) {
+            p.setFont(bold);
+            p.setPen(viewColors().c[CI_Text]);
+            p.drawText(QRectF(x, y, w, lh), Qt::AlignVCenter | Qt::AlignLeft, r.text);
+            p.setFont(f);
+            y += lh;
+            continue;
+        }
+        if (r.kind == 1) {
+            p.setPen(QPen(bcColor(r.index), 3 * s, bcStyle(r.index), Qt::FlatCap));
+            p.drawLine(QPointF(x, mid), QPointF(x + sw, mid));
+        } else if (r.kind == 2) {
+            p.setPen(QPen(viewColors().line(), 1));
+            p.drawLine(QPointF(x, mid), QPointF(x + sw, mid));
+            p.setPen(QPen(bcColor(r.index), 3 * s, r.index < 5 ? Qt::DashLine : Qt::DashDotLine, Qt::FlatCap));
+            p.drawLine(QPointF(x, mid), QPointF(x + sw, mid));
+        } else if (r.kind == 4) {
+            // a group: its edge line with a filled node square on it
+            p.setPen(QPen(bcColor(r.index), 3 * s, bcStyle(r.index), Qt::FlatCap));
+            p.drawLine(QPointF(x, mid), QPointF(x + sw, mid));
+            p.setPen(QPen(viewColors().node(), 1));
+            p.setBrush(bcColor(r.index));
+            p.drawRect(QRectF(x + sw / 2.0 - 3.5 * s, mid - 3.5 * s, 7 * s, 7 * s));
+            p.setBrush(Qt::NoBrush);
+        } else if (r.kind == 5) {
+            // a conductor in Point mode: the ring it draws round a node
+            p.setPen(QPen(viewColors().node(), 1));
+            p.drawRect(QRectF(x + sw / 2.0 - 2 * s, mid - 2 * s, 4 * s, 4 * s));
+            p.setPen(QPen(bcColor(r.index), 2 * s));
+            p.drawRect(QRectF(x + sw / 2.0 - 5 * s, mid - 5 * s, 10 * s, 10 * s));
+        } else {
+            p.setPen(QPen(viewColors().node(), 1));
+            p.setBrush(bcColor(r.index));
+            p.drawRect(QRectF(x + sw / 2.0 - 3.5 * s, mid - 3.5 * s, 7 * s, 7 * s));
+            p.setBrush(Qt::NoBrush);
+        }
+        p.setPen(viewColors().c[CI_Text]);
+        p.drawText(QRectF(x + sw + gap, y, w, lh), Qt::AlignVCenter | Qt::AlignLeft, r.text);
+        y += lh;
     }
 }
 
@@ -322,8 +611,7 @@ void EditorWidget::drawSegments(QPainter &p)
         QPointF p0 = toScreen(m_doc->nodelist[seg.n0].x, m_doc->nodelist[seg.n0].y);
         QPointF p1 = toScreen(m_doc->nodelist[seg.n1].x, m_doc->nodelist[seg.n1].y);
 
-        p.setPen(QPen(seg.IsSelected ? viewColors().selected() : viewColors().line(), 1));
-        p.drawLine(p0, p1);
+        drawEdge(p, QPolygonF({p0, p1}), seg.IsSelected, seg.BoundaryMarker, seg.InConductor, seg.InGroup);
     }
 }
 
@@ -349,34 +637,40 @@ void EditorWidget::drawArcSegments(QPainter &p)
         if (k < 1) k = 1;
         double dt = arc.ArcLength * PI / (180.0 * k);
 
-        p.setPen(QPen(arc.IsSelected ? viewColors().selected() : viewColors().line(), 1));
-
         CComplex pt = a0;
-        QPointF prev = toScreen(pt.re, pt.im);
+        QPolygonF line;
+        line << toScreen(pt.re, pt.im);
         CComplex rot(cos(dt), sin(dt));
         for (int i = 0; i < k; i++) {
             pt = (pt - center) * rot + center;
-            QPointF cur = toScreen(pt.re, pt.im);
-            p.drawLine(prev, cur);
-            prev = cur;
+            line << toScreen(pt.re, pt.im);
         }
+        drawEdge(p, line, arc.IsSelected, arc.BoundaryMarker, arc.InConductor, arc.InGroup);
     }
 }
 
 void EditorWidget::drawBlockLabels(QPainter &p)
 {
-    QFont font = p.font();
-    font.setPointSize(8);
-    p.setFont(font);
+    // the display font (ViewFont): 8 points by default, as it always was
+    p.setFont(viewColors().font.make(font(), 8));
 
     for (auto &blk : m_doc->blocklist) {
         QPointF sp = toScreen(blk.x, blk.y);
         QColor c = blk.IsSelected ? viewColors().selected() : viewColors().blockLabel();
 
-        // Small square (4x4 pixels) like original
+        // Small square (4x4 pixels) like original; in Group mode with Show BCs
+        // and Assignments, a label in a group other than 0 is a larger square
+        // filled with the group's colour
+        const int lgi = (m_showBCs && !blk.IsSelected && assignView() == AV_Groups) ? groupIndex(blk.InGroup) : -1;
         p.setPen(QPen(c, 1));
+        if (lgi >= 0) {
+            p.setBrush(bcColor(lgi));
+            p.drawRect(QRectF(sp.x() - 3.5, sp.y() - 3.5, 7, 7));
+        } else {
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(QRectF(sp.x() - 2, sp.y() - 2, 4, 4));
+        }
         p.setBrush(Qt::NoBrush);
-        p.drawRect(QRectF(sp.x() - 2, sp.y() - 2, 4, 4));
 
         // Area constraint circle
         if (blk.MaxArea > 0) {
@@ -414,7 +708,7 @@ void EditorWidget::drawBlockLabels(QPainter &p)
                               ? QStringLiteral("<None>")
                               : QString::fromStdString(blk.BlockType);
             p.drawText(QPointF(sp.x() + 5, sp.y() - 2), matText);
-            int yoff = 12;
+            const int yoff = (int)std::lround(12 * viewColors().font.scale());
             // Circuit info: [CircuitName:Turns]
             if (!blk.InCircuit.empty() && blk.InCircuit != "<None>") {
                 QString circText = QString("[%1:%2]")

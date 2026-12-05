@@ -7,8 +7,10 @@
 #include "utf8_io.h"
 #include "py_bind.h"
 #include "py_clinalg.h"
+#include "py_special.h"
 #include "py_init_script.h"
 #include "py_os.h"
+#include "py_time.h"
 #include "py_pybridge.h"
 #include "pybridge_host.h"
 #include "femm_resource.h"
@@ -201,22 +203,31 @@ static void format_complex(std::string &out, double re, double im) {
     }
 }
 
-// Human-facing complex rendering for the console and line-edit: Python "j"
-// notation (e.g. "1.5+2j", no parentheses), with a real-valued complex (im==0)
-// collapsed to a bare real so genuinely-real results read cleanly. Shortest
-// round-trip precision: the exact value, in the fewest digits that mean it.
-// The TCP wire uses format_complex() above (I* notation) instead. The I*
-// NOTATION is the IPC contract and must not change; the digit count is not,
-// and became shortest-round-trip in 2026-08 (see append_g).
+// The line edit's complex: Python "j" notation without parentheses ("1.5+2j"),
+// which py_eval_string writes back into a dialog field, where "(1.5+2j)" would
+// not do. Since 29 Nov 2026 it is the line edit's alone: the console echoes
+// repr() (capture_result) and print() is CPython's. Shortest round-trip
+// precision: the exact value, in the fewest digits that mean it. The TCP wire
+// uses format_complex() above (I* notation) instead. The I* NOTATION is the
+// IPC contract and must not change; the digit count is not, and became
+// shortest-round-trip in 2026-08 (see append_g).
 static void format_complex_display(std::string &out, double re, double im) {
-    // Complex stays complex, matching _femm_fmt in the init script -- one rule,
-    // two places it has to be written. The zero-imaginary collapse that used to
-    // live here existed because the DC getters returned complex-typed reals;
-    // they return real numbers now, so a complex result means a phasor and its
+    // Complex stays complex. The zero-imaginary collapse that used to live
+    // here existed because the DC getters returned complex-typed reals; they
+    // return real numbers now, so a complex result means a phasor and its
     // zero imaginary part is information.
-    if (re == 0 && im != 0) {         // pure imaginary: "0.5j", "-3j", "1j"
+    // Signs as CPython's repr has them (28 Nov 2026; this tested re == 0 and
+    // im < 0, so complex(5, -0.0) printed "5+-0j" and complex(-0.0, 1) "1j"):
+    // the real part is left out only when it is +0.0, and the imaginary part's
+    // sign is its sign bit -- but a nan is "+nan", whatever its bit, as there.
+    // A complex zero is "0j", as there (this printed "0+0j").
+    // A nan is written without its sign bit, in either part, as CPython (and
+    // MicroPython's float printer) writes it.
+    if (std::isnan(re)) re = std::fabs(re);
+    if (std::isnan(im)) im = std::fabs(im);
+    if (re == 0 && !std::signbit(re)) {   // pure imaginary: "0.5j", "-3j", "1j", "0j"
         append_g(out, im); out += 'j';
-    } else if (im < 0) {
+    } else if (std::signbit(im)) {
         append_g(out, re); out += '-'; append_g(out, -im); out += 'j';
     } else {
         append_g(out, re); out += '+'; append_g(out, im); out += 'j';
@@ -432,18 +443,30 @@ static void append_ndarray_table(std::string &out, size_t n, mp_obj_t *items) {
 }
 
 // Capture a command's return value into both s_last_result (wire, for IPC) and
-// s_last_display (human, for the console), tab-joining a tuple.
+// s_last_display (human, for the console and the headless engine's stdin
+// mode).
+//
+// The display is repr(), what CPython's REPL echoes (29 Nov 2026): True,
+// (1, 2), (3+4j), 1.0, 'text'. It used to be the wire's layout with j-notation
+// complex -- a tuple tab-separated, true/false, 1.0 shown as 1 -- which no
+// Python user would expect. ulab's repr abbreviates a large array, so a bulk
+// result still shows a few elements, not the whole mesh. The wire copy is
+// unchanged: it is the IPC contract. py_eval_string (the line edit's
+// calculator, which writes its answer back into a field) keeps format_value's
+// display layout.
 static void capture_result(mp_obj_t res) {
+    {
+        vstr_t v;
+        mp_print_t pr;
+        vstr_init_print(&v, 32, &pr);
+        mp_obj_print_helper(&pr, res, PRINT_REPR);
+        s_last_display.assign(v.buf, v.len);
+        vstr_clear(&v);
+    }
     size_t tn = 0;
     mp_obj_t *titems = nullptr;
     if (is_ndarray_table(res, tn, titems)) {
         append_ndarray_table(s_last_result, tn, titems);
-        // Console: the abbreviated repr of each column, not the whole table --
-        // same reasoning as the single-array case in format_value.
-        for (size_t k = 0; k < tn; k++) {
-            if (k) s_last_display += '\t';
-            append_via_print(s_last_display, titems[k]);
-        }
         return;
     }
     if (mp_obj_is_type(res, &mp_type_tuple)) {
@@ -451,13 +474,11 @@ static void capture_result(mp_obj_t res) {
         mp_obj_t *items = nullptr;
         mp_obj_get_array(res, &n, &items);
         for (size_t k = 0; k < n; k++) {
-            if (k) { s_last_result += '\t'; s_last_display += '\t'; }
+            if (k) s_last_result += '\t';
             format_value(s_last_result, items[k], false);
-            format_value(s_last_display, items[k], true);
         }
     } else {
         format_value(s_last_result, res, false);
-        format_value(s_last_display, res, true);
     }
 }
 
@@ -535,6 +556,7 @@ void init_py() {
     // `os` and `os.path`. After the mount, so open() and os.* agree about the
     // working directory from the first line of a script.
     register_os_py();
+    register_time_py();   // the clocks behind pylib/time.py
 
     // `_pybridge`: transport only, and it spawns nothing until a script asks.
     register_pybridge_py();
@@ -615,6 +637,9 @@ void init_py() {
     femm_py::femm_module.def("_csinh", [](CComplex z) { return sinh(z); });
     femm_py::femm_module.def("_ccosh", [](CComplex z) { return cosh(z); });
     femm_py::femm_module.def("_ctanh", [](CComplex z) { return tanh(z); });
+    femm_py::femm_module.def("_casinh", [](CComplex z) { return asinh(z); });
+    femm_py::femm_module.def("_cacosh", [](CComplex z) { return acosh(z); });
+    femm_py::femm_module.def("_catanh", [](CComplex z) { return atanh(z); });
 
     // (straccum/strappend/strfinish lived here: a native-heap string builder a
     // binding could drive to assemble a bulk result client-side. The bulk
@@ -656,11 +681,16 @@ void init_py() {
     // filling ulab's complex-linalg gaps. Must precede the init script, which
     // grafts these onto numpy.linalg / a `clinalg` namespace.
     register_clinalg();
+    register_special();
 
     // Run the embedded init script: complex-aware math (sqrt/sin/...), unit
     // constants, AWG, the asymptotic-BC permeability tables, and the
     // per-physics draw/makeABC helpers. (The FEMM document API it references
     // is resolved at call time, so it need not be registered yet.)
+    // The numpy/scipy proxy's source, for the init script to run in a
+    // namespace of its own (it deletes this global when done).
+    store_global("_femm_numpy_proxy_src",
+                 mp_obj_new_str(PY_NUMPY_PROXY_SCRIPT, std::strlen(PY_NUMPY_PROXY_SCRIPT)));
     char initerr[512] = {};
     if (exec_python(PY_INIT_SCRIPT, initerr, sizeof initerr) != 0)
         std::fprintf(stderr, "py init script error: %s\n", initerr);

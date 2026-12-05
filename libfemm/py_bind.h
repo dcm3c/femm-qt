@@ -66,7 +66,28 @@ struct os_error : std::runtime_error {
     explicit os_error(const std::string &what, int err = 0)
         : std::runtime_error(what), code(err) {}
     int code;
+
+    // The structured form, which is what the os module throws: everything
+    // CPython's OSError carries. It reaches the script as
+    // OSError(errno, strerror, filename, winerror, filename2), and the
+    // interpreter picks FileNotFoundError and the rest from the errno
+    // (micropython/patches/23). `what` is the strerror text. winerror is 0
+    // when there is none (every POSIX failure, and the few Windows ones that
+    // come from the C runtime).
+    struct file_tag {};
+    os_error(file_tag, int err, int winerr, const std::string &strerror_text,
+             const std::string *file = nullptr, const std::string *file2 = nullptr)
+        : std::runtime_error(strerror_text), code(err), winerror(winerr), structured(true),
+          hasFilename(file != nullptr), hasFilename2(file2 != nullptr),
+          filename(file ? *file : std::string()), filename2(file2 ? *file2 : std::string()) {}
+    int winerror = 0;
+    bool structured = false;
+    bool hasFilename = false, hasFilename2 = false;
+    std::string filename, filename2;
 };
+
+// A byte string result (os.urandom): std::string is taken, it becomes a str.
+struct py_bytes { std::string data; };
 
 // ---------------------------------------------------------------------------
 // Traits
@@ -160,6 +181,28 @@ template<> struct caster<long> {
             return i;
         }
         return (long)mp_obj_get_int(o);
+    }
+};
+
+// 64 bits whatever the platform's long is (it is 32 on Windows): file sizes,
+// and times in nanoseconds.
+template<> struct caster<long long> {
+    static mp_obj_t  cast(long long v) { return mp_obj_new_int_from_ll(v); }
+    static long long load(mp_obj_t o)  {
+        // through a float where it fits one exactly, else the integer's own value
+        if (mp_obj_is_small_int(o)) return (long long)MP_OBJ_SMALL_INT_VALUE(o);
+        return (long long)mp_obj_get_float(o);
+    }
+};
+
+template<> struct caster<py_bytes> {
+    static mp_obj_t cast(const py_bytes &v) {
+        return mp_obj_new_bytes((const byte *)v.data.data(), v.data.size());
+    }
+    static py_bytes load(mp_obj_t o) {
+        mp_buffer_info_t b;
+        mp_get_buffer_raise(o, &b, MP_BUFFER_READ);
+        return py_bytes{ std::string((const char *)b.buf, b.len) };
     }
 };
 

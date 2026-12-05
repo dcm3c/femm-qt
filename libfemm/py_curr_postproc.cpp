@@ -156,20 +156,20 @@ void register_curr_postproc_py(CurrResultsDoc *doc) {
     });
 
     // ---- Problem info (ProblemType, Frequency, Depth, LengthConv) ----
-    m.def("co_getprobleminfo", []() -> std::tuple<double, double, double, double> {
+    m.def("co_getprobleminfo", []() -> std::tuple<int, double, double, double> {
         check_doc(s_doc, COERR);
-        return std::make_tuple((double)s_doc->ProblemType, s_doc->Frequency, s_doc->Depth,
+        return std::make_tuple(s_doc->ProblemType, s_doc->Frequency, s_doc->Depth,
                                s_doc->LengthConv());
     });
 
     // ---- Mesh access (uses cmeshnode/cmeshelem) ----
-    m.def("co_numnodes", []() -> double {
+    m.def("co_numnodes", []() -> int {
         check_doc(s_doc, COERR);
-        return (double)s_doc->cmeshnode.size();
+        return (int)s_doc->cmeshnode.size();
     });
-    m.def("co_numelements", []() -> double {
+    m.def("co_numelements", []() -> int {
         check_doc(s_doc, COERR);
-        return (double)s_doc->cmeshelem.size();
+        return (int)s_doc->cmeshelem.size();
     });
     m.def("co_getnode", [](int k_1) -> optional<std::tuple<double, double>> {
         check_doc(s_doc, COERR);
@@ -178,15 +178,15 @@ void register_curr_postproc_py(CurrResultsDoc *doc) {
         return std::make_tuple(s_doc->cmeshnode[k].x, s_doc->cmeshnode[k].y);
     });
     m.def("co_getelement", [](int k_1)
-              -> optional<std::tuple<double, double, double, double, double, double, double>> {
+              -> optional<std::tuple<int, int, int, double, double, double, int>> {
         check_doc(s_doc, COERR);
         int k = k_1 - 1;
         if (k < 0 || k >= (int)s_doc->cmeshelem.size()) return std::nullopt;
         auto &el = s_doc->cmeshelem[k];
         int grp = (el.lbl >= 0 && el.lbl < (int)s_doc->labellist.size())
                       ? s_doc->labellist[el.lbl].InGroup : 0;
-        return std::make_tuple((double)(el.p[0] + 1), (double)(el.p[1] + 1), (double)(el.p[2] + 1),
-                               el.ctr.re, el.ctr.im, s_doc->ElmArea(k), (double)grp);
+        return std::make_tuple(el.p[0] + 1, el.p[1] + 1, el.p[2] + 1,
+                               el.ctr.re, el.ctr.im, s_doc->ElmArea(k), grp);
     });
 
 
@@ -373,7 +373,7 @@ void register_curr_postproc_py(CurrResultsDoc *doc) {
     // dropping it would turn every ported call into a TypeError.
     m.def("co_makeplot", [](int plotType, optional<int> numPoints,
                             optional<std::string> filename,
-                            optional<int> /*fileFormat*/) -> double {
+                            optional<int> /*fileFormat*/) -> int {
         check_doc(s_doc, COERR);
         return ppMakePlot(s_doc, plotType, numPoints.value_or(150),
                           filename ? fixpath(*filename) : std::string(),

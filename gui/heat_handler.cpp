@@ -6,7 +6,8 @@
 #include "xy_plot.h"
 #include "scalar_results_widget.h"
 #include "heat_results_doc.h"
-#include "scalar_prefs_dialog.h"
+#include "preferences_dialog.h"
+#include "femm_prefs.h"
 #include "output_dialog.h"
 #include "plot_widget.h"
 #include "py_line_edit.h"
@@ -33,7 +34,7 @@ HeatFlowHandler::HeatFlowHandler(ScalarResultsWidget *widget, HeatResultsDoc *do
 
 void HeatFlowHandler::showPrefsDialog(QWidget *parent)
 {
-    ScalarPrefsDialog dlg(parent, 2);
+    PreferencesDialog dlg(PreferencesDialog::postTab(2), parent);
     dlg.exec();
 }
 
@@ -47,7 +48,7 @@ void HeatFlowHandler::showIntegrateDialog(QWidget *parent, OutputDialog *out)
         // Line integrals
         if (m_doc->contour.size() < 2) { m_widget->emitStatus("Define a contour path first"); return; }
         QStringList types;
-        types << "G.t (Temperature gradient)" << "F.n (Heat flux)"
+        types << "G.t (Temperature drop)" << "F.n (Heat flux)"
               << "Contour length" << "Average temperature";
         bool ok;
         QString choice = QInputDialog::getItem(parent, tr("Line Integral"),
@@ -55,14 +56,14 @@ void HeatFlowHandler::showIntegrateDialog(QWidget *parent, OutputDialog *out)
         if (!ok) return;
         int intType = types.indexOf(choice);
         double z[4] = {};
-        // Sampling density comes from the user's preference, read here rather
-        // than at load time so a change takes effect on the next integral.
-        m_doc->d_LineIntegralPoints = QSettings().value("ho/liPoints", 400).toInt();
         m_doc->LineIntegral(intType, z);
         QString text;
         switch (intType) {
         case 0: text = QString("Temperature drop = %1 K\n").arg(fmtD(z[0])); break;
-        case 1: text = QString("Total heat flux = %1 W/m\nAverage F.n = %2 W/m^2\n").arg(fmtD(z[0])).arg(fmtD(z[1])); break;
+        // W, not W/m: the integral is taken over the contour extruded by the
+        // depth (or swept round the axis), as FEMM 4.2's "Heat Flux = %g W"
+        // (a report by email, 4 Dec 2026)
+        case 1: text = QString("Total heat flux = %1 W\nAverage F.n = %2 W/m^2\n").arg(fmtD(z[0])).arg(fmtD(z[1])); break;
         case 2: text = QString("Contour length = %1 meters\n").arg(fmtD(z[0])); text += QString("Surface area = %1 meter^2\n").arg(fmtD(z[1])); break;
         case 3: text = QString("Average temperature = %1 K\n").arg(fmtD(z[0])); break;
         }
@@ -106,7 +107,7 @@ void HeatFlowHandler::showXYPlotDialog(QWidget *parent)
     // columns with the same names.
     const QStringList types = xyplot::quantityList(xyexport::heatPlotNames());
     int plotType = 0, npts = 0;
-    if (!xyplot::prompt(parent, types, 0, "ho/plotPoints", plotType, npts)) return;
+    if (!xyplot::prompt(parent, types, 0, 2, plotType, npts)) return;
 
     std::vector<HeatResultsDoc::XYPlotPoint> pts;
     m_doc->GetLineValues(pts, plotType, npts);
@@ -164,9 +165,6 @@ void HeatFlowHandler::showContourPlotDialog(QWidget *parent)
     auto *hiEdit = new PyLineEdit;
     hiEdit->setText(QString::number(m_doc->A_High, 'g', 10));
     form->addRow(tr("Upper bound:"), hiEdit);
-    auto *showMaskCb = new QCheckBox(tr("Show stress tensor mask"));
-    showMaskCb->setChecked(m_widget->m_showMask);
-    form->addRow(showMaskCb);
     auto *dfltBtn = new QPushButton(tr("Defaults"));
     QObject::connect(dfltBtn, &QPushButton::clicked, [&]() {
         loEdit->setText(QString::number(m_doc->A_lb, 'g', 10));
@@ -185,7 +183,6 @@ void HeatFlowHandler::showContourPlotDialog(QWidget *parent)
         m_widget->setNumContours((int)numEdit->evaluateAsDouble(19));
         m_doc->A_Low = loEdit->evaluateAsDouble(m_doc->A_lb);
         m_doc->A_High = hiEdit->evaluateAsDouble(m_doc->A_ub);
-        m_widget->m_showMask = showMaskCb->isChecked();
         m_widget->update();
     }
 }

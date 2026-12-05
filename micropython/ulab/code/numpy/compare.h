@@ -38,7 +38,7 @@ MP_DECLARE_CONST_FUN_OBJ_3(compare_where_obj);
 #define COMPARE_LOOP(results, array, type_out, type_left, type_right, larray, lstrides, rarray, rstrides, OPERATOR)\
     size_t l = 0;\
     do {\
-        *((type_out *)(array)) = *((type_left *)(larray)) OPERATOR *((type_right *)(rarray)) ? (type_out)(*((type_left *)(larray))) : (type_out)(*((type_right *)(rarray)));\
+        *((type_out *)(array)) = ((*((type_left *)(larray)) OPERATOR *((type_right *)(rarray))) || (*((type_left *)(larray)) != *((type_left *)(larray)))) ? (type_out)(*((type_left *)(larray))) : (type_out)(*((type_right *)(rarray)));\
         (array) += (results)->strides[ULAB_MAX_DIMS - 1];\
         (larray) += (lstrides)[ULAB_MAX_DIMS - 1];\
         (rarray) += (rstrides)[ULAB_MAX_DIMS - 1];\
@@ -54,7 +54,7 @@ MP_DECLARE_CONST_FUN_OBJ_3(compare_where_obj);
     do {\
         size_t l = 0;\
         do {\
-            *((type_out *)(array)) = *((type_left *)(larray)) OPERATOR *((type_right *)(rarray)) ? (type_out)(*((type_left *)(larray))) : (type_out)(*((type_right *)(rarray)));\
+            *((type_out *)(array)) = ((*((type_left *)(larray)) OPERATOR *((type_right *)(rarray))) || (*((type_left *)(larray)) != *((type_left *)(larray)))) ? (type_out)(*((type_left *)(larray))) : (type_out)(*((type_right *)(rarray)));\
             (array) += (results)->strides[ULAB_MAX_DIMS - 1];\
             (larray) += (lstrides)[ULAB_MAX_DIMS - 1];\
             (rarray) += (rstrides)[ULAB_MAX_DIMS - 1];\
@@ -78,7 +78,7 @@ MP_DECLARE_CONST_FUN_OBJ_3(compare_where_obj);
         do {\
             size_t l = 0;\
             do {\
-                *((type_out *)(array)) = *((type_left *)(larray)) OPERATOR *((type_right *)(rarray)) ? (type_out)(*((type_left *)(larray))) : (type_out)(*((type_right *)(rarray)));\
+                *((type_out *)(array)) = ((*((type_left *)(larray)) OPERATOR *((type_right *)(rarray))) || (*((type_left *)(larray)) != *((type_left *)(larray)))) ? (type_out)(*((type_left *)(larray))) : (type_out)(*((type_right *)(rarray)));\
                 (array) += (results)->strides[ULAB_MAX_DIMS - 1];\
                 (larray) += (lstrides)[ULAB_MAX_DIMS - 1];\
                 (rarray) += (rstrides)[ULAB_MAX_DIMS - 1];\
@@ -110,7 +110,7 @@ MP_DECLARE_CONST_FUN_OBJ_3(compare_where_obj);
             do {\
                 size_t l = 0;\
                 do {\
-                    *((type_out *)(array)) = *((type_left *)(larray)) OPERATOR *((type_right *)(rarray)) ? (type_out)(*((type_left *)(larray))) : (type_out)(*((type_right *)(rarray)));\
+                    *((type_out *)(array)) = ((*((type_left *)(larray)) OPERATOR *((type_right *)(rarray))) || (*((type_left *)(larray)) != *((type_left *)(larray)))) ? (type_out)(*((type_left *)(larray))) : (type_out)(*((type_right *)(rarray)));\
                     (array) += (results)->strides[ULAB_MAX_DIMS - 1];\
                     (larray) += (lstrides)[ULAB_MAX_DIMS - 1];\
                     (rarray) += (rstrides)[ULAB_MAX_DIMS - 1];\
@@ -138,6 +138,11 @@ MP_DECLARE_CONST_FUN_OBJ_3(compare_where_obj);
 
 #endif // ULAB_MAX_DIMS == 4
 
+// femm-qt (FEMM-MODIFICATIONS.md item 38): maximum and minimum propagate a nan
+// from EITHER operand, as numpy's do. COMPARE_LOOP chose (l OP r) ? l : r, so
+// a nan on the left lost the comparison and the right operand came back:
+// np.maximum([nan], 2.0) was 2.0, np.clip(nan, 0, 3) 0.0 (a nan on the right
+// came through). The (l != l) term takes the left operand when it is a nan.
 #define RUN_COMPARE_LOOP(dtype, type_out, type_left, type_right, larray, lstrides, rarray, rstrides, ndim, shape, op) do {\
     ndarray_obj_t *results = ndarray_new_dense_ndarray((ndim), (shape), (dtype));\
     uint8_t *array = (uint8_t *)results->array;\

@@ -611,8 +611,12 @@ int CFemmeDocCore::LoadPrev()
 				ox[k]=meshnode[agelist[i].ringOuter[k]].x;
 				oy[k]=meshnode[agelist[i].ringOuter[k]].y;
 			}
-			BuildAgeRing(agelist[i],ix.data(),iy.data(),ox.data(),oy.data(),
-			             agelist[i].agc.re*cu,agelist[i].agc.im*cu);
+			// A band that cannot be re-paired makes reuse unsafe, like a
+			// missing ring list: fall back to remeshing, where the mesher
+			// says what is wrong with it.
+			if (!BuildAgeRing(agelist[i],ix.data(),iy.data(),ox.data(),oy.data(),
+			                  agelist[i].agc.re*cu,agelist[i].agc.im*cu))
+				return FALSE;
 		}
 	}
 
@@ -693,7 +697,7 @@ int CFemmeDocCore::OnOpenDocument()
 		if( _strnicmp(q,"[lengthunits]",13)==0){
 			v=StripKey(s);
 			sscanf(v,"%s",q);
-			if( _strnicmp(q,"inches",6)==0) LengthUnits=0;
+			if( _strnicmp(q,"inches",2)==0) LengthUnits=0;
 			else if( _strnicmp(q,"millimeters",11)==0) LengthUnits=1;
 			else if( _strnicmp(q,"centimeters",1)==0) LengthUnits=2;
 			else if( _strnicmp(q,"mils",4)==0) LengthUnits=4;
@@ -1482,17 +1486,36 @@ void CFemmeDocCore::SetNumNodesPlus()
 // ring positions), matching the original bubble sort's ordering exactly --
 // which matters, because the transient mesh-reuse path must reproduce the
 // fresh-mesh pairing bit for bit at equal angles.
-void CFemmeDocCore::BuildAgeRing(CAirGapElement &age,
+bool CFemmeDocCore::BuildAgeRing(CAirGapElement &age,
                                  const double *ix, const double *iy,
                                  const double *ox, const double *oy,
                                  double cx, double cy)
 {
 	int n = age.totalArcElements;
-	if (n < 1) return;
+	if (n < 1) return true;
 
+	if (!(age.totalArcLength > 0)) {
+		fprintf(stderr, "Air-gap boundary '%s' spans no angle\n", age.BdryName);
+		return false;
+	}
 	double dtta = age.totalArcLength / n;
 	int n0 = (int)(360.0 / dtta + 0.5);
 	int n1 = (int)(360.0 / age.totalArcLength + 0.5);
+
+	// The rings below hold n0 entries and the loops write n1*n of them, so
+	// the band must tile the full circle exactly: n1*n == n0. More writes
+	// than slots is a heap overrun (a model with one air-gap property on the
+	// gap arcs of several machines, or a band whose span does not divide 360
+	// degrees, crashed the solver this way); fewer leaves part of the ring
+	// zero-filled, which pairs the band wrongly with no error at all. tangle
+	// 0.4.22 refuses such a band before it gets here, but this routine also
+	// re-pairs from the ring lists stored in a previous .ans, which did not
+	// come from a fresh mesh, so it checks for itself.
+	if (n1 < 1 || (long long)n1 * n != n0) {
+		fprintf(stderr, "Air-gap boundary '%s' spans %g degrees with %d elements, "
+			"which does not tile a full circle\n", age.BdryName, age.totalArcLength, n);
+		return false;
+	}
 
 	struct RingPt { int node; double w; double sign; };
 	std::vector<RingPt> innerRing(n0), outerRing(n0);
@@ -1547,6 +1570,7 @@ void CFemmeDocCore::BuildAgeRing(CAirGapElement &age,
 		age.node[ii].n3 = outerRing[p1].node;
 		age.node[ii].w3 = outerRing[p1].sign;
 	}
+	return true;
 }
 
 int CFemmeDocCore::LoadMesh()

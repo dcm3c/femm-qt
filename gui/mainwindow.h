@@ -211,6 +211,7 @@ private:
     QAction *m_showGridTB = nullptr;
     QAction *m_snapGridMenu = nullptr;
     QAction *m_showNamesMenu = nullptr;
+    QAction *m_showBCsMenu = nullptr;
     QAction *m_snapGridTB = nullptr;
 
     // Left toolbars (shared)
@@ -228,6 +229,10 @@ private:
     QAction *m_actUndo = nullptr;
     QAction *m_actRedo = nullptr;
     QAction *m_actDeleteSelected = nullptr;
+    // Edit > Preferences belongs to the program, not to a document, so it is
+    // the one Edit entry shown with no document open (as in FEMM 4.2).
+    QAction *m_actPreferences = nullptr;
+    void showEditMenuEntries(bool documentOpen);
     QAction *m_actExteriorRegion = nullptr;
     QAction *m_actCircuits = nullptr;   // "Circuits" (mi) / "Conductors" (ei/hi/ci)
     QMenu *m_windowMenu = nullptr;

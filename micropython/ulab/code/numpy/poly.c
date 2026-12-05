@@ -145,9 +145,16 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(poly_polyfit_obj, 2, 3, poly_polyfit);
 
 #if ULAB_NUMPY_HAS_POLYVAL
 
-static mp_float_t poly_eval(mp_float_t x, mp_float_t *p, uint8_t plen) {
+// femm-qt (FEMM-MODIFICATIONS.md item 22): the length is a size_t. As a
+// uint8_t, no coefficients made plen-1 wrap to 255 and the loop read past the
+// buffer (an access violation: np.polyval([], 2.5)), and more than 255 were
+// evaluated with the count cut to its low byte. No coefficients is 0, as numpy.
+static mp_float_t poly_eval(mp_float_t x, mp_float_t *p, size_t plen) {
+    if(plen == 0) {
+        return MICROPY_FLOAT_CONST(0.0);
+    }
     mp_float_t y = p[0];
-    for(uint8_t j=0; j < plen-1; j++) {
+    for(size_t j=0; j < plen-1; j++) {
         y *= x;
         y += p[j+1];
     }
@@ -174,7 +181,7 @@ mp_obj_t poly_polyval(mp_obj_t o_p, mp_obj_t o_x) {
     mp_float_t *p = m_new(mp_float_t, plen);
     mp_obj_iter_buf_t p_buf;
     mp_obj_t p_item, p_iterable = mp_getiter(o_p, &p_buf);
-    uint8_t i = 0;
+    size_t i = 0;    // femm-qt item 22: was uint8_t, wrapped past 255 coefficients
     while((p_item = mp_iternext(p_iterable)) != MP_OBJ_STOP_ITERATION) {
         p[i] = mp_obj_get_float(p_item);
         i++;

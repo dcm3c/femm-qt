@@ -324,6 +324,30 @@ function z = callfemm_noeval(x)
     end
 endfunction
 
+// callfemm_text(x): send a command and return its reply as text, exactly as
+// sent -- for the commands whose reply IS text (*_gettitle). callfemm turns
+// every I into %i and every tab into a comma and evstr's the result, which is
+// right for numbers and wrong for a path.
+function z = callfemm_text(x)
+    global scifemm_conns scifemm_active_port;
+    if scifemm_active_port < 0 then
+        error('Not connected to FEMM. Call openfemm() first.');
+    end
+    idx = _find_port(scifemm_active_port);
+    if idx == [] then
+        error('No FEMM connection on port ' + string(scifemm_active_port));
+    end
+    conn = scifemm_conns(idx);
+    conn.writer.println(strcat(x));
+    z = string(conn.reader.readLine());
+    if z == 'null' then
+        z = '';
+    end
+    if part(z, 1:6) == 'error:' then
+        error('FEMM returns: ' + z);
+    end
+endfunction
+
 function closefemm()
     global scifemm_ports scifemm_conns scifemm_active_port;
 
@@ -4959,19 +4983,19 @@ z=callfemm('ci_getprobleminfo()');
 endfunction
 
 function z=mi_gettitle()
-z=callfemm('mi_gettitle()');
+z=callfemm_text('mi_gettitle()');
 endfunction
 
 function z=ei_gettitle()
-z=callfemm('ei_gettitle()');
+z=callfemm_text('ei_gettitle()');
 endfunction
 
 function z=hi_gettitle()
-z=callfemm('hi_gettitle()');
+z=callfemm_text('hi_gettitle()');
 endfunction
 
 function z=ci_gettitle()
-z=callfemm('ci_gettitle()');
+z=callfemm_text('ci_gettitle()');
 endfunction
 
 // Was dispatching to mi_snapgridon/off, which are BINDING wrapper names,
@@ -5114,18 +5138,18 @@ endfunction
 // --- Postprocessor: gettitle ---
 
 function z=mo_gettitle()
-z=callfemm('mo_gettitle()');
+z=callfemm_text('mo_gettitle()');
 endfunction
 
 function z=eo_gettitle()
-z=callfemm('eo_gettitle()');
+z=callfemm_text('eo_gettitle()');
 endfunction
 
 function z=ho_gettitle()
-z=callfemm('ho_gettitle()');
+z=callfemm_text('ho_gettitle()');
 endfunction
 
 function z=co_gettitle()
-z=callfemm('co_gettitle()');
+z=callfemm_text('co_gettitle()');
 endfunction
 

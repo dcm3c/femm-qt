@@ -216,10 +216,14 @@ void MatLibDialogBase::offerShippedLibraryUpdate()
         // copy that failed after the remove still leaves them on it.
         bool ok = !to.empty();
         if (ok) {
+            // both retried while OneDrive or a scanner holds a file (femm_fs_retry)
             std::error_code ec;
-            std::filesystem::remove(femm_path(to), ec);
-            ec.clear();
-            ok = std::filesystem::copy_file(femm_path(from), femm_path(to), ec) && !ec;
+            femm_fs_retry([&](std::error_code &e) {
+                std::error_code gone;
+                std::filesystem::remove(femm_path(to), gone);
+                ok = std::filesystem::copy_file(femm_path(from), femm_path(to), e) && !e;
+            }, ec);
+            ok = ok && !ec;
         }
         if (!ok) {
             // Say what actually happened: the remove may or may not have

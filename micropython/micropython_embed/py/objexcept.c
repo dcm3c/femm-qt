@@ -113,6 +113,75 @@ mp_obj_t mp_alloc_emergency_exception_buf(mp_obj_t size_in) {
 #endif
 #endif  // MICROPY_ENABLE_EMERGENCY_EXCEPTION_BUF
 
+// FEMM patch 25: CPython's text and attributes for UnicodeDecodeError and
+// UnicodeEncodeError (femm_port_hooks.c).
+extern bool femm_unicode_exc_print(const mp_print_t *print, const mp_obj_type_t *type, size_t n, const mp_obj_t *it);
+
+// FEMM patch 23: OSError as CPython has it.
+//
+// OSError(errno, strerror[, filename[, winerror[, filename2]]]) keeps
+// args == (errno, strerror) and carries the rest as attributes. The args
+// tuple of such an exception is allocated with five items and a length of
+// two, so items[2..4] (filename, winerror, filename2) ride along unseen by
+// anything that reads args. Every OSError with two visible args is built by
+// mp_obj_exception_make_new, which is what makes that layout an invariant.
+// Raising plain OSError with an errno picks the subclass CPython picks.
+#ifdef _WIN32
+extern int femm_winerror_to_errno(int winerror);
+#endif
+
+static bool femm_exc_is_oserror(const mp_obj_type_t *t) {
+    while (t != NULL) {
+        if (t == &mp_type_OSError) {
+            return true;
+        }
+        const void *parent = MP_OBJ_TYPE_GET_SLOT_OR_NULL(t, parent);
+        if (parent == NULL || ((const mp_obj_base_t *)parent)->type != &mp_type_type) {
+            return false;
+        }
+        t = (const mp_obj_type_t *)parent;
+    }
+    return false;
+}
+
+static const mp_obj_type_t *femm_oserror_subtype(mp_int_t e) {
+    switch (e) {
+        case MP_ENOENT:
+            return &mp_type_FileNotFoundError;
+        case MP_EEXIST:
+            return &mp_type_FileExistsError;
+        case MP_EACCES:
+        case MP_EPERM:
+            return &mp_type_PermissionError;
+        case MP_ENOTDIR:
+            return &mp_type_NotADirectoryError;
+        case MP_EISDIR:
+            return &mp_type_IsADirectoryError;
+        case MP_EAGAIN:
+        case MP_EALREADY:
+        case MP_EINPROGRESS:
+            return &mp_type_BlockingIOError;
+        case MP_EPIPE:
+            return &mp_type_BrokenPipeError;
+        case MP_ECHILD:
+            return &mp_type_ChildProcessError;
+        case MP_ECONNABORTED:
+            return &mp_type_ConnectionAbortedError;
+        case MP_ECONNREFUSED:
+            return &mp_type_ConnectionRefusedError;
+        case MP_ECONNRESET:
+            return &mp_type_ConnectionResetError;
+        case MP_EINTR:
+            return &mp_type_InterruptedError;
+        case MP_ESRCH:
+            return &mp_type_ProcessLookupError;
+        case MP_ETIMEDOUT:
+            return &mp_type_TimeoutError;
+        default:
+            return &mp_type_OSError;
+    }
+}
+
 bool mp_obj_is_native_exception_instance(mp_obj_t self_in) {
     return MP_OBJ_TYPE_GET_SLOT_OR_NULL(mp_obj_get_type(self_in), make_new) == mp_obj_exception_make_new;
 }
@@ -180,20 +249,37 @@ void mp_obj_exception_print(const mp_print_t *print, mp_obj_t o_in, mp_print_kin
             return;
         }
 
-        #if MICROPY_PY_ERRNO
-        // try to provide a nice OSError error message
-        if (o->base.type == &mp_type_OSError && o->args->len > 0 && o->args->len < 3 && mp_obj_is_small_int(o->args->items[0])) {
-            qstr qst = mp_errno_to_str(o->args->items[0]);
-            if (qst != MP_QSTRnull) {
-                mp_printf(print, "[Errno " INT_FMT "] %q", MP_OBJ_SMALL_INT_VALUE(o->args->items[0]), qst);
-                if (o->args->len > 1) {
+        // FEMM patch 23: CPython's OSError text, "[Errno 2] No such file or
+        // directory: 'x'" -- or "[WinError 2] ..." when there is a Windows
+        // code, and "'a' -> 'b'" when there are two names. (This replaced
+        // upstream's "[Errno 2] ENOENT", which named the code and said no more.)
+        // FEMM patch 25
+        if ((o->base.type == &mp_type_UnicodeDecodeError || o->base.type == &mp_type_UnicodeEncodeError)
+            && femm_unicode_exc_print(print, o->base.type, o->args->len, o->args->items)) {
+            return;
+        }
+        if (o->args->len >= 2 && o->args->len <= 5 && femm_exc_is_oserror(o->base.type)) {
+            const mp_obj_t *it = o->args->items;
+            bool winerr = false;
+            #ifdef _WIN32
+            winerr = it[3] != mp_const_none;
+            #endif
+            {
+                mp_print_str(print, winerr ? "[WinError " : "[Errno ");
+                mp_obj_print_helper(print, winerr ? it[3] : it[0], PRINT_STR);
+                mp_print_str(print, "] ");
+                mp_obj_print_helper(print, it[1], PRINT_STR);
+                if (it[2] != mp_const_none) {
                     mp_print_str(print, ": ");
-                    mp_obj_print_helper(print, o->args->items[1], PRINT_STR);
+                    mp_obj_print_helper(print, it[2], PRINT_REPR);
+                    if (it[4] != mp_const_none) {
+                        mp_print_str(print, " -> ");
+                        mp_obj_print_helper(print, it[4], PRINT_REPR);
+                    }
                 }
                 return;
             }
         }
-        #endif
 
         if (o->args->len == 1) {
             mp_obj_print_helper(print, o->args->items[0], PRINT_STR);
@@ -201,11 +287,47 @@ void mp_obj_exception_print(const mp_print_t *print, mp_obj_t o_in, mp_print_kin
         }
     }
 
+    // FEMM patch 23: repr(ValueError('x')) is "ValueError('x')", as CPython
+    // has it since 3.7 -- not the tuple's "('x',)"
+    if (k == PRINT_REPR && o->args != NULL && o->args->len == 1) {
+        mp_print_str(print, "(");
+        mp_obj_print_helper(print, o->args->items[0], PRINT_REPR);
+        mp_print_str(print, ")");
+        return;
+    }
+
     mp_obj_tuple_print(print, MP_OBJ_FROM_PTR(o->args), kind);
 }
 
 mp_obj_t mp_obj_exception_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
     mp_arg_check_num(n_args, n_kw, 0, MP_OBJ_FUN_ARGS_MAX, false);
+
+    // FEMM patch 23: an OSError with two to five arguments takes CPython's
+    // shape -- two visible args, three carried unseen (see the note above).
+    mp_obj_t os_args[5];
+    size_t n_visible = n_args;
+    if (n_args >= 2 && n_args <= 5 && femm_exc_is_oserror(type)) {
+        for (size_t i = 0; i < 5; i++) {
+            os_args[i] = i < n_args ? args[i] : mp_const_none;
+        }
+        #ifdef _WIN32
+        if (mp_obj_is_small_int(os_args[3])) {
+            // the Windows code decides errno, as in CPython
+            os_args[0] = MP_OBJ_NEW_SMALL_INT(femm_winerror_to_errno((int)MP_OBJ_SMALL_INT_VALUE(os_args[3])));
+        } else {
+            os_args[3] = mp_const_none;
+        }
+        #else
+        os_args[3] = mp_const_none;
+        #endif
+        if (type == &mp_type_OSError && mp_obj_is_small_int(os_args[0])) {
+            type = femm_oserror_subtype(MP_OBJ_SMALL_INT_VALUE(os_args[0]));
+        }
+        // CPython keeps args whole when no file name was given
+        n_visible = os_args[2] != mp_const_none ? 2 : n_args;
+        args = os_args;
+        n_args = 5;
+    }
 
     // Try to allocate memory for the exception, with fallback to emergency exception object
     mp_obj_exception_t *o_exc = m_new_obj_maybe(mp_obj_exception_t);
@@ -242,7 +364,7 @@ mp_obj_t mp_obj_exception_make_new(const mp_obj_type_t *type, size_t n_args, siz
         } else {
             // Have memory for a tuple so populate it
             o_tuple->base.type = &mp_type_tuple;
-            o_tuple->len = n_args;
+            o_tuple->len = n_visible;   // FEMM patch 23
             memcpy(o_tuple->items, args, n_args * sizeof(mp_obj_t));
         }
     }
@@ -283,10 +405,40 @@ void mp_obj_exception_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     if (attr == MP_QSTR_args) {
         decompress_error_text_maybe(self);
         dest[0] = MP_OBJ_FROM_PTR(self->args);
-    } else if (attr == MP_QSTR_value || attr == MP_QSTR_errno) {
-        // These are aliases for args[0]: .value for StopIteration and .errno for OSError.
-        // For efficiency let these attributes apply to all exception instances.
+    } else if (attr == MP_QSTR_value) {
+        // An alias for args[0], for StopIteration.
+        // For efficiency let this attribute apply to all exception instances.
         dest[0] = mp_obj_exception_get_value(self_in);
+    } else if ((self->base.type == &mp_type_UnicodeDecodeError || self->base.type == &mp_type_UnicodeEncodeError)
+               && self->args->len == 5) {
+        // FEMM patch 25: encoding, object, start, end, reason
+        static const qstr names[5] = { MP_QSTR_encoding, MP_QSTR_object, MP_QSTR_start, MP_QSTR_end, MP_QSTR_reason };
+        for (size_t i = 0; i < 5; i++) {
+            if (attr == names[i]) {
+                dest[0] = self->args->items[i];
+            }
+        }
+    } else if (femm_exc_is_oserror(self->base.type)) {
+        // FEMM patch 23: errno, strerror, filename, filename2 (and winerror
+        // on Windows), None where the exception was not given them. A lone
+        // integer argument still reads as errno, for the places in
+        // MicroPython's own modules that raise OSError that way.
+        const mp_obj_t *it = self->args->items;
+        bool full = self->args->len >= 2 && self->args->len <= 5;
+        if (attr == MP_QSTR_errno) {
+            dest[0] = full ? it[0]
+                : (self->args->len == 1 && mp_obj_is_small_int(it[0])) ? it[0] : mp_const_none;
+        } else if (attr == MP_QSTR_strerror) {
+            dest[0] = full ? it[1] : mp_const_none;
+        } else if (attr == MP_QSTR_filename) {
+            dest[0] = full ? it[2] : mp_const_none;
+        } else if (attr == MP_QSTR_filename2) {
+            dest[0] = full ? it[4] : mp_const_none;
+        #ifdef _WIN32
+        } else if (attr == MP_QSTR_winerror) {
+            dest[0] = full ? it[3] : mp_const_none;
+        #endif
+        }
     }
 }
 
@@ -320,6 +472,7 @@ MP_DEFINE_EXCEPTION(Exception, BaseException)
   //MP_DEFINE_EXCEPTION(BufferError, Exception)
   MP_DEFINE_EXCEPTION(EOFError, Exception)
   MP_DEFINE_EXCEPTION(ImportError, Exception)
+    MP_DEFINE_EXCEPTION(ModuleNotFoundError, ImportError)   // FEMM patch 23
   MP_DEFINE_EXCEPTION(LookupError, Exception)
     MP_DEFINE_EXCEPTION(IndexError, LookupError)
     MP_DEFINE_EXCEPTION(KeyError, LookupError)
@@ -329,7 +482,7 @@ MP_DEFINE_EXCEPTION(Exception, BaseException)
     MP_DEFINE_EXCEPTION(UnboundLocalError, NameError)
     */
   MP_DEFINE_EXCEPTION(OSError, Exception)
-    /*
+    // FEMM patch 23: the OSError subclasses, which upstream leaves commented out
     MP_DEFINE_EXCEPTION(BlockingIOError, OSError)
     MP_DEFINE_EXCEPTION(ChildProcessError, OSError)
     MP_DEFINE_EXCEPTION(ConnectionError, OSError)
@@ -345,6 +498,7 @@ MP_DEFINE_EXCEPTION(Exception, BaseException)
     MP_DEFINE_EXCEPTION(TimeoutError, OSError)
     MP_DEFINE_EXCEPTION(FileExistsError, OSError)
     MP_DEFINE_EXCEPTION(FileNotFoundError, OSError)
+    /*
     MP_DEFINE_EXCEPTION(ReferenceError, Exception)
     */
   MP_DEFINE_EXCEPTION(RuntimeError, Exception)
@@ -362,7 +516,10 @@ MP_DEFINE_EXCEPTION(Exception, BaseException)
   MP_DEFINE_EXCEPTION(ValueError, Exception)
 #if MICROPY_PY_BUILTINS_STR_UNICODE
     MP_DEFINE_EXCEPTION(UnicodeError, ValueError)
-    //TODO: Implement more UnicodeError subclasses which take arguments
+      // FEMM patch 25: made by femm_codec_decode/encode (femm_port_hooks.c)
+      // with CPython's arguments (encoding, object, start, end, reason)
+      MP_DEFINE_EXCEPTION(UnicodeDecodeError, UnicodeError)
+      MP_DEFINE_EXCEPTION(UnicodeEncodeError, UnicodeError)
 #endif
   /*
   MP_DEFINE_EXCEPTION(Warning, Exception)

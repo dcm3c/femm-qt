@@ -52,22 +52,30 @@ from source.
 FEMM prefers it, giving the Qt window style instead of the Tk one; the plots
 are identical either way.
 
-FEMM finds a suitable interpreter by itself the first time a script plots
-something.  If none of the candidates will do, the error says which were tried
-and what was wrong with each:
+FEMM finds a suitable interpreter by itself the first time a script needs
+one.  It prefers one that can open a figure window; if none can, it takes
+the first one that runs at all, and a request for a figure then fails with
+matplotlib's own error.  If no candidate runs, the error says which were
+tried and what was wrong with each:
 
 \begin{verbatim}
-    BridgeError: no usable Python found for the matplotlib bridge.
-    Tried: python.exe (has no interactive matplotlib backend)
-           python3.exe (could not be launched)
-    Install it with: pip install matplotlib. The python.org installer
-    already provides the Tk toolkit it needs; PyQt6 is optional and only
-    changes the window style
+  BridgeError: no usable Python 3 found for the bridge (needed by
+  matplotlib, xlsxwriter, and anything imported with
+  pybridge.import_module).
+  Tried: python.exe (could not be launched)
+         python3.exe (could not be launched)
+  Install Python 3 from python.org. For plots, add matplotlib: pip
+  install matplotlib -- the python.org installer already provides the
+  Tk toolkit it needs; PyQt6 is optional and only changes the window
+  style
+  Or point femm-qt at a specific interpreter with
+  pybridge.set_interpreter(path) or the FEMMQT_PYTHON environment
+  variable.
 \end{verbatim}
 
 To point FEMM at a particular interpreter --- if you keep several, or use a
-virtual environment --- set it under {\bf Edit\,$\rightarrow$\,Scripting
-Preferences}, or from a script:
+virtual environment --- set it on the {\bf Scripting} page of {\bf
+Edit\,$\rightarrow$\,Preferences}, or from a script:
 
 \begin{verbatim}
     import pybridge
@@ -95,7 +103,8 @@ finite-element mesh back, and draws the vector potential as a filled contour on
 the actual triangulation rather than on a resampled grid.  The core of it is:
 
 \begin{verbatim}
-    import numpy as np, pybridge
+    import numpy as np
+    import matplotlib.pyplot as plt
 
     nn, ne = int(mo_numnodes()), int(mo_numelements())
 
@@ -114,7 +123,6 @@ the actual triangulation rather than on a resampled grid.  The core of it is:
         tri[k-1][1] = int(e[1]) - 1
         tri[k-1][2] = int(e[2]) - 1
 
-    plt = pybridge.import_module("matplotlib.pyplot")
     fig, ax = plt.subplots()
     ax.tricontourf(x, y, tri, a, levels=40)
     ax.set_aspect("equal")
@@ -144,13 +152,14 @@ with the same data in a Python list       & 69.7 ms \\
 
 \noindent and the gap widens as the mesh grows.  The array also crosses to
 {\tt matplotlib} as raw bytes rather than element by element, so the transfer
-costs about 60 ms for eight megabytes.
+is cheap: a million float64 values (eight megabytes, more than twice this
+mesh's arrays) cross in about 60 ms.
 
 \subsection*{Use {\tt int32} for indices}
 
 The triangle array is declared {\tt dtype=np.int32}.  FEMM's {\tt numpy} is
-{\tt ulab}, whose next-widest integer is {\tt int16}, and a mesh passes its
-32,767 limit almost immediately --- silently, with the index wrapping to a
+{\tt ulab}, whose only integer type wider than 16 bits is the {\tt int32}
+FEMM adds, and a mesh passes {\tt int16}'s 32,767 limit almost immediately --- silently, with the index wrapping to a
 negative number.  {\tt int32} holds a little over two billion, which is enough
 for any mesh, and it halves the bytes compared with storing indices as floats.
 
@@ -193,7 +202,7 @@ it.  Formats, charts and all.
 
 Note {\tt write\_column} rather than a loop over {\tt write}.  Every call is a
 round trip, so writing 720 cells one at a time costs about 85 ms where two
-column writes cost one --- the same rule as everywhere else here, which is to
+column writes cost about 1 ms --- the same rule as everywhere else here, which is to
 cross in bulk rather than per item.
 
 Archives are the third: {\tt zipfile} is forwarded too, so bundling up a run's
@@ -284,7 +293,8 @@ already imported.
 \item{\tt pybridge.put("name", value)} --- send an array or list across and
 bind it to a name there.  This is the efficient way to move a lot of data.
 
-\item{\tt pybridge.fetch(obj)} --- bring a value back by value; an array
+\item{\tt pybridge.fetch(obj)} --- copy a value back (rather than a proxy to
+it); an array
 returns as a {\tt numpy} array here.
 
 \item{\tt pybridge.info()} --- which interpreter, which versions, which
@@ -303,43 +313,128 @@ gives you --- not the CPython packages of the same name.  For almost all
 post-processing they are the right answer, and reaching across the bridge for
 them would be a straight loss.
 
-They cover more than the word ``built-in'' suggests: some 115 {\tt numpy}
-names, including a complete {\tt numpy.linalg} ({\tt solve}, {\tt inv},
-{\tt det}, {\tt eig}, {\tt qr}, {\tt svd}, {\tt pinv}, {\tt cond},
-{\tt rank}, {\tt cholesky}, {\tt norm}, all of them working on complex
-matrices), {\tt numpy.fft}, {\tt polyfit} and {\tt polyval},
-{\tt interp}, {\tt convolve}, {\tt trapz}, {\tt loadtxt} and {\tt savetxt};
-and from {\tt scipy}, {\tt integrate.quad}, {\tt optimize.bisect},
-{\tt optimize.newton}, {\tt optimize.fmin}, {\tt signal.sosfilt} and the
-{\tt special} functions.
+They cover more than the word ``built-in'' suggests: some 280 {\tt numpy}
+names, among them the reductions and their {\tt nan} forms ({\tt cumsum},
+{\tt prod}, {\tt var}, {\tt percentile}, {\tt nanmean}, ...), {\tt gradient},
+{\tt trapezoid}, {\tt histogram}, {\tt cov}, {\tt corrcoef},
+{\tt correlate}, the stacking and splitting functions, {\tt isclose} and
+{\tt allclose}, the {\tt poly*} family, and a complete {\tt numpy.linalg}
+({\tt solve}, {\tt inv},
+{\tt det}, {\tt slogdet}, {\tt eig}, {\tt eigvals}, {\tt eigh},
+{\tt eigvalsh}, {\tt cholesky}, {\tt qr}, {\tt svd}, {\tt svdvals},
+{\tt pinv}, {\tt lstsq}, {\tt cond}, {\tt matrix\_rank}, {\tt norm}, on
+real and complex matrices alike, computed by LAPACK as {\tt numpy} computes
+them and with {\tt numpy}'s arguments and default shapes), {\tt numpy.fft},
+{\tt polyfit} and {\tt polyval},
+{\tt interp}, {\tt convolve}, {\tt trapz}, {\tt loadtxt} and {\tt savetxt}.
+
+The built-in {\tt scipy} has {\tt scipy}'s names, arguments, defaults and
+results, so that {\tt scipy} code copied into a script runs and gives
+{\tt scipy}'s answer; each function has been checked call by call against
+CPython's {\tt scipy} 1.18.  Much of it is {\tt scipy}'s own code:
+\begin{itemize}
+\item{\tt scipy.optimize} --- {\tt brentq}, {\tt brenth}, {\tt ridder},
+{\tt bisect}, {\tt newton} and {\tt root\_scalar}; {\tt minimize\_scalar},
+{\tt fminbound}, {\tt brent} and {\tt golden}; {\tt minimize} with
+Nelder--Mead (which takes bounds), BFGS or CG, and {\tt fmin}; and
+{\tt curve\_fit}, {\tt least\_squares} (with bounds), {\tt leastsq},
+{\tt fsolve} and {\tt root}.
+\item{\tt scipy.integrate} --- {\tt quad} (QUADPACK's algorithm, as
+{\tt scipy}'s, with its error estimate and {\tt full\_output}),
+{\tt dblquad}, {\tt tplquad}, {\tt fixed\_quad}, {\tt simpson},
+{\tt trapezoid}, {\tt cumulative\_trapezoid}, {\tt romb}, and
+{\tt solve\_ivp} with RK45, RK23 and DOP853 ({\tt t\_eval}, dense output and
+events), and {\tt odeint}.
+\item{\tt scipy.interpolate} --- {\tt interp1d}, {\tt CubicSpline},
+{\tt PchipInterpolator}, {\tt Akima1DInterpolator}, {\tt make\_interp\_spline},
+{\tt BSpline}, {\tt PPoly}, {\tt splrep}/{\tt splev}/{\tt splint},
+{\tt make\_smoothing\_spline} (the cubic smoothing spline, its smoothing chosen
+by generalized cross-validation unless {\tt lam} is given: noisy measured or
+computed data, such as a B--H curve, smoothed before it is differentiated),
+and {\tt RegularGridInterpolator} and {\tt interpn} on one- and
+two-dimensional grids.
+\item{\tt scipy.signal} --- {\tt butter}, {\tt cheby1}, {\tt cheby2} and
+{\tt bessel} in the {\tt ba}, {\tt zpk} and {\tt sos} forms and the
+conversions between them, {\tt lfilter}, {\tt filtfilt}, {\tt sosfilt},
+{\tt sosfiltfilt}, {\tt freqz}, the windows, {\tt welch},
+{\tt periodogram}, {\tt find\_peaks}, {\tt savgol\_filter}, {\tt hilbert},
+{\tt detrend} and {\tt resample}.
+\item{\tt scipy.special} --- computed by the code {\tt scipy.special} is
+built on, so to the last digit or nearly: {\tt erf} and its relatives,
+{\tt gamma}, {\tt gammaln}, {\tt beta}, {\tt comb}, Bessel functions of any
+order and of complex argument ({\tt jv}, {\tt yv}, {\tt iv}, {\tt kv},
+{\tt hankel1}, \ldots) and their derivatives ({\tt jvp}, {\tt yvp},
+{\tt ivp}, {\tt kvp}), the spherical Bessel functions {\tt spherical\_jn},
+{\tt spherical\_yn}, {\tt spherical\_in} and {\tt spherical\_kn}, the
+Legendre functions {\tt eval\_legendre} and {\tt lpmv} (a sphere in a
+uniform or alternating field), the Kelvin functions {\tt ber}, {\tt bei},
+{\tt ker} and {\tt kei} (skin effect), the complete and incomplete elliptic
+integrals {\tt ellipk}, {\tt ellipe}, \ldots{} (the mutual inductance of
+coaxial loops), the exponential and Fresnel integrals, and more.
+\item{\tt scipy.linalg} on the same LAPACK as {\tt numpy.linalg}, with
+{\tt scipy}'s defaults: {\tt cholesky} and {\tt solve\_triangular} take the
+{\em upper} triangle unless told otherwise; and {\tt lu},
+{\tt lu\_factor}/{\tt lu\_solve}, {\tt cho\_factor}/{\tt cho\_solve},
+{\tt expm}, {\tt null\_space}, {\tt solve\_banded} and
+{\tt cholesky\_banded}/{\tt cho\_solve\_banded}.
+\item{\tt scipy.constants} --- CODATA 2022, as {\tt scipy}'s.
+\end{itemize}
+
+Two things {\tt scipy} code does that the built-in Python cannot.  A
+{\tt solve\_ivp} event is a function with {\tt terminal} or {\tt direction}
+set on it, and here a function cannot carry attributes; make the event an
+object instead, a class with those two attributes and a {\tt \_\_call\_\_}
+method.  And {\tt curve\_fit} without {\tt p0} counts the model's parameters;
+a parameter with a default value is not counted here, so give {\tt p0} when
+the model has one.
+
+As in {\tt numpy}, {\tt sqrt}, the logarithms and the inverse trigonometric
+and hyperbolic functions of a real argument outside their domain give
+{\tt nan} ({\tt numpy.arccos(1.5)}, {\tt numpy.sqrt(-1.0)}), and complex
+arguments give complex results.  For the complex value of a real argument,
+use {\tt numpy.emath}, which is there as in {\tt numpy}: {\tt sqrt},
+{\tt log}, {\tt log2}, {\tt log10}, {\tt logn}, {\tt power}, {\tt arccos},
+{\tt arcsin} and {\tt arctanh}.  An array whose every element lies inside the
+domain gives a real result, and one with any element outside gives a complex
+result for the whole array: {\tt numpy.emath.arccos(1.5)} is {\tt -0.9624j}.
+The side of the branch cut is that of {\tt numpy.emath} and Python's
+{\tt cmath}; MATLAB takes the other side for {\tt acos} and {\tt asin} above
+1 and {\tt atanh} below $-1$, so the imaginary parts there have the opposite
+sign.
 
 What they do not have, and where the bridge earns its keep:
 
 \begin{itemize}
-\item{\bf Curve fitting} beyond polynomials --- there is no
-{\tt curve\_fit} or {\tt least\_squares}.
-\item{\bf Spline interpolation} --- {\tt interp} is linear only.
-\item{\bf Differential equations} --- no {\tt odeint} or {\tt solve\_ivp}.
-\item{\bf Spectral estimation and filter design} --- {\tt sosfilt} applies a
-filter but nothing designs one, and there is no {\tt welch} or
-{\tt periodogram}.
 \item{\bf Statistics} --- no {\tt scipy.stats} at all.
+\item{\bf Stiff differential equations} --- no Radau, BDF or LSODA;
+{\tt odeint}, which is LSODA in {\tt scipy}, is DOP853 here at
+{\tt odeint}'s tolerances, so a stiff problem is slow rather than wrong.
+\item{\bf Constrained and global optimization} --- no L-BFGS-B (which
+{\tt scipy} uses for {\tt minimize} with bounds), SLSQP, {\tt linprog} or
+the global optimizers; Nelder--Mead takes bounds, and so do
+{\tt least\_squares} and {\tt curve\_fit}.
+\item{\bf Smoothing to a target and scattered data} --- no
+{\tt UnivariateSpline} or {\tt splrep} with a smoothing target {\tt s} $>0$
+({\tt make\_smoothing\_spline} smooths, by cross-validation), and no
+{\tt griddata}.
+\item{\bf Elliptic filters and spectrograms.}
 \end{itemize}
 
-For those, ask for the CPython package by name:
+\noindent Asked for one of these, the built-in {\tt scipy} raises
+{\tt NotImplementedError} naming what it has instead; it never answers a
+different question.  For them, ask for the CPython package by name:
 
 \begin{verbatim}
     import pybridge
 
-    pybridge.put("f", frequency)          # arrays computed in FEMM
-    pybridge.put("z", impedance)
-    pybridge.exec("from scipy.interpolate import CubicSpline")
-    pybridge.exec("s = CubicSpline(f, z)")
-    fine = pybridge.fetch(pybridge.eval("s(np.linspace(0, 1000, 2000))"))
+    pybridge.put("i", current)            # arrays computed in FEMM
+    pybridge.put("phi", flux)
+    pybridge.exec("from scipy.interpolate import UnivariateSpline")
+    pybridge.exec("s = UnivariateSpline(i, phi, s=0.01)")
+    smooth = pybridge.fetch(pybridge.eval("s(np.linspace(0, 10, 200))"))
 \end{verbatim}
 
-Note that there is no {\tt import scipy.interpolate} shim, deliberately.  The
-longer spelling is a reminder that the call is leaving FEMM: each one is a
+The longer spelling is a reminder that the call is leaving FEMM: each one is a
 round trip to the other process, which is nothing when you call it once on a
 finished array and a great deal if you call it inside a loop over elements.
 Doing the arithmetic with the built-in {\tt numpy} and crossing once, at the
@@ -349,6 +444,7 @@ The other reason to keep the two straight is that a FEMM-side function cannot
 cross.  This does not work:
 
 \begin{verbatim}
+    opt = pybridge.import_module("scipy.optimize")
     def residual(x):                      # a function defined here
         return measured - model(x)
     opt.least_squares(residual, x0)       # BridgeError
@@ -356,8 +452,9 @@ cross.  This does not work:
 
 \noindent because the optimiser would have to call back into FEMM.  Define the
 function on the far side with {\tt pybridge.exec} and it works normally; or
-keep the loop here, using the built-in {\tt scipy.optimize.fmin} or
-{\tt newton}, and call FEMM from inside it.  The second is usually what you
+keep the loop here, using the built-in {\tt scipy.optimize}
+({\tt least\_squares}, {\tt curve\_fit}, {\tt minimize}, {\tt brentq}, \ldots),
+and call FEMM from inside it.  The second is usually what you
 want anyway when each evaluation is a finite-element solve.
 
 \section{Limitations}

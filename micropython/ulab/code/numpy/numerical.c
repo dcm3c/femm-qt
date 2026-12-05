@@ -232,14 +232,31 @@ static mp_obj_t numerical_all_any(mp_obj_t oin, mp_obj_t axis, uint8_t optype) {
         return MP_OBJ_FROM_PTR(results);
     } else if(mp_obj_is_int(oin) || mp_obj_is_float(oin)) {
         return mp_obj_is_true(oin) ? mp_const_true : mp_const_false;
+    } else if(mp_obj_is_type(oin, &mp_type_list) || mp_obj_is_type(oin, &mp_type_tuple)) {
+        // femm-qt item 28: a list or tuple is the array it makes, as numpy
+        // takes it -- np.all((F1, P1)) is over every element of both, and
+        // axis= applies. Testing each item's truth instead made a tuple of
+        // arrays all True, and an array's truth is no longer len() != 0.
+        #if ULAB_SUPPORTS_COMPLEX
+        ndarray_obj_t *a = ndarray_from_iterable(oin, NDARRAY_COMPLEX);
+        #else
+        ndarray_obj_t *a = ndarray_from_iterable(oin, NDARRAY_FLOAT);
+        #endif
+        return numerical_all_any(MP_OBJ_FROM_PTR(a), axis, optype);
     } else {
         mp_obj_iter_buf_t iter_buf;
         mp_obj_t item, iterable = mp_getiter(oin, &iter_buf);
+        // femm-qt (FEMM-MODIFICATIONS.md item 28): anytype is true for ALL
+        // (sic, upstream's name), and these two tests read it the other way
+        // round, so all() of a list returned True at its first true element and
+        // any() never returned early: np.all([True, False, True]) was True,
+        // np.any([0, 0, 1]) False. The array branches above read it correctly.
         while((item = mp_iternext(iterable)) != MP_OBJ_STOP_ITERATION) {
-            if(!mp_obj_is_true(item) & !anytype) {
-                return mp_const_false;
-            } else if(mp_obj_is_true(item) & anytype) {
-                return mp_const_true;
+            bool t = mp_obj_is_true(item);
+            if(!t && anytype) {
+                return mp_const_false;      // all(): a false element
+            } else if(t && !anytype) {
+                return mp_const_true;       // any(): a true element
             }
         }
     }
@@ -274,86 +291,186 @@ static mp_obj_t numerical_sum_mean_std_iterable(mp_obj_t oin, uint8_t optype, si
     }
 }
 
+// femm-qt (FEMM-MODIFICATIONS.md item 55): numpy's summation, so that sum,
+// mean and std agree with numpy's to the last bit. Upstream took the mean by
+// Welford's running update and the sum as mean * n, so the sum of an
+// identity matrix's nine 1s and 0s was 3.0000000000000004. numpy reduces a
+// float add along the inner loop with pairwise_sum (loops_utils.h.src: eight
+// accumulators over blocks of up to 128, halved at a multiple of 8 above
+// that), starting from the identity 0.0, and along an outer loop with a
+// running sum. Its mean is that sum / n; its var the same-order sum of
+// (x - mean)^2 over max(n - ddof, 0) -- inf or nan when that is 0, as
+// numpy's division gives -- and std the square root. Every rule here was
+// matched bit for bit against numpy 2.5's own results (C:/temp/sweep/
+// pairwise_check.py): logical order along an axis, flipped views included;
+// one pairwise run over all the elements for axis=None, in memory order for
+// a transposed view; an axis reduction pairwise when the reduced axis has
+// the smallest stride, a running sum when it does not.
+static mp_float_t femm_pairwise(const mp_float_t *a, size_t n) {
+    if(n < 8) {
+        mp_float_t res = MICROPY_FLOAT_CONST(-0.0);
+        for(size_t i = 0; i < n; i++) {
+            res += a[i];
+        }
+        return res;
+    } else if(n <= 128) {
+        mp_float_t r[8];
+        for(uint8_t k = 0; k < 8; k++) {
+            r[k] = a[k];
+        }
+        size_t i;
+        for(i = 8; i < n - (n % 8); i += 8) {
+            for(uint8_t k = 0; k < 8; k++) {
+                r[k] += a[i + k];
+            }
+        }
+        mp_float_t res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+        for(; i < n; i++) {
+            res += a[i];
+        }
+        return res;
+    }
+    size_t n2 = n / 2;
+    n2 -= n2 % 8;
+    return femm_pairwise(a, n2) + femm_pairwise(a + n2, n - n2);
+}
+
+static mp_float_t femm_reduce_add(const mp_float_t *buf, size_t n, bool pairwise) {
+    mp_float_t s = MICROPY_FLOAT_CONST(0.0);
+    if(pairwise) {
+        return s + femm_pairwise(buf, n);
+    }
+    for(size_t i = 0; i < n; i++) {
+        s += buf[i];
+    }
+    return s;
+}
+
+// buf holds the n values in numpy's order; it is overwritten for std
+static mp_float_t femm_sum_mean_std(mp_float_t *buf, size_t n, bool pairwise, uint8_t optype, size_t ddof) {
+    mp_float_t s = femm_reduce_add(buf, n, pairwise);
+    if(optype == NUMERICAL_SUM) {
+        return s;
+    }
+    mp_float_t mu = s / (mp_float_t)n;
+    if(optype == NUMERICAL_MEAN) {
+        return mu;
+    }
+    for(size_t i = 0; i < n; i++) {
+        mp_float_t d = buf[i] - mu;
+        buf[i] = d * d;
+    }
+    mp_float_t count = (n > ddof) ? (mp_float_t)(n - ddof) : MICROPY_FLOAT_CONST(0.0);
+    return MICROPY_FLOAT_C_FUN(sqrt)(femm_reduce_add(buf, n, pairwise) / count);
+}
+
+// one output per position off the axis, in logical order, each reduced as
+// numpy reduces it (pairwise when the reduced axis has the smallest stride)
+static void femm_axis_reduce(ndarray_obj_t *ndarray, mp_obj_t axis, mp_float_t *out, uint8_t optype, size_t ddof) {
+    mp_float_t (*func)(void *) = ndarray_get_float_function(ndarray->dtype);
+    uint8_t *array = (uint8_t *)ndarray->array;
+    size_t n, m;
+    int32_t sd, so;
+    if(ndarray->ndim == 1) {
+        n = ndarray->shape[ULAB_MAX_DIMS - 1];
+        sd = ndarray->strides[ULAB_MAX_DIMS - 1];
+        m = 1;
+        so = 0;
+    } else {
+        int32_t ax = mp_obj_get_int(axis);
+        if(ax < 0) {
+            ax += 2;
+        }
+        uint8_t d = ULAB_MAX_DIMS - 2 + ax, o = ULAB_MAX_DIMS - 1 - ax;
+        n = ndarray->shape[d];
+        sd = ndarray->strides[d];
+        m = ndarray->shape[o];
+        so = ndarray->strides[o];
+    }
+    bool pairwise = (m <= 1) || (n <= 1) || (labs(sd) < labs(so));
+    mp_float_t *buf = m_new(mp_float_t, n > 0 ? n : 1);
+    for(size_t j = 0; j < m; j++) {
+        uint8_t *base = array + (ptrdiff_t)j * so;
+        for(size_t i = 0; i < n; i++) {
+            buf[i] = func(base + (ptrdiff_t)i * sd);
+        }
+        out[j] = femm_sum_mean_std(buf, n, pairwise, optype, ddof);
+    }
+    m_del(mp_float_t, buf, n > 0 ? n : 1);
+}
+
 static mp_obj_t numerical_sum_mean_std_ndarray(ndarray_obj_t *ndarray, mp_obj_t axis, mp_obj_t keepdims, uint8_t optype, size_t ddof) {
     COMPLEX_DTYPE_NOT_IMPLEMENTED(ndarray->dtype)
     uint8_t *array = (uint8_t *)ndarray->array;
     shape_strides _shape_strides = tools_reduce_axes(ndarray, axis);
 
+    // femm-qt item 27/37: a 1-D empty array along its only axis is the whole
+    // (empty) array -- since item 37 it HAS an axis to name, and the axis loops
+    // below would read one value from its empty buffer
+    if((axis != mp_const_none) && (ndarray->ndim == 1) && (ndarray->len == 0)) {
+        axis = mp_const_none;
+    }
     if(axis == mp_const_none) {
-        // work with the flattened array
-        if((optype == NUMERICAL_STD) && (ddof > ndarray->len)) {
-            // if there are too many degrees of freedom, there is no point in calculating anything
-            return mp_obj_new_float(MICROPY_FLOAT_CONST(0.0));
-        }
-        mp_float_t (*func)(void *) = ndarray_get_float_function(ndarray->dtype);
-        mp_float_t M = MICROPY_FLOAT_CONST(0.0);
-        mp_float_t m = MICROPY_FLOAT_CONST(0.0);
-        mp_float_t S = MICROPY_FLOAT_CONST(0.0);
-        mp_float_t s = MICROPY_FLOAT_CONST(0.0);
-        size_t count = 0;
-
-        #if ULAB_MAX_DIMS > 3
-        size_t i = 0;
-        do {
-        #endif
-            #if ULAB_MAX_DIMS > 2
-            size_t j = 0;
-            do {
-            #endif
-                #if ULAB_MAX_DIMS > 1
-                size_t k = 0;
-                do {
-                #endif
-                    size_t l = 0;
-                    do {
-                        count++;
-                        mp_float_t value = func(array);
-                        m = M + (value - M) / (mp_float_t)count;
-                        if(optype == NUMERICAL_STD) {
-                            s = S + (value - M) * (value - m);
-                            S = s;
-                        }
-                        M = m;
-                        array += _shape_strides.strides[ULAB_MAX_DIMS - 1];
-                        l++;
-                    } while(l < _shape_strides.shape[ULAB_MAX_DIMS - 1]);
-                #if ULAB_MAX_DIMS > 1
-                    array -= _shape_strides.strides[ULAB_MAX_DIMS - 1] * _shape_strides.shape[ULAB_MAX_DIMS - 1];
-                    array += _shape_strides.strides[ULAB_MAX_DIMS - 2];
-                    k++;
-                } while(k < _shape_strides.shape[ULAB_MAX_DIMS - 2]);
-                #endif
-            #if ULAB_MAX_DIMS > 2
-                array -= _shape_strides.strides[ULAB_MAX_DIMS - 2] * _shape_strides.shape[ULAB_MAX_DIMS - 2];
-                array += _shape_strides.strides[ULAB_MAX_DIMS - 3];
-                j++;
-            } while(j < _shape_strides.shape[ULAB_MAX_DIMS - 3]);
-            #endif
-        #if ULAB_MAX_DIMS > 3
-            array -= _shape_strides.strides[ULAB_MAX_DIMS - 3] * _shape_strides.shape[ULAB_MAX_DIMS - 3];
-            array += _shape_strides.strides[ULAB_MAX_DIMS - 4];
-            i++;
-        } while(i < _shape_strides.shape[ULAB_MAX_DIMS - 4]);
-        #endif
-        if(optype == NUMERICAL_SUM) {
-            // numpy returns an integer for integer input types
-            if(ndarray->dtype == NDARRAY_FLOAT) {
-                return mp_obj_new_float(M * ndarray->len);
-            } else {
-                return mp_obj_new_int((int32_t)MICROPY_FLOAT_C_FUN(round)(M * ndarray->len));
+        // femm-qt (FEMM-MODIFICATIONS.md item 27): an empty array. The loops
+        // below run their body once regardless, so the mean of nothing was 0.0
+        // (one value read from an empty buffer); numpy's is nan, as is its std,
+        // and its sum is 0.
+        if(ndarray->len == 0) {
+            if(optype == NUMERICAL_SUM) {
+                return ndarray->dtype == NDARRAY_FLOAT ? mp_obj_new_float(MICROPY_FLOAT_CONST(0.0)) : mp_obj_new_int(0);
             }
-        } else if(optype == NUMERICAL_MEAN) {
-            return mp_obj_new_float(M);
-        } else { // this must be the case of the standard deviation
-            // we have already made certain that ddof < ndarray->len holds
-            return mp_obj_new_float(MICROPY_FLOAT_C_FUN(sqrt)(S / (ndarray->len - ddof)));
+            return mp_obj_new_float(MICROPY_FLOAT_C_FUN(nan)(""));
         }
+        // femm-qt (item 55): numpy's order and arithmetic -- see femm_pairwise
+        #if ULAB_MAX_DIMS > 2
+        #error "item 55 handles up to two dimensions"
+        #endif
+        mp_float_t (*func)(void *) = ndarray_get_float_function(ndarray->dtype);
+        size_t rows = ndarray->ndim == 2 ? ndarray->shape[ULAB_MAX_DIMS - 2] : 1;
+        size_t cols = ndarray->shape[ULAB_MAX_DIMS - 1];
+        int32_t rs = ndarray->ndim == 2 ? ndarray->strides[ULAB_MAX_DIMS - 2] : 0;
+        int32_t cs = ndarray->strides[ULAB_MAX_DIMS - 1];
+        if((optype == NUMERICAL_SUM) && (ndarray->dtype != NDARRAY_FLOAT)) {
+            // an integer sum is exact, in 64 bits (it was round(mean * n),
+            // which a large int32 sum got wrong)
+            int64_t isum = 0;
+            for(size_t i = 0; i < rows; i++) {
+                for(size_t j = 0; j < cols; j++) {
+                    isum += (int64_t)func(array + (ptrdiff_t)i * rs + (ptrdiff_t)j * cs);
+                }
+            }
+            return mp_obj_new_int_from_ll(isum);
+        }
+        // the values in numpy's order: logical, except a transposed view,
+        // which numpy's iterator walks in memory order
+        bool colmajor = (ndarray->ndim == 2) && (rows > 1) && (cols > 1) && (labs(rs) < labs(cs));
+        size_t n = ndarray->len;
+        mp_float_t *buf = m_new(mp_float_t, n);
+        size_t k = 0;
+        if(colmajor) {
+            for(size_t j = 0; j < cols; j++) {
+                for(size_t i = 0; i < rows; i++) {
+                    buf[k++] = func(array + (ptrdiff_t)i * rs + (ptrdiff_t)j * cs);
+                }
+            }
+        } else {
+            for(size_t i = 0; i < rows; i++) {
+                for(size_t j = 0; j < cols; j++) {
+                    buf[k++] = func(array + (ptrdiff_t)i * rs + (ptrdiff_t)j * cs);
+                }
+            }
+        }
+        mp_float_t value = femm_sum_mean_std(buf, n, true, optype, ddof);
+        m_del(mp_float_t, buf, n);
+        return mp_obj_new_float(value);
     } else {
         ndarray_obj_t *results = NULL;
         uint8_t *rarray = NULL;
         mp_float_t *farray = NULL;
         if(optype == NUMERICAL_SUM) {
-            results = ndarray_new_dense_ndarray(_shape_strides.ndim, _shape_strides.shape, ndarray->dtype);
+            // femm-qt item 30: an integer input sums to int32 (see RUN_SUM1)
+            results = ndarray_new_dense_ndarray(_shape_strides.ndim, _shape_strides.shape,
+                                                ndarray->dtype == NDARRAY_FLOAT ? NDARRAY_FLOAT : NDARRAY_INT32);
             rarray = (uint8_t *)results->array;
             // TODO: numpy promotes the output to the highest integer type
             if(ndarray->dtype == NDARRAY_UINT8) {
@@ -367,39 +484,15 @@ static mp_obj_t numerical_sum_mean_std_ndarray(ndarray_obj_t *ndarray, mp_obj_t 
             } else if(ndarray->dtype == NDARRAY_INT32) {
                 RUN_SUM(int32_t, array, results, rarray, _shape_strides);
             } else {
-                // for floats, the sum might be inaccurate with the naive summation
-                // call mean, and multiply with the number of samples
-                farray = (mp_float_t *)results->array;
-                RUN_MEAN_STD(mp_float_t, array, farray, _shape_strides, MICROPY_FLOAT_CONST(0.0), 0);
-                mp_float_t norm = (mp_float_t)_shape_strides.shape[0];
-                // re-wind the array here
-                farray = (mp_float_t *)results->array;
-                for(size_t i = 0; i < results->len; i++) {
-                    *farray++ *= norm;
-                }
+                femm_axis_reduce(ndarray, axis, (mp_float_t *)results->array, NUMERICAL_SUM, 0);
             }
         } else {
             bool isStd = optype == NUMERICAL_STD ? 1 : 0;
             results = ndarray_new_dense_ndarray(_shape_strides.ndim, _shape_strides.shape, NDARRAY_FLOAT);
             farray = (mp_float_t *)results->array;
-            // we can return the 0 array here, if the degrees of freedom are larger than the length of the axis
-            if((optype == NUMERICAL_STD) && (_shape_strides.shape[0] <= ddof)) {
-                return MP_OBJ_FROM_PTR(results);
-            }
-            mp_float_t div = optype == NUMERICAL_STD ? (mp_float_t)(_shape_strides.shape[0] - ddof) : MICROPY_FLOAT_CONST(0.0);
-            if(ndarray->dtype == NDARRAY_UINT8) {
-                RUN_MEAN_STD(uint8_t, array, farray, _shape_strides, div, isStd);
-            } else if(ndarray->dtype == NDARRAY_INT8) {
-                RUN_MEAN_STD(int8_t, array, farray, _shape_strides, div, isStd);
-            } else if(ndarray->dtype == NDARRAY_UINT16) {
-                RUN_MEAN_STD(uint16_t, array, farray, _shape_strides, div, isStd);
-            } else if(ndarray->dtype == NDARRAY_INT16) {
-                RUN_MEAN_STD(int16_t, array, farray, _shape_strides, div, isStd);
-            } else if(ndarray->dtype == NDARRAY_INT32) {
-                RUN_MEAN_STD(int32_t, array, farray, _shape_strides, div, isStd);
-            } else {
-                RUN_MEAN_STD(mp_float_t, array, farray, _shape_strides, div, isStd);
-            }
+            // (too many degrees of freedom: inf or nan, as numpy's division gives)
+            (void)isStd;
+            femm_axis_reduce(ndarray, axis, farray, optype, ddof);
         }
         return ulab_tools_restore_dims(ndarray, results, keepdims, _shape_strides);
     }
@@ -426,7 +519,15 @@ static mp_obj_t numerical_argmin_argmax_iterable(mp_obj_t oin, uint8_t optype) {
     while((item = mp_iternext(iterable)) != MP_OBJ_STOP_ITERATION) {
         idx++;
         value = mp_obj_get_float(item);
-        if((op == 0) && (value < best_value)) {
+        // femm-qt (FEMM-MODIFICATIONS.md item 50): the first nan wins
+        if(best_value != best_value) {
+            continue;
+        }
+        if(value != value) {
+            best_obj = item;
+            best_idx = idx;
+            best_value = value;
+        } else if((op == 0) && (value < best_value)) {
             best_obj = item;
             best_idx = idx;
             best_value = value;
@@ -472,7 +573,13 @@ static mp_obj_t numerical_argmin_argmax_ndarray(ndarray_obj_t *ndarray, mp_obj_t
                     size_t l = 0;
                     do {
                         value = func(array);
-                        if((optype == NUMERICAL_ARGMAX) || (optype == NUMERICAL_MAX)) {
+                        // femm-qt (item 50): the first nan wins, as numpy's
+                        if(best_value != best_value) {
+                            // a nan already chosen: keep it
+                        } else if(value != value) {
+                            best_value = value;
+                            best_index = index;
+                        } else if((optype == NUMERICAL_ARGMAX) || (optype == NUMERICAL_MAX)) {
                             if(best_value < value) {
                                 best_value = value;
                                 best_index = index;
@@ -509,6 +616,10 @@ static mp_obj_t numerical_argmin_argmax_ndarray(ndarray_obj_t *ndarray, mp_obj_t
         if((optype == NUMERICAL_ARGMIN) || (optype == NUMERICAL_ARGMAX)) {
             return mp_obj_new_int(best_index);
         } else {
+            // femm-qt item 43: the max or min of a Boolean array is a bool, as numpy's
+            if(ndarray->boolean) {
+                return mp_obj_new_bool(best_value != MICROPY_FLOAT_CONST(0.0));
+            }
             if(ndarray->dtype == NDARRAY_FLOAT) {
                 return mp_obj_new_float(best_value);
             } else {
@@ -530,7 +641,8 @@ static mp_obj_t numerical_argmin_argmax_ndarray(ndarray_obj_t *ndarray, mp_obj_t
         ndarray_obj_t *results = NULL;
 
         if((optype == NUMERICAL_ARGMIN) || (optype == NUMERICAL_ARGMAX)) {
-            results = ndarray_new_dense_ndarray(MAX(1, ndarray->ndim-1), shape, NDARRAY_INT16);
+            // femm-qt (item 49): int32 indices; int16 wrapped past 32767
+            results = ndarray_new_dense_ndarray(MAX(1, ndarray->ndim-1), shape, NDARRAY_INT32);
         } else {
             results = ndarray_new_dense_ndarray(MAX(1, ndarray->ndim-1), shape, ndarray->dtype);
         }
@@ -659,10 +771,18 @@ static mp_obj_t numerical_sort_helper(mp_obj_t oin, mp_obj_t axis, uint8_t inpla
 
     uint8_t *array = (uint8_t *)ndarray->array;
     if(ndarray->shape[ax]) {
-        if((ndarray->dtype == NDARRAY_UINT8) || (ndarray->dtype == NDARRAY_INT8)) {
+        // femm-qt (FEMM-MODIFICATIONS.md item 25): the signed types sort as
+        // signed. Upstream sorted int8 as uint8_t and int16 as uint16_t, so the
+        // negative values came last: np.sort(int16 [3, -1, 0, 7]) was
+        // [0, 3, 7, -1]. argsort below had the same two lines.
+        if(ndarray->dtype == NDARRAY_UINT8) {
             HEAPSORT(ndarray, uint8_t, array, shape, strides, ax, increment, ndarray->shape[ax]);
-        } else if((ndarray->dtype == NDARRAY_UINT16) || (ndarray->dtype == NDARRAY_INT16)) {
+        } else if(ndarray->dtype == NDARRAY_INT8) {
+            HEAPSORT(ndarray, int8_t, array, shape, strides, ax, increment, ndarray->shape[ax]);
+        } else if(ndarray->dtype == NDARRAY_UINT16) {
             HEAPSORT(ndarray, uint16_t, array, shape, strides, ax, increment, ndarray->shape[ax]);
+        } else if(ndarray->dtype == NDARRAY_INT16) {
+            HEAPSORT(ndarray, int16_t, array, shape, strides, ax, increment, ndarray->shape[ax]);
         } else if(ndarray->dtype == NDARRAY_INT32) {
             HEAPSORT(ndarray, int32_t, array, shape, strides, ax, increment, ndarray->shape[ax]);
         } else {
@@ -811,10 +931,15 @@ mp_obj_t numerical_argsort(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw
     iarray = indices->array;
 
     if(ndarray->shape[ax]) {
-        if((ndarray->dtype == NDARRAY_UINT8) || (ndarray->dtype == NDARRAY_INT8)) {
+        // femm-qt item 25: signed types as signed (see sort above)
+        if(ndarray->dtype == NDARRAY_UINT8) {
             HEAP_ARGSORT(ndarray, uint8_t, array, shape, strides, ax, increment, ndarray->shape[ax], iarray, istrides, iincrement);
-        } else if((ndarray->dtype == NDARRAY_UINT16) || (ndarray->dtype == NDARRAY_INT16)) {
+        } else if(ndarray->dtype == NDARRAY_INT8) {
+            HEAP_ARGSORT(ndarray, int8_t, array, shape, strides, ax, increment, ndarray->shape[ax], iarray, istrides, iincrement);
+        } else if(ndarray->dtype == NDARRAY_UINT16) {
             HEAP_ARGSORT(ndarray, uint16_t, array, shape, strides, ax, increment, ndarray->shape[ax], iarray, istrides, iincrement);
+        } else if(ndarray->dtype == NDARRAY_INT16) {
+            HEAP_ARGSORT(ndarray, int16_t, array, shape, strides, ax, increment, ndarray->shape[ax], iarray, istrides, iincrement);
         } else if(ndarray->dtype == NDARRAY_INT32) {
             HEAP_ARGSORT(ndarray, int32_t, array, shape, strides, ax, increment, ndarray->shape[ax], iarray, istrides, iincrement);
         } else {
@@ -848,6 +973,11 @@ static mp_obj_t numerical_cross(mp_obj_t _a, mp_obj_t _b) {
     COMPLEX_DTYPE_NOT_IMPLEMENTED(b->dtype)
     if((a->ndim != 1) || (b->ndim != 1) || (a->len != b->len) || (a->len != 3)) {
         mp_raise_ValueError(MP_ERROR_TEXT("cross is defined for 1D arrays of length 3"));
+    }
+    // femm-qt (item 51): numpy refuses booleans here (a boolean subtract);
+    // two of them came out as doubles written into a bool array
+    if(a->boolean && b->boolean) {
+        mp_raise_TypeError(MP_ERROR_TEXT("numpy boolean subtract, the `-` operator, is not supported"));
     }
 
     mp_float_t *results = m_new(mp_float_t, 3);
@@ -884,7 +1014,42 @@ static mp_obj_t numerical_cross(mp_obj_t _a, mp_obj_t _b) {
     } else if(((a->dtype == NDARRAY_INT8) && (b->dtype == NDARRAY_INT16)) || ((a->dtype == NDARRAY_INT16) && (b->dtype == NDARRAY_INT8))) {
         dtype = NDARRAY_INT16;
     } else if(((a->dtype == NDARRAY_INT8) && (b->dtype == NDARRAY_UINT16)) || ((a->dtype == NDARRAY_UINT16) && (b->dtype == NDARRAY_INT8))) {
-        dtype = NDARRAY_UINT16;
+        // femm-qt (item 51): numpy makes int8 with uint16 an int32
+        dtype = NDARRAY_INT32;
+    } else if(((a->dtype == NDARRAY_UINT16) && (b->dtype == NDARRAY_INT16)) || ((a->dtype == NDARRAY_INT16) && (b->dtype == NDARRAY_UINT16))) {
+        dtype = NDARRAY_INT32;
+    } else if(((a->dtype == NDARRAY_INT32) && (b->dtype != NDARRAY_FLOAT)) ||
+              ((b->dtype == NDARRAY_INT32) && (a->dtype != NDARRAY_FLOAT))) {
+        dtype = NDARRAY_INT32;
+    }
+
+    // femm-qt (FEMM-MODIFICATIONS.md item 51): an integer result is computed
+    // in integers, modulo 2^64, and wraps to its type as numpy's does. It was
+    // computed in doubles, and int32 -- missing from the list of branches
+    // below -- fell through to the float branch: three doubles were written
+    // into an int32 array, so cross([0,1,2], [1,2,3]) read back as
+    // [0, -1074790400, 0], half of the bytes of -1.0.
+    if(dtype != NDARRAY_FLOAT) {
+        uint64_t ai[3], bi[3], ri[3];
+        for(uint8_t i=0; i < 3; i++) {
+            ai[i] = (uint64_t)(int64_t)ndarray_get_float_index(a->array, a->dtype, i);
+            bi[i] = (uint64_t)(int64_t)ndarray_get_float_index(b->array, b->dtype, i);
+        }
+        ri[0] = ai[1] * bi[2] - ai[2] * bi[1];
+        ri[1] = ai[2] * bi[0] - ai[0] * bi[2];
+        ri[2] = ai[0] * bi[1] - ai[1] * bi[0];
+        ndarray_obj_t *iarr = ndarray_new_linear_array(3, dtype);
+        for(uint8_t i=0; i < 3; i++) {
+            switch(dtype) {
+                case NDARRAY_UINT8: ((uint8_t *)iarr->array)[i] = (uint8_t)ri[i]; break;
+                case NDARRAY_INT8: ((int8_t *)iarr->array)[i] = (int8_t)(uint8_t)ri[i]; break;
+                case NDARRAY_UINT16: ((uint16_t *)iarr->array)[i] = (uint16_t)ri[i]; break;
+                case NDARRAY_INT16: ((int16_t *)iarr->array)[i] = (int16_t)(uint16_t)ri[i]; break;
+                default: ((int32_t *)iarr->array)[i] = (int32_t)(uint32_t)ri[i]; break;
+            }
+        }
+        m_del(mp_float_t, results, 3);
+        return MP_OBJ_FROM_PTR(iarr);
     }
 
     ndarray_obj_t *ndarray = ndarray_new_linear_array(3, dtype);
@@ -1111,7 +1276,10 @@ mp_obj_t numerical_median(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_
 
         ax = ULAB_MAX_DIMS - ndarray->ndim + ax;
         ndarray_obj_t *results = ndarray_new_dense_ndarray(ndarray->ndim-1, shape, NDARRAY_FLOAT);
-        m_del(size_t, shape, ULAB_MAX_DIMS);
+        // femm-qt (FEMM-MODIFICATIONS.md item 34): shape is NOT freed here.
+        // The loops below read it for their counts; freed, its memory came
+        // back with other contents, so np.median(F2, axis=0) computed the
+        // first element and left the rest 0.0. The collector takes it.
 
         mp_float_t *rarray = (mp_float_t *)results->array;
 

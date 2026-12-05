@@ -119,4 +119,8 @@ extern const mp_obj_dict_t mp_obj_bytearray_locals_dict;
 extern const mp_obj_dict_t mp_obj_array_locals_dict;
 #endif
 
+// FEMM patch 25: the codecs (femm_port_hooks.c)
+mp_obj_t femm_codec_decode(mp_obj_t obj, const byte *data, size_t len, mp_obj_t encoding, mp_obj_t errors);
+mp_obj_t femm_codec_encode(mp_obj_t obj, const byte *data, size_t len, mp_obj_t encoding, mp_obj_t errors);
+
 #endif // MICROPY_INCLUDED_PY_OBJSTR_H

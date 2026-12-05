@@ -7,7 +7,8 @@
 #include "complex_format.h"
 #include "results_widget.h"
 #include "results_doc.h"
-#include "prefs_dialog.h"
+#include "preferences_dialog.h"
+#include "femm_prefs.h"
 #include "output_dialog.h"
 #include "plot_widget.h"
 #include "py_line_edit.h"
@@ -41,7 +42,7 @@
 
 void MagneticsHandler::showPrefsDialog(QWidget *parent)
 {
-    PrefsDialog dlg(parent);
+    PreferencesDialog dlg(PreferencesDialog::postTab(0), parent);
     dlg.exec();
 }
 
@@ -67,9 +68,6 @@ void MagneticsHandler::showIntegrateDialog(QWidget *parent, OutputDialog *out)
         if (!ok) return;
         int intType = types.indexOf(choice);
         CComplex z[4] = {};
-        // Sampling density comes from the user's preference, read here rather
-        // than at load time so a change takes effect on the next integral.
-        doc->d_LineIntegralPoints = QSettings().value("pp/liPoints", 400).toInt();
         doc->LineIntegral(intType, z);
         bool isAC = (doc->Frequency != 0);
         bool isAxi = (doc->ProblemType == 1);
@@ -452,7 +450,7 @@ void MagneticsHandler::showXYPlotDialog(QWidget *parent)
         typeCombo->setCurrentIndex(1);
         form->addRow(tr("Quantity:"), typeCombo);
         auto *nptsEdit = new PyLineEdit;
-        nptsEdit->setText(QSettings().value("pp/plotPoints", "1500").toString());
+        nptsEdit->setText(QString::number(femmprefs::getInt(femmprefs::postSection(0), "PlotPoints", 1500)));
         form->addRow(tr("Number of points:"), nptsEdit);
         auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
         QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
@@ -484,7 +482,7 @@ void MagneticsHandler::showXYPlotDialog(QWidget *parent)
     const QStringList types = xyplot::quantityList(xyexport::magPlotNames());
 
     int plotType = 0, npts = 0;
-    if (!xyplot::prompt(parent, types, 1, "pp/plotPoints", plotType, npts)) return;
+    if (!xyplot::prompt(parent, types, 1, 0, plotType, npts)) return;
 
     std::vector<ResultsDoc::XYPlotPoint> pts;
     doc->GetLineValues(pts, plotType, npts);
@@ -724,7 +722,7 @@ void MagneticsHandler::showBHCurves(QWidget *parent)
     if (matIdx.empty()) { m_widget->emitStatus("No nonlinear materials in this solution"); return; }
 
     int pick = 0, npts = 0;
-    if (!xyplot::prompt(parent, names, 0, "pp/plotPoints", pick, npts,
+    if (!xyplot::prompt(parent, names, 0, 0, pick, npts,
                         tr("Plot B-H Curve"), tr("Material:")))
         return;
 

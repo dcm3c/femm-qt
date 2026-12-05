@@ -40,7 +40,11 @@ private slots:
     void onNonlinearToggled(bool on);
     void onEditBHCurve();
 private:
-    void applyWireDefaults();   // OF CMatDlg::IsWire()
+    // The material type's enable rules, and (reset) its default values. The
+    // defaults are applied only when the USER changes the type: loading an
+    // existing material shows and keeps what it stores.
+    void applyLamType(int idx, bool reset);
+    void applyWireDefaults(bool reset);   // OF CMatDlg::IsWire()
     // B-H curve data (preserved across dialog open/close)
     std::vector<double> m_bhB, m_bhH;
     int m_bhPoints = 0;

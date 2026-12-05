@@ -135,6 +135,9 @@ CComplex sin( const CComplex& x );
 CComplex asin( const CComplex& x );
 CComplex tan( const CComplex& x );
 CComplex atan( const CComplex& x );
+CComplex asinh( const CComplex& x );
+CComplex acosh( const CComplex& x );
+CComplex atanh( const CComplex& x );
 inline CComplex atan2( const CComplex& y, const CComplex& x) {
 	return CComplex(std::atan2(y.re, x.re));
 }
@@ -142,6 +145,17 @@ CComplex log( const CComplex& x );
 CComplex pow( const CComplex& x, int y);
 CComplex pow( const CComplex& x, double y);
 CComplex pow( const CComplex& x,  const CComplex& y);
+// The quotient and the power all of the above use (complex_cmath.cpp, from
+// CPython): Smith's method; repeated squaring for a small integral exponent,
+// the polar form otherwise.
+CComplex cquot( const CComplex& a, const CComplex& b);
+// A real divided by a complex, as CPython 3.14+ (_Py_rc_quot): what
+// double / CComplex is. Differs from cquot(a + 0i, b) only in zero signs and
+// infinities.
+CComplex rcquot( double a, const CComplex& b);
+// The product with C11 Annex G's recovery of infinities (CPython 3.14+)
+CComplex cprod( const CComplex& z, const CComplex& w);
+CComplex cpow( const CComplex& a, const CComplex& b);
 CComplex Chop( const CComplex& a, double tol=1.e-12);
 
 

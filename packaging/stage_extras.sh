@@ -167,7 +167,16 @@ lic_n=0
 lic "$ROOT/LICENSE-MIT"                            LICENSE-MIT
 lic "$ROOT/LICENSE-GPL"                            LICENSE-GPL
 lic "$ROOT/NOTICE-Qt.txt"                          NOTICE-Qt.txt
-lic "$ROOT/LICENSE-melihaltun.txt"                 LICENSE-melihaltun.txt
+lic "$ROOT/third_party/lapack_lite/LICENSE.txt"       LICENSE-LAPACK.txt
+lic "$ROOT/third_party/lapack_lite/LICENSE-numpy.txt" LICENSE-numpy.txt
+lic "$ROOT/common/LICENSE.python"                  LICENSE-Python.txt
+lic "$ROOT/pyfemmlib/scipy/LICENSE.txt"            LICENSE-SciPy.txt
+lic "$ROOT/pyfemmlib/scipy/LICENSE.minpack"        LICENSE-MINPACK.txt
+lic "$ROOT/third_party/xsf/LICENSE"                LICENSE-xsf.txt
+lic "$ROOT/third_party/xsf/LICENSES_bundled.txt"   LICENSE-xsf-bundled.txt
+lic "$ROOT/third_party/openlibm/LICENSE.md"         LICENSE-openlibm.txt
+lic "$ROOT/third_party/musl/COPYRIGHT"              LICENSE-musl.txt
+lic "$ROOT/third_party/dtoa/LICENSE.txt"            LICENSE-dtoa.txt
 lic "$ROOT/lua/liblua/COPYRIGHT"                   Lua-COPYRIGHT.txt
 lic "$ROOT/lua/luasocket-1.0/COPYRIGHT"            LuaSocket-COPYRIGHT.txt
 lic "$ROOT/micropython/LICENSE.micropython"        LICENSE-MicroPython.txt
