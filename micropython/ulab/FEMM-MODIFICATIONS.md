@@ -407,6 +407,10 @@ numpy treats it.
 into an integer dtype; numpy truncates. Every conversion goes through it --
 `np.array(x, dtype=...)`, `astype`, slice assignment -- so the one change
 fixes them all. The 1-D Boolean assignment was already right (a C cast).
+A float outside int32's range, or nan, gives INT32_MIN, as numpy does on x86;
+the C cast it replaced is undefined there and saturates on ARM (found with
+the sanitizers, 4 Dec 2026). The same run found `femm_call` (item 13) passing
+a NULL `pos` to `memcpy` when there are no positional arguments; guarded.
 
 **concatenate (item 14).** A Boolean array's dtype is `uint8` with a flag
 beside it, and `create_concatenate()` built its result from the dtype alone.

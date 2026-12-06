@@ -456,6 +456,9 @@ pyrow PrefsFile python3 PrefsFileTest.py "$B" "$GUI"
 # Line integrals exact element by element: contour ends inside elements, split
 # cuts, closed arcs, a thin strip, off-mesh stretches.
 pyrow LineIntegralExact python3 LineIntegralExactTest.py "$B"
+# numpy loads on first use and not before; every dotted import of it works
+# (three were a crash); names hash to two bytes. Each case in its own engine.
+pyrow ImportForms python3 ImportFormsTest.py "$B"
 # The Lua binding: FEMM 4.2 compatibility, and the launcher nothing else tests.
 # It had no coverage at all until 2026-09-11, and the first look found the
 # launcher missing from the macOS distribution, all three examples broken, and

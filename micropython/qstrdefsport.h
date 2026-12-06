@@ -95,3 +95,7 @@ Q(reason)
 Q(source)
 Q(UnicodeDecodeError)
 Q(UnicodeEncodeError)
+
+// patches/26-import-nonmodule-parent.patch: a sys.modules entry that is not a
+// module object may load itself on import (the numpy stand-in)
+Q(__lazy_load__)

@@ -1298,16 +1298,20 @@ void HeatResultsDoc::GetLineValues(std::vector<XYPlotPoint> &pts,
         if (elm < 0)
             elm = InTriangle(pt.re, pt.im);
         else if (!InTriangleTest(pt.re, pt.im, elm)) {
+            // the neighbours of the last element first (a femm group report,
+            // 3 Dec 2026: FEMM 4.2's "m = 100; j = 3" exit read p[3], one past
+            // the end, and the search moved elm while it walked)
             flg = false;
-            for (j = 0; j < 3; j++)
-                for (m = 0; m < NumList[meshelem[elm].p[j]]; m++) {
-                    elm = ConList[meshelem[elm].p[j]][m];
-                    if (InTriangleTest(pt.re, pt.im, elm)) {
+            for (j = 0; j < 3 && !flg; j++) {
+                int nd = meshelem[elm].p[j];
+                for (m = 0; m < NumList[nd] && !flg; m++) {
+                    int trial = ConList[nd][m];
+                    if (InTriangleTest(pt.re, pt.im, trial)) {
+                        elm = trial;
                         flg = true;
-                        m = 100;
-                        j = 3;
                     }
                 }
+            }
             if (!flg) elm = InTriangle(pt.re, pt.im);
         }
         bool ok = false;

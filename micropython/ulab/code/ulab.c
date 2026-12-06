@@ -60,7 +60,9 @@ static MP_DEFINE_STR_OBJ(ulab_sha_obj, xstr(ULAB_HASH));
 static mp_obj_t femm_call(mp_obj_t fn, size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
     size_t n_kw = (kw != NULL) ? kw->used : 0;
     mp_obj_t *args = m_new(mp_obj_t, n_args + 2 * n_kw);
-    memcpy(args, pos, n_args * sizeof(mp_obj_t));
+    if(n_args > 0) {
+        memcpy(args, pos, n_args * sizeof(mp_obj_t));   // pos may be NULL when there are none
+    }
     size_t j = n_args;
     for(size_t i = 0; (kw != NULL) && (i < kw->alloc); i++) {
         if(mp_map_slot_is_filled(kw, i)) {

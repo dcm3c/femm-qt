@@ -33,6 +33,13 @@
 #define MICROPY_CONFIG_ROM_LEVEL            (MICROPY_CONFIG_ROM_LEVEL_CORE_FEATURES)
 
 // ---- Core interpreter ----
+// Two bytes of hash per interned name, as MicroPython's EXTRA_FEATURES level
+// and up. CORE_FEATURES keeps one byte: 256 distinct hashes, so the script
+// namespace (about 790 names) and any dict with more than a few hundred
+// string keys clustered into one long run that every lookup walked: about
+// 2 us per global or builtin name, against CPython's 0.04 us for a whole
+// abs(w) call. One byte more per interned name.
+#define MICROPY_QSTR_BYTES_IN_HASH          (2)
 #define MICROPY_ENABLE_COMPILER             (1)
 #define MICROPY_ENABLE_GC                   (1)
 // Runaway script recursion raises RecursionError instead of overflowing the

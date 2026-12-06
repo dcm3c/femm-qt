@@ -894,8 +894,7 @@ do{
 		else snprintf(outstr, sizeof(outstr),"Successive Approx(%i) Relax=%.4g",Iter,Relax);
 // #endif
         TheView->SetDlgItemText(IDC_FRAME2,outstr);
-        j=(int)  (100.*log10(res)/(log10(Precision)+2.));
-        if (j>100) j=100;
+        j = fkn_newton_progress(res, Precision);
         TheView->m_prog2.SetPos(j);
     }
 

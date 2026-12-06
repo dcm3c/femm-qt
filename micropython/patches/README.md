@@ -22,7 +22,7 @@ endings.
 
 They fall into three groups: behaviors that deliberately diverge from
 CPython (01, 02), fixes that restore CPython parity where MicroPython
-falls short (03 and 08 to 25), and platform correctness (05, 06, 07). 01's
+falls short (03 and 08 to 26; 26 also carries a femm-qt hook), and platform correctness (05, 06, 07). 01's
 divergence is narrow — it accepts a complex where CPython raises, but
 prints what CPython prints.
 
@@ -657,6 +657,30 @@ its bytes first -- so `import` finds a module in a directory whose name is
 not UTF-8 (the open already did, patch 23).
 
 Held by `testing/CodecsTest.py` (3875 calls compared with CPython).
+
+### 26-import-nonmodule-parent.patch
+
+`py/builtinimport.c`, two changes for a `sys.modules` entry that is not a
+module object. femm-qt's `numpy` is one: a Python object that serves numpy's
+names over ulab (`libfemm/py_init_script.cpp`).
+
+* **A dotted import under such a parent crashed the process.**
+  `process_import_at_level` read `mp_obj_module_t` fields from the parent
+  whatever it was, so `import numpy.linalg`, `import numpy.fft as f` and
+  `from numpy.linalg import det` were a segmentation fault (5 Dec 2026; before
+  numpy became an object they were a clean "no attribute '__path__'"). A
+  parent that is not a module has no files: its submodule is its attribute of
+  that name, and `ImportError` if it has none. This half is CPython parity --
+  those imports work there.
+* **Such an entry may load itself on import.** If it has a `__lazy_load__`
+  method, `import` calls it and returns what it returns. femm-qt's numpy layer
+  is 300 kB of Python source, 23 ms to parse and compile, and it ran at every
+  start whether or not the script used numpy; now a stand-in sits in
+  `sys.modules` until the first `import numpy` (or the first array method,
+  which reaches it by attribute). This half is femm-qt's own and not for
+  upstream. The name is declared in `qstrdefsport.h`.
+
+Held by `testing/ImportFormsTest.py`.
 
 ---
 

@@ -26,6 +26,20 @@
 #include "spars.h"
 #include "utf8_io.h"
 
+// The progress bar's position, 0 to 20, from the residual: FEMM 4.2 cast
+// 20 log10(er) / log10(Precision) to int unchecked, and a residual of exactly
+// 0 made that +inf -- undefined, and then an int overflow when it was
+// multiplied by 5 (a femm group report, 3 Dec 2026). A residual of 0 or
+// below the precision is the full bar.
+static int femm_progress(double er, double precision)
+{
+    if (!(er > 0)) return 20;
+    double p = 20. * log10(er) / log10(precision);
+    if (!(p > 0)) return 0;
+    if (p >= 20) return 20;
+    return (int)p;
+}
+
 #define KLUDGE
 
 CBigLinProb::CBigLinProb()
@@ -797,7 +811,7 @@ int CBigLinProb::PCGSolve(int flag)
 		er = sqrt(fabs(res / res_o));
 		if (!std::isfinite(er)) return 0;
 
-		prg2 = (int)(20. * log10(er) / (log10(Precision)));
+		prg2 = femm_progress(er, Precision);
 		if (prg2 > prg1) {
 			prg1 = prg2;
 			prg2 = (prg1 * 5);
@@ -966,7 +980,7 @@ restart:
 		if (fabs(res) < resBest) { resBest = fabs(res); bBail = 0; }
 		else if (++bBail >= stallLimit) goto recover;
 
-		prg2 = (int)(20. * log10(er) / (log10(Precision)));
+		prg2 = femm_progress(er, Precision);
 		if (prg2 > prg1) {
 			prg1 = prg2;
 			prg2 = (prg1 * 5);

@@ -19,6 +19,20 @@
 #include "complex.h"
 #include "spars.h"
 
+// The progress bar's position, 0 to 20, from the residual: FEMM 4.2 cast
+// 20 log10(er) / log10(Precision) to int unchecked, and a residual of exactly
+// 0 made that +inf -- undefined, and then an int overflow when it was
+// multiplied by 5 (a femm group report, 3 Dec 2026). A residual of 0 or
+// below the precision is the full bar.
+static int femm_progress(double er, double precision)
+{
+    if (!(er > 0)) return 20;
+    double p = 20. * log10(er) / log10(precision);
+    if (!(p > 0)) return 0;
+    if (p >= 20) return 20;
+    return (int)p;
+}
+
 #define KLUDGE
 #define nrm(X) sqrt(Re(ConjDot(X,X)))
 
@@ -945,7 +959,7 @@ int CBigComplexLinProb::PBCGSolve(int flag)
 
 	MultPC(R,Z);
 	er=nrm(Z)/normz;
-	prg1=(int)(20.*log10(er)/(log10(Precision)));
+	prg1=femm_progress(er, Precision);
 	TheView->m_prog1.SetPos(5*prg1);
 	TheView->SetDlgItemText(IDC_FRAME1,"BiConjugate Gradient Solver");
 	TheView->InvalidateRect(NULL, FALSE);
@@ -982,7 +996,7 @@ int CBigComplexLinProb::PBCGSolve(int flag)
 
 		er=nrm(Z)/normz;
 		if (!std::isfinite(er)) return 0;
-		prg2=(int)(20.*log10(er)/(log10(Precision)));
+		prg2=femm_progress(er, Precision);
 		if(prg2>prg1){
 			prg1=prg2;
 			prg2=(prg1*5);

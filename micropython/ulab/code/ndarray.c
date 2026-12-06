@@ -751,8 +751,13 @@ ndarray_obj_t *ndarray_copy_view_convert_type(ndarray_obj_t *source, uint8_t dty
                 // femm-qt (FEMM-MODIFICATIONS.md item 15): TRUNCATE, as numpy
                 // casts. Upstream rounded, so np.array(x, dtype=int16),
                 // x.astype(int16) and a[1:3] = 2.7 gave 3 where numpy gives 2.
+                // A float outside int32's range (or nan) is undefined
+                // behaviour in C, and x86 and ARM disagree about it; numpy on
+                // x86 gives INT32_MIN, so that is the answer on every
+                // platform (found with the sanitizers, 4 Dec 2026).
                 mp_float_t f = ndarray_get_float_value(sarray, source->dtype);
-                item = mp_obj_new_int((int32_t)f);
+                int32_t fi = (f >= -2147483648.0 && f < 2147483648.0) ? (int32_t)f : INT32_MIN;
+                item = mp_obj_new_int(fi);
             } else {
                 item = mp_binary_get_val_array(source->dtype, sarray, 0);
             }

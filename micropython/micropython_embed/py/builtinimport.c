@@ -379,7 +379,20 @@ static mp_obj_t process_import_at_level(qstr full_mod_name, qstr level_mod_name,
     {
         elem = mp_map_lookup(&MP_STATE_VM(mp_loaded_modules_dict).map, MP_OBJ_NEW_QSTR(full_mod_name), MP_MAP_LOOKUP);
         if (elem) {
-            return elem->value;
+            // FEMM patch 26: an entry that is not a module object may be a
+            // stand-in that loads the real thing on import. If it has a
+            // __lazy_load__ method, the import returns what that returns (the
+            // method replaces the sys.modules entry itself). femm-qt's numpy is
+            // one: 300 kB of Python that most scripts never touch.
+            mp_obj_t found = elem->value;
+            if (!mp_obj_is_type(found, &mp_type_module)) {
+                mp_obj_t lazy[2];
+                mp_load_method_protected(found, MP_QSTR___lazy_load__, lazy, true);
+                if (lazy[0] != MP_OBJ_NULL) {
+                    found = mp_call_method_n_kw(0, 0, lazy);
+                }
+            }
+            return found;
         }
     }
 
@@ -415,6 +428,24 @@ static mp_obj_t process_import_at_level(qstr full_mod_name, qstr level_mod_name,
         #endif
     } else {
         DEBUG_printf("Searching for sub-module\n");
+
+        // FEMM patch 26: the parent may be an object standing in for a module
+        // (sys.modules['numpy'] is a Python object in femm-qt). The code below
+        // reads mp_obj_module_t fields from it, which crashed the process on
+        // "import numpy.linalg". Such a parent has no files: its submodule is
+        // its attribute of that name, or there is none.
+        if (!mp_obj_is_type(outer_module_obj, &mp_type_module)) {
+            mp_obj_t sub[2];
+            mp_load_method_protected(outer_module_obj, level_mod_name, sub, false);
+            if (sub[0] == MP_OBJ_NULL) {
+                #if MICROPY_ERROR_REPORTING <= MICROPY_ERROR_REPORTING_TERSE
+                mp_raise_msg(&mp_type_ImportError, MP_ERROR_TEXT("module not found"));
+                #else
+                mp_raise_msg_varg(&mp_type_ImportError, MP_ERROR_TEXT("no module named '%q'"), full_mod_name);
+                #endif
+            }
+            return sub[1] == MP_OBJ_NULL ? sub[0] : mp_load_attr(outer_module_obj, level_mod_name);
+        }
 
         #if MICROPY_MODULE_BUILTIN_SUBPACKAGES
         // If the outer module is a built-in (because its map is in ROM), then

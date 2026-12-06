@@ -11,6 +11,19 @@
 #include "hsolvdoc.h"
 #include "utf8_io.h"
 
+// The nonlinear iteration's progress-bar position, 0 to 100. FEMM 4.2 cast
+// 100 log10(e1/e2) / (log10(Precision) + 2) to int unchecked, and an exact
+// convergence (e1 == 0) made that +inf, undefined behaviour (found with the
+// sanitizers, 4 Dec 2026). A ratio of 0 is the full bar.
+static int hsolv_progress(double ratio, double precision)
+{
+    if (!(ratio > 0)) return 100;
+    double p = 100. * log10(ratio) / (log10(precision) + 2.);
+    if (!(p > 0)) return 0;
+    if (p >= 100) return 100;
+    return (int)p;
+}
+
 #define Ksb 5.67032e-8 // Stefan-Boltzmann Constant
 
 //conversion to internal working units of m
@@ -421,8 +434,7 @@ int Chsolvdoc::AnalyzeProblem(CBigLinProb &L)
 			{
 				// test to see if we have converged.
 				if(sqrt(e1/e2) < Precision*100.) IsNonlinear=FALSE;
-				prog=(int)  (100.*log10(e1/e2)/(log10(Precision)+2.));
-				if (prog>100) prog=100;
+				prog = hsolv_progress(e1/e2, Precision);
 				TheView->m_prog2.SetPos(prog);
 
 			}

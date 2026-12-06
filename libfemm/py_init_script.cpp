@@ -64,11 +64,52 @@ import math, cmath
 # and cmath -- so it runs in a copy of the namespace as it stands here, and
 # publishes through sys.modules (numpy, scipy) and the one name taken below.
 # init_py() binds its source as _femm_numpy_proxy_src for this exec only.
+#
+# The proxy runs on first use, not here (5 Dec 2026). It is 300 kB of source,
+# 23 ms to parse and compile, and it ran at every start of the engine whether
+# or not the script touched numpy -- most of the start-up time. Until it is
+# wanted, sys.modules['numpy'] is the stand-in below:
+#   * `import numpy` (any form) calls its __lazy_load__ (MicroPython patch 26),
+#     which runs the proxy and returns the real numpy, so a script never holds
+#     the stand-in;
+#   * the C side reaches numpy by attribute, through sys.modules['numpy'] (an
+#     array method, a.sum(), on an array from a bulk getter in a script that
+#     imported nothing): __getattr__ loads it the same way;
+#   * `clinalg`, the back-compat global, is a second stand-in for numpy.linalg.
+# While the proxy runs, the stand-in is out of sys.modules, so the proxy sees
+# what it always saw there: no numpy yet.
 _femm_proxy_ns = dict(globals())
 del _femm_proxy_ns['_femm_numpy_proxy_src']
-exec(_femm_numpy_proxy_src, _femm_proxy_ns)
-if 'clinalg' in _femm_proxy_ns:
-    clinalg = _femm_proxy_ns['clinalg']   # back-compat: clinalg.eig(), etc.
+import sys as _lz_sys
+class _LazyNumpy:
+    def __init__(self, st, sub):
+        self._lz_st = st                 # [source, namespace, the numpy stand-in]
+        self._lz_sub = sub               # None, or the attribute of numpy to serve
+    def __lazy_load__(self):
+        st = self._lz_st
+        if st[0] is not None:
+            src, ns = st[0], st[1]
+            st[0] = None
+            st[1] = None
+            if _lz_sys.modules.get('numpy') is st[2]:
+                del _lz_sys.modules['numpy']
+            exec(src, ns)
+        m = _lz_sys.modules.get('numpy')
+        if m is None or m is st[2]:
+            raise ImportError("no module named 'numpy'")
+        return getattr(m, self._lz_sub) if self._lz_sub else m
+    def __getattr__(self, k):
+        return getattr(self.__lazy_load__(), k)
+try:
+    import ulab as _lz_ulab              # no ulab, no numpy: leave `import numpy` to fail
+    del _lz_ulab
+    _lz_st = [_femm_numpy_proxy_src, _femm_proxy_ns, None]
+    _lz_st[2] = _LazyNumpy(_lz_st, None)
+    _lz_sys.modules['numpy'] = _lz_st[2]
+    clinalg = _LazyNumpy(_lz_st, 'linalg')    # back-compat: clinalg.eig(), etc.
+    del _lz_st
+except ImportError:
+    pass
 del _femm_proxy_ns, _femm_numpy_proxy_src
 
 # --- pyfemm drop-in compatibility ------------------------------------------

@@ -5,6 +5,22 @@
 //
 /////////////////////////////////////////////////////////////////////////////
 #define muo 1.2566370614359173e-6
+#include <cmath>
+
+// The Newton iteration's progress-bar position, 0 to 100, from the residual.
+// FEMM 4.2 cast 100 log10(res) / (log10(Precision) + 2) to int unchecked: a
+// residual of exactly 0 made that +inf, undefined behaviour (a femm group
+// report, 3 Dec 2026, and a sanitizer run of the suite). A residual of 0 is
+// the full bar.
+inline int fkn_newton_progress(double res, double precision)
+{
+    if (!(res > 0)) return 100;
+    double p = 100. * std::log10(res) / (std::log10(precision) + 2.);
+    if (!(p > 0)) return 0;
+    if (p >= 100) return 100;
+    return (int)p;
+}
+
 #define Golden 0.3819660112501051517954131656
 
 class CFemmeDocCore
