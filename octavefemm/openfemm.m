@@ -166,6 +166,9 @@ function openfemm(varargin)
             pb.redirectOutput(nul);
             pb.redirectError(nul);
             pb.start();
+        elseif isunix && ~ismac
+            system(['env -u QT_PLUGIN_PATH -u QT_QPA_PLATFORM_PLUGIN_PATH -u' ...
+                ' LD_LIBRARY_PATH nohup "' exe '" --port ' num2str(port) ' >/dev/null 2>&1 &']);            
         else
             % Quote the path: a macOS bundle's inner binary can sit under a
             % directory with spaces (e.g. /Users/me/My FEMM/...).
