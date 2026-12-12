@@ -1451,7 +1451,7 @@ try:
                 raise ValueError("axis %r is out of bounds for a 1-D array"
                                  % (axis,))
             return _fft_1d(z, shp[0], inv)
-        if axis == 0:
+        if axis in (0, -2):
             # Columns. ulab has no axis argument anywhere, so borrow the rows
             # case; transpose is cheap next to the transforms themselves.
             return _fft_along(z.transpose(), inv, -1).transpose()
@@ -1470,6 +1470,8 @@ try:
     # legal and neither complains.
     def _fft_1axis(a, n, axis, norm, inv):
         z = _as_complex(a)
+        if axis == -2 and len(z.shape) == 2:
+            axis = 0                      # the columns, counted from the end
         if n is not None:
             z = _resize_axis(z, n, axis)
         # The transform length after any resize, which is what norm scales by.
@@ -6175,15 +6177,18 @@ try:
     def _hfft(a, n=None, axis=-1, norm=None, out=None):
         if norm is not None or out is not None:
             raise NotImplementedError("hfft(): norm= and out= are not supported")
+        # along `axis`, as every other transform here (it was always the
+        # first axis's length and the last axis's transform: a 2-D array came
+        # back the wrong shape)
         x = _A(a) * (1 + 0j) if not _iscplx(_A(a)) else _A(a)
-        m = 2 * (len(x) - 1) if n is None else n
-        return _N().fft.irfft(_N().conj(x), m) * m
+        m = 2 * (x.shape[axis] - 1) if n is None else n
+        return _N().fft.irfft(_N().conj(x), m, axis) * m
     def _ihfft(a, n=None, axis=-1, norm=None, out=None):
         if norm is not None or out is not None:
             raise NotImplementedError("ihfft(): norm= and out= are not supported")
         x = _A(a)
-        m = len(x) if n is None else n
-        return _N().conj(_N().fft.rfft(x, m)) / m
+        m = x.shape[axis] if n is None else n
+        return _N().conj(_N().fft.rfft(x, m, axis)) / m
     _SHIMS.update({'pad': _pad, 'poly1d': _poly1d})
     _CONST_SHIMS.update({
         'r_': _RClass(), 'c_': _CClass(), 'mgrid': _MGrid(False), 'ogrid': _MGrid(True),

@@ -305,13 +305,24 @@ if abs(got - amp) > 1e-9:
 #     native transform (2.6 us against 3.7 us), which no implementation can
 #     produce. A minimum assumes the clock only ever adds noise; a stolen or
 #     jumping clock subtracts.
+#   * GhostBSD guest, ticks_us, MEDIAN of interleaved batches, under the full
+#     suite: 17.1 us against 23.0 us, a ratio of 1.34, where the same engine
+#     alone on the same machine gives 5 us against 34 us (6.8) five times out
+#     of five. Under four competing CPU hogs the pair measured 20/38, 6/45
+#     and 3/693 us: contention inflates the SHORT native figure several fold
+#     and leaves the long Bluestein one nearly alone, so the ratio collapses.
+#     A median over batches cannot see this, because what is bad is not a few
+#     batches but the whole interval they are drawn from.
 #
 # So: the two lengths are timed in alternating batches, so throttling and CPU
 # frequency changes land on both alike, and each length's figure is the
 # median of its batches, which shrugs off a few bad ones in either direction.
-# Passing alone and failing in the suite is still the signature of a timing
-# assertion, not of a bug. Batches are sized to clear the clock rather than
-# assumed to.
+# A ratio that still comes out under 1.5 is RE-MEASURED, and only one that
+# stays under it on every attempt is a failure: a fast path that has really
+# been lost cannot produce a good ratio on any attempt, while a busy machine
+# usually manages one. Passing alone and failing in the suite is still the
+# signature of a timing assertion, not of a bug. Batches are sized to clear
+# the clock rather than assumed to.
 def calibrate(x, floor_us=20000):
     reps = 50
     while True:                       # grow until a batch clears the clock
@@ -338,14 +349,28 @@ def timeit_pair(n1, n2, batches=9):
         med.append(v[len(v) // 2])   # microseconds per transform
     return med[0], med[1]
 
-t_pow2, t_blue = timeit_pair(256, 250)
-if t_pow2 <= 0:
+# True as soon as one attempt clears 1.5; False with the worst pair it saw;
+# None if the clock could not time the native transform at all.
+def pow2_faster(attempts=3):
+    worst = None
+    for _ in range(attempts):
+        t2, tb = timeit_pair(256, 250)
+        if t2 <= 0:
+            return None, 0.0, 0.0
+        if tb / t2 >= 1.5:
+            return True, t2, tb
+        if worst is None or tb / t2 < worst[0]:
+            worst = (tb / t2, t2, tb)
+    return False, worst[1], worst[2]
+
+ok, t_pow2, t_blue = pow2_faster()
+if ok is None:
     fails.append("cannot time the fft: 256-point transforms measured as zero "
                  "even after growing the batch")
-elif t_blue / t_pow2 < 1.5:
-    fails.append("n=256 (%.1f us) is not meaningfully faster than n=250 (%.1f us) "
-                 "-- the power-of-two fast path may have been lost"
-                 % (t_pow2, t_blue))
+elif not ok:
+    fails.append("n=256 (%.1f us) is not meaningfully faster than n=250 "
+                 "(%.1f us) in any of 3 attempts -- the power-of-two fast "
+                 "path may have been lost" % (t_pow2, t_blue))
 
 if fails:
     for m in fails:

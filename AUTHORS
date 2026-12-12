@@ -6,6 +6,7 @@ the commit that applies them and in the release that publishes them.
 
   David Meeker      - original author and maintainer
   Robin Cornelius   - original Lua scripting interface
+  Antonio Cacicia   - launching femm-qt from MATLAB on Linux (antronyx, #1)
 
 The "and contributors" in the MIT copyright notices refers to the people
 listed here (and any future contributors).

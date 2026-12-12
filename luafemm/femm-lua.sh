@@ -3,8 +3,10 @@
 #  femm-lua.sh - run a legacy FEMM Lua 4 script (or an interactive Lua
 #                prompt) against femm-qt.
 #
-#  Usage:  femm-lua.sh [-h] [-p PORT] [script.lua [args...]]
+#  Usage:  femm-lua.sh [-h] [-v] [-p PORT] [script.lua [args...]]
 #            -h, --headless   drive the headless server (no GUI window)
+#            -v, --verbose    headless, with the solver's progress and messages
+#                             on this terminal
 #            -p, --port PORT  use TCP port PORT instead of the default 48015
 #            (no script)      start an interactive Lua prompt
 #
@@ -45,6 +47,7 @@ port=""
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--headless) mode=1; shift ;;
+        -v|--verbose) mode=2; shift ;;
         -p|--port)
             [ $# -ge 2 ] || { echo "femm-lua: $1 needs a port number" >&2; exit 1; }
             port="$2"
@@ -53,8 +56,9 @@ while [ $# -gt 0 ]; do
             esac
             shift 2 ;;
         -\?|--help)
-            echo "Usage: $(basename "$0") [-h] [-p PORT] [script.lua [args...]]"
+            echo "Usage: $(basename "$0") [-h] [-v] [-p PORT] [script.lua [args...]]"
             echo "   -h, --headless   use the headless server instead of the GUI"
+            echo "   -v, --verbose    headless, showing the solver's progress on this terminal"
             echo "   -p, --port PORT  use TCP port PORT instead of the default 48015"
             echo "   (no script)      start an interactive Lua prompt connected to FEMM"
             exit 0 ;;
@@ -68,7 +72,8 @@ done
 setport=""
 [ -n "$port" ] && setport="_femm_port=$port; "
 
-# openfemm(0) = latch/spawn GUI, openfemm(1) = latch/spawn the headless server
+# openfemm(0) = latch/spawn GUI, openfemm(1) = latch/spawn the headless server,
+# openfemm(2) = the same with the solver's output shown
 preamble="dofile([[$FEMMLUA]]); ${setport}openfemm($mode)"
 
 if [ $# -eq 0 ]; then

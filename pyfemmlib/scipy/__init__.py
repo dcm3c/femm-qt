@@ -13,7 +13,7 @@
 
 __version__ = '1.18.1'   # the scipy whose API this follows
 
-_submodules = ('constants', 'integrate', 'interpolate', 'linalg', 'optimize',
+_submodules = ('constants', 'fft', 'integrate', 'interpolate', 'linalg', 'optimize',
                'signal', 'special')
 
 

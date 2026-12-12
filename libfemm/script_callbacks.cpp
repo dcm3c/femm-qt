@@ -62,6 +62,29 @@ MeshLoadedCallback get_mesh_loaded_callback()            { return s_meshLoadedCb
 void set_view_command_callback(ViewCommandCallback cb)   { s_viewCmdCb = cb; }
 ViewCommandCallback get_view_command_callback()          { return s_viewCmdCb; }
 
+static bool s_solverOutputShown = false;
+void set_solver_output_shown(bool on) { s_solverOutputShown = on; }
+bool solver_output_shown()            { return s_solverOutputShown; }
+
+void console_window_command(const char *cmd)
+{
+#ifdef _WIN32
+    if (!s_solverOutputShown) return;
+    HWND w = GetConsoleWindow();
+    if (w == nullptr) return;
+    // Only a console no other process is attached to: the one openfemm(2)
+    // created for this engine. The solver attaches only while it runs, and
+    // these commands are not issued then.
+    DWORD procs[2];
+    if (GetConsoleProcessList(procs, 2) != 1) return;
+    if (strcmp(cmd, "main_restore") == 0)       ShowWindow(w, SW_RESTORE);
+    else if (strcmp(cmd, "main_maximize") == 0) ShowWindow(w, SW_MAXIMIZE);
+    else if (strcmp(cmd, "main_minimize") == 0) ShowWindow(w, SW_MINIMIZE);
+#else
+    (void)cmd;
+#endif
+}
+
 static MessageBoxCallback      s_messageBoxCb   = nullptr;
 void set_message_box_callback(MessageBoxCallback cb)     { s_messageBoxCb = cb; }
 MessageBoxCallback get_message_box_callback()            { return s_messageBoxCb; }
@@ -542,13 +565,47 @@ int analyzeDocument(DocumentBase *doc, int hide, char *errmsg, int errmsg_size)
         PROCESS_INFORMATION pi = {};
         std::string cmdline = "\"" + solver + "\" \"" + base + "\"";
         std::wstring wcmd = femm_widen(cmdline);
-        // DETACHED_PROCESS, not CREATE_NO_WINDOW: the latter still lets
-        // the child inherit the parent's console attachment, so when
-        // femm_headless is launched from a terminal every solver stdout
-        // write hits conhost and adds visible per-iteration latency.
-        BOOL ok = CreateProcessW(
-            nullptr, &wcmd[0], nullptr, nullptr,
-            FALSE, DETACHED_PROCESS, nullptr, nullptr, &si, &pi);
+        BOOL ok = FALSE;
+        // --verbose and a solve that is not hidden: the solver writes to this
+        // program's stderr -- both its streams, so nothing can reach stdout,
+        // which carries a script's output. Only that one handle is passed
+        // down (the handle list), not every inheritable handle this process
+        // holds (its sockets among them).
+        HANDLE herr = GetStdHandle(STD_ERROR_HANDLE);
+        if (s_solverOutputShown && hide == 0 && herr != nullptr && herr != INVALID_HANDLE_VALUE) {
+            HANDLE dup = nullptr;
+            SIZE_T sz = 0;
+            InitializeProcThreadAttributeList(nullptr, 1, 0, &sz);
+            std::vector<char> buf(sz);
+            auto *al = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(buf.data());
+            if (DuplicateHandle(GetCurrentProcess(), herr, GetCurrentProcess(), &dup,
+                                0, TRUE, DUPLICATE_SAME_ACCESS) &&
+                InitializeProcThreadAttributeList(al, 1, 0, &sz) &&
+                UpdateProcThreadAttribute(al, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                          &dup, sizeof(dup), nullptr, nullptr)) {
+                STARTUPINFOEXW six;
+                ZeroMemory(&six, sizeof(six));
+                six.StartupInfo.cb = sizeof(six);
+                six.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+                six.StartupInfo.hStdInput = nullptr;
+                six.StartupInfo.hStdOutput = dup;
+                six.StartupInfo.hStdError = dup;
+                six.lpAttributeList = al;
+                ok = CreateProcessW(nullptr, &wcmd[0], nullptr, nullptr, TRUE,
+                                    EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr,
+                                    &six.StartupInfo, &pi);
+                DeleteProcThreadAttributeList(al);
+            }
+            if (dup) CloseHandle(dup);
+        }
+        // Otherwise, as always: DETACHED_PROCESS, not CREATE_NO_WINDOW: the
+        // latter still lets the child inherit the parent's console attachment,
+        // so when femm_headless is launched from a terminal every solver
+        // stdout write hits conhost and adds visible per-iteration latency.
+        if (!ok)
+            ok = CreateProcessW(
+                nullptr, &wcmd[0], nullptr, nullptr,
+                FALSE, DETACHED_PROCESS, nullptr, nullptr, &si, &pi);
         if (!ok) {
             ret = -1;
         } else {
@@ -560,7 +617,11 @@ int analyzeDocument(DocumentBase *doc, int hide, char *errmsg, int errmsg_size)
             CloseHandle(pi.hThread);
         }
 #else
-        std::string cmd = "\"" + solver + "\" \"" + base + "\" > /dev/null 2>&1";
+        // --verbose and a solve that is not hidden: the solver's output goes
+        // to this program's stderr (its stdout too, which carries a script's
+        // output and must not be mixed); otherwise it is discarded, as always.
+        std::string cmd = "\"" + solver + "\" \"" + base + "\"" +
+            ((s_solverOutputShown && hide == 0) ? " 1>&2" : " > /dev/null 2>&1");
         // system() returns a wait status, not the solver's exit code: exit
         // code 7 comes back as 1792. Decode it, so that solverErrorText can
         // name the failure (and the mesher's reason is asked for below); a

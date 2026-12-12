@@ -114,7 +114,7 @@ def IEC(iec):
 class FemmSession:
     """A connection to a single femm-qt (or femm_headless) instance."""
 
-    def __init__(self, port=48015, host='127.0.0.1', headless=False, launch=True):
+    def __init__(self, port=48015, host='127.0.0.1', headless=False, launch=True, verbose=False):
         """Connect to a FEMM instance.
 
         Args:
@@ -122,6 +122,10 @@ class FemmSession:
             host: hostname (default localhost)
             headless: if True and launching, use femm_headless instead of femm_gui
             launch: if True, launch FEMM if not already running on this port
+            verbose: with headless, launch the engine so that the solver's
+                progress and messages can be seen: on Windows in a console
+                window of its own, started minimized (main_restore() shows it);
+                elsewhere on this program's terminal
         """
         self._sock = None
         self._proc = None
@@ -155,10 +159,24 @@ class FemmSession:
                     "Set the FEMM_DIR environment variable to the directory containing it."
                 )
 
-            self._proc = subprocess.Popen(
-                [exe, '--port', str(port)],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-            )
+            if headless and verbose:
+                if os.name == 'nt':
+                    # the windowless engine starts the console build in a
+                    # console window of its own, minimized, and exits
+                    subprocess.run(
+                        [exe, '--console', '--verbose', '--port', str(port)],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                    )
+                else:
+                    self._proc = subprocess.Popen(
+                        [exe, '--port', str(port), '--verbose'],
+                        stdout=subprocess.DEVNULL
+                    )
+            else:
+                self._proc = subprocess.Popen(
+                    [exe, '--port', str(port)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                )
 
             for _ in range(50):
                 time.sleep(0.1)
@@ -1063,10 +1081,14 @@ def openfemm(*arg):
 
     openfemm()  or openfemm(0) -- launch GUI (femm_gui)
     openfemm(1) -- launch headless (femm_headless)
+    openfemm(2) -- launch headless where the solver's progress and messages
+                   can be seen: on Windows in a console window of its own,
+                   started minimized (main_restore() shows it); elsewhere on
+                   the terminal Python was started from (none: not seen)
     """
     global _default
-    headless = len(arg) > 0 and arg[0] == 1
-    _default = FemmSession(headless=headless)
+    mode = arg[0] if len(arg) > 0 else 0
+    _default = FemmSession(headless=mode in (1, 2), verbose=(mode == 2))
     return _default
 
 def closefemm():

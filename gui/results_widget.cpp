@@ -741,8 +741,15 @@ void ResultsWidget::drawLegend(QPainter &p)
     // with the font (at large sizes "|B| [T]" reached into the top bar), and
     // the column starts low enough for the whole title to show.
     const QFontMetrics lfm(p.font());
-    const int titleGap = std::max(4, lfm.descent() + 2);
+    // (The top label is centred on the column's top edge, so the title
+    // clears half a line more.)
+    const int labelRise = (lfm.ascent() + 1) / 2;
+    const int titleGap = std::max(4, lfm.descent() + 2) + labelRise;
     ly = std::max(ly, lfm.ascent() + titleGap + 4);
+
+    // Equal bounds: the plot is shaded over one unit above the lower bound
+    // (drawDensityPlot), and the legend must say the same.
+    if (bh - bl < 1e-30) bh = bl + 1;
 
     // drawRect() fills with the current brush as well as stroking the
     // border, so force NoBrush — otherwise stale brush state (e.g. the
@@ -754,12 +761,18 @@ void ResultsWidget::drawLegend(QPainter &p)
         QColor col = m_greyScale ? viewColors().greyColor(i) : densityColor(i);
         p.fillRect(lx, y, boxW, boxH, col);
         p.drawRect(lx, y, boxW, boxH);
-
-        if (i % 5 == 0 || i == 19) {
-            double val = bh - (bh - bl) * i / 19.0;
-            p.drawText(lx + boxW + 4, y + boxH - 1,
-                       QString::number(val, 'g', 3));
-        }
+    }
+    // The labels mark EDGES of the boxes, every fifth: the top of the column,
+    // three more evenly down it, and the bottom. Box i holds the twentieth of
+    // the range that ends at edge i (drawDensityPlot), so an edge's value is
+    // exactly where one colour gives way to the next: the upper bound, three
+    // quarters, half, a quarter and the lower bound.
+    for (int e = 0; e <= 20; e += 5) {
+        const int y = ly + e * boxH;
+        const double val = bh - (bh - bl) * e / 20.0;
+        p.drawLine(lx + boxW, y, lx + boxW + 3, y);
+        p.drawText(lx + boxW + 6, y + (lfm.ascent() - lfm.descent()) / 2,
+                   QString::number(val, 'g', 3));
     }
 
     // Title based on plot type
@@ -878,8 +891,10 @@ void ResultsWidget::drawVectorPlot(QPainter &p)
             double ux = fx / fmag, uy = fy / fmag;
 
             // Color from magnitude (same 20-level map as density plot)
-            double scaled = 19.0 * (mag - bLow) / (bHigh - bLow);
-            int colorIdx = 19 - (int)std::clamp(scaled, 0.0, 19.0);
+            // twenty equal bands of the range, as the density plot has
+            // them and as the legend's edges say
+            double scaled = 20.0 * (mag - bLow) / (bHigh - bLow);
+            int colorIdx = 19 - (int)std::clamp(scaled, 0.0, 19.99);
             if (colorIdx < 0) colorIdx = 0;
             if (colorIdx > 19) colorIdx = 19;
             QColor col = m_greyScale ? viewColors().greyColor(colorIdx) : densityColor(colorIdx);

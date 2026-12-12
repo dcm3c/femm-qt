@@ -144,6 +144,15 @@ Calling {\tt openfemm(1)} starts the engine {\em headless}: no window is
 created and the session is driven entirely from Matlab or Octave.  This is
 useful for batch runs and on machines with no display.
 
+Calling {\tt openfemm(2)} starts the engine headless too, but where the
+solver's progress and messages can be seen.  On Windows the engine opens in a
+console window of its own, started minimized; {\tt main\_restore()} shows it
+and {\tt main\_minimize()} puts it away again.  On Linux and macOS its messages
+go to the terminal Matlab or Octave was started from, so start it from a
+terminal to see them: started from a desktop icon or launcher, it has no
+terminal, and they go nowhere visible.  An analysis shows its progress unless
+it is run hidden ({\tt mi\_analyze(1)}).
+
 A number of examples that use OctaveFEMM to analyze various problems are
 included in the \verb+examples+ subdirectory of the installation folder.
 

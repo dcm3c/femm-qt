@@ -22,8 +22,13 @@ plain classes, lists, dicts and `%`-formatting; no `dataclasses`, `typing` or
 What `import scipy` gives a script: scipy's names, signatures, defaults,
 results and errors over the built-in numpy, so that scipy code pasted into a
 script runs and gives scipy's answer. Submodules load on first use, as
-scipy's do: `constants`, `integrate`, `interpolate`, `linalg`, `optimize`,
-`signal`, `special`.
+scipy's do: `constants`, `fft`, `integrate`, `interpolate`, `linalg`,
+`optimize`, `signal`, `special`. (`fft` is scipy's names, signatures and
+`norm=` over `numpy.fft`'s fourteen functions, checked case by case against
+scipy in `testing/ScipyFftTest.py`; and the cosine and sine transforms `dct`,
+`idct`, `dst`, `idst`, types 1 to 4, with `dctn` and its kin, each worked out
+there from one FFT and held to scipy, to FFTW's and MATLAB's reference
+results and to scipy's own property tests in `testing/ScipyDctTest.py`.)
 
 Unlike the rest of this directory, much of it is SciPy's code (BSD 3-clause,
 `scipy/LICENSE.txt`): its Python adapted to the arrays the built-in numpy

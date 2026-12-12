@@ -359,6 +359,15 @@ conversions between them, {\tt lfilter}, {\tt filtfilt}, {\tt sosfilt},
 {\tt sosfiltfilt}, {\tt freqz}, the windows, {\tt welch},
 {\tt periodogram}, {\tt find\_peaks}, {\tt savgol\_filter}, {\tt hilbert},
 {\tt detrend} and {\tt resample}.
+\item{\tt scipy.fft} --- {\tt scipy}'s names for the transforms
+{\tt numpy.fft} has: {\tt fft}, {\tt ifft}, {\tt rfft}, {\tt irfft},
+{\tt hfft}, {\tt ihfft}, the two-dimensional {\tt fft2}, {\tt ifft2},
+{\tt rfft2} and {\tt irfft2}, and {\tt fftfreq}, {\tt rfftfreq},
+{\tt fftshift} and {\tt ifftshift}, with {\tt scipy}'s {\tt norm=}; and the cosine
+and sine transforms {\tt dct}, {\tt idct}, {\tt dst} and {\tt idst}, types 1 to 4,
+with {\tt dctn}, {\tt idctn}, {\tt dstn} and {\tt idstn} over the axes of a
+two-dimensional array.  (The $n$-dimensional Fourier transforms are not
+there.)
 \item{\tt scipy.special} --- computed by the code {\tt scipy.special} is
 built on, so to the last digit or nearly: {\tt erf} and its relatives,
 {\tt gamma}, {\tt gammaln}, {\tt beta}, {\tt comb}, Bessel functions of any

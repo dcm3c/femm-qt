@@ -135,6 +135,18 @@ Ctrl+C --- neither of which the windowless copy can offer.  On Linux and
 macOS there is no such distinction and only {\tt femm\_headless} is
 built.
 
+By default the headless program discards the solvers' progress and
+messages.  Started with {\tt -{}-verbose}, it passes them to its error
+output whenever an analysis is not run hidden ({\tt mi\_analyze()} or
+{\tt mi\_analyze(0)}; {\tt mi\_analyze(1)} stays silent), so that they
+appear in the terminal it runs in.  The language bindings ask for this with
+{\tt openfemm(2)}.  On Windows they then start the engine with
+{\tt -{}-console}, which opens it in a console window of its own, started
+minimized; {\tt main\_restore()} shows that window and
+{\tt main\_minimize()} puts it away again.  On Linux and macOS there is no
+such window: the messages go to the terminal the calling program was started
+from, so that program has to be started from a terminal for them to be seen.
+
 \item Solvers ({\tt fkn} for magnetics, {\tt belasolv} for
 electrostatics, {\tt hsolv} for heat flow, and
 {\tt csolv} for current flow). Each solver takes a set of

@@ -340,9 +340,12 @@ label left as {\tt <None>})} \\
 
 The solver's own description of the problem appears in its progress window.
 To see it, run the analysis with the window shown ({\tt mi\_analyze(0)}, or
-no argument) from the graphical program; with the window hidden, and under
-{\tt femm\_headless}, which has no window, the error above is all that is
-reported.
+no argument) from the graphical program.  Under {\tt femm\_headless}, which
+has no window, the solver's progress and messages go to the program's error
+output when it is started with {\tt -{}-verbose} (which {\tt openfemm(2)} in
+the language bindings does) and the analysis is not hidden; otherwise, and
+with the window hidden in the graphical program, the error above is all that
+is reported.
 
 \section{Files and Directories}
 

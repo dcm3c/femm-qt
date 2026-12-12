@@ -7,6 +7,11 @@
 %   openfemm()           -- launch GUI on default port (48015)
 %   openfemm(0)          -- same as openfemm()
 %   openfemm(1)          -- launch headless on default port
+%   openfemm(2)          -- launch headless where the solver's progress and
+%                           messages can be seen: on Windows in a console
+%                           window of its own, started minimized (main_restore
+%                           shows it); elsewhere on the terminal MATLAB or
+%                           Octave was started from (none: not seen)
 %   openfemm(0, 48016)   -- launch GUI on port 48016
 %   openfemm(1, 48016)   -- launch headless on port 48016
 %
@@ -47,9 +52,11 @@ function openfemm(varargin)
         port = varargin{2};
     end
 
+    verbose = (headless == 2);
     if headless
         % On Windows spawn the windowless build (femm_headlessw) so no console
         % window flashes; the console femm_headless is for terminal/batch use.
+        % (openfemm(2) asks femm_headlessw for a console window: --console.)
         % Other platforms have only femm_headless.
         if ispc
             exename = 'femm_headlessw';
@@ -165,11 +172,46 @@ function openfemm(varargin)
             nul = javaObject('java.io.File', 'NUL');
             pb.redirectOutput(nul);
             pb.redirectError(nul);
+            if verbose
+                % openfemm(2): femm_headlessw starts the console build in a
+                % console window of its own, minimized, and exits;
+                % main_restore shows the window.
+                pb.command({strrep(exe,'/','\'), '--console', '--verbose', ...
+                    '--port', num2str(port)});
+            end
             pb.start();
         else
+            % MATLAB on Linux starts with its own library directories at the
+            % front of LD_LIBRARY_PATH, among them its private Qt; femm-qt
+            % built against the system's Qt then loads MATLAB's and dies
+            % before main() (a report with a fix, dcm3c/femm-qt#1). Launch
+            % with MATLAB's entries taken out and the user's own kept.
+            % (macOS needs nothing: /bin/sh drops DYLD_* under SIP, and a
+            % signed bundle ignores them. Octave does not set the variable.)
+            ldOld = getenv('LD_LIBRARY_PATH');
+            ldNew = ldOld;
+            if ~ismac && ~exist('OCTAVE_VERSION', 'builtin') && ~isempty(ldOld)
+                ldNew = ld_path_without(ldOld, matlabroot);
+                setenv('LD_LIBRARY_PATH', ldNew);
+            end
             % Quote the path: a macOS bundle's inner binary can sit under a
-            % directory with spaces (e.g. /Users/me/My FEMM/...).
-            system(['"' exe '" --port ' num2str(port) ' &']);
+            % directory with spaces (e.g. /Users/me/My FEMM/...). The engine's
+            % stdout goes to /dev/null, as in the other bindings, so its own
+            % IPC lines do not land in the host's terminal; with openfemm(2)
+            % its stderr stays on that terminal, for the solver's report.
+            try
+                if verbose
+                    system(['"' exe '" --port ' num2str(port) ' --verbose </dev/null >/dev/null &']);
+                else
+                    system(['"' exe '" --port ' num2str(port) ' </dev/null >/dev/null 2>&1 &']);
+                end
+            catch err
+                setenv('LD_LIBRARY_PATH', ldOld);
+                rethrow(err);
+            end
+            if ~strcmp(ldNew, ldOld)
+                setenv('LD_LIBRARY_PATH', ldOld);
+            end
         end
 
         % Wait for TCP server. Try-and-keep, same reason as the
@@ -207,4 +249,21 @@ function openfemm(varargin)
 
     callfemm(['setcurrentdirectory(' quote(strrep(pwd, '\', '/')) ')']);
 
+end
+
+function out = ld_path_without(ld, root)
+    % LD_LIBRARY_PATH with every entry at or under ROOT dropped, and empty
+    % entries (which mean the current directory to the loader) dropped too.
+    parts = strsplit(ld, ':');
+    root = regexprep(root, '/+$', '');
+    keep = {};
+    for k = 1:numel(parts)
+        p = parts{k};
+        if isempty(p) || strcmp(regexprep(p, '/+$', ''), root) ...
+                || strncmp(p, [root '/'], numel(root) + 1)
+            continue
+        end
+        keep{end+1} = p; %#ok<AGROW>
+    end
+    out = strjoin(keep, ':');
 end

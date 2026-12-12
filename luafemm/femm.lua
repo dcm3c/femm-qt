@@ -90,8 +90,13 @@ function openfemm(headless)
     -- The windowless headless build (femm_headlessw) exists only on Windows,
     -- where it keeps a console window from flashing; elsewhere it is the plain
     -- femm_headless.
+    -- openfemm(2): headless, with the solver's progress and messages shown --
+    -- on Windows in a console window of the engine's own (femm_headlessw
+    -- --console starts it, minimized; main_restore() shows it), elsewhere on
+    -- the terminal femm-lua runs in.
+    local verbose = (headless == 2)
     local exename
-    if headless == 1 then
+    if headless == 1 or headless == 2 then
         if iswin then exename = "femm_headlessw" else exename = "femm_headless" end
     else
         exename = "femm_gui"
@@ -184,8 +189,12 @@ function openfemm(headless)
 
     local cmd = '"' .. exe .. '" --port ' .. port
     -- Launch in the background, the OS-appropriate way.
-    if iswin then
+    if iswin and verbose then
+        execute('start "" /B "' .. exe .. '" --console --verbose --port ' .. port .. " >NUL 2>NUL")
+    elseif iswin then
         execute('start "" /B ' .. cmd .. " >NUL 2>NUL")
+    elseif verbose then
+        execute(cmd .. " --verbose </dev/null >/dev/null &")
     else
         execute(cmd .. " >/dev/null 2>&1 &")
     end

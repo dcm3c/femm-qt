@@ -250,6 +250,7 @@ run COPointValueTest.py      ScalarPointValueCompare.py  OF_copv_result.txt  fq_
 run HOPointValueTest.py      ScalarPointValueCompare.py  OF_hopv_result.txt  fq_hopv_result.txt
 
 pyrow FluxConstraint python3 FluxConstraintTest.py "$B"
+pyrow HeadlessVerbose python3 HeadlessVerboseTest.py "$B"
 # *_addarc clears the selection, as FEMM 4.2's does: a script that sets each
 # new label in a loop without clearing keeps each label's own properties.
 pyrow AddArcSelection python3 AddArcSelectionTest.py "$B"
@@ -277,6 +278,10 @@ pyrow DtypeMatrix python3 DtypeMatrixTest.py "$B"
 # and constants, by value against CPython scipy; KNOWN lists what is refused
 # or differs on purpose. SKIPs without numpy and scipy.
 pyrow Scipy python3 ScipyTest.py "$B"
+# scipy.fft: scipy's names over numpy.fft, case by case against CPython's.
+pyrow ScipyFft python3 ScipyFftTest.py "$B"
+# dct/dst: against CPython's scipy, FFTW's and MATLAB's results, scipy's own tests.
+pyrow ScipyDct python3 ScipyDctTest.py "$B"
 # Scripts' scipy.special against scipy's own reference data (Boost.Math, GSL,
 # scipy's local sets; scipy/special/tests/test_data.py, read from the reference
 # Python's scipy), with scipy's tolerances: values independent of xsf, which
@@ -375,6 +380,8 @@ pyrow BoundaryRefusal python3 BoundaryRefusalTest.py "$B"
 pyrow PeriodicPair python3 PeriodicPairTest.py "$B"
 pyrow NoTrailingNewline python3 NoTrailingNewlineTest.py "$B"
 pyrow IncrementalLorentz python3 IncrementalLorentzTest.py "$B"
+# A solid conductor's block integral of current is its circuit's current, axisymmetric too.
+pyrow AxiCurrentBalance python3 AxiCurrentBalanceTest.py "$B"
 inproc ACBHCurveTest.py ACBHCurve
 pyrow FQReference python3 FQReferenceCompare.py
 # Runs inside the interpreter rather than driving it, so it needs no comparer.

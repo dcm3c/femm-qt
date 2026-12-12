@@ -38,6 +38,21 @@ typedef void (*MeshLoadedCallback)(const MeshDisplayData *data);
 void set_mesh_loaded_callback(MeshLoadedCallback cb);
 MeshLoadedCallback get_mesh_loaded_callback();
 
+// femm_headless --verbose: a solve that is not hidden (mi_analyze() or
+// mi_analyze(0)) sends the solver's progress and messages to this program's
+// stderr instead of discarding them. Off by default, so nothing changes for
+// anyone who does not ask for it; openfemm(2) in the bindings starts the
+// engine this way.
+void set_solver_output_shown(bool on);
+bool solver_output_shown();
+
+// main_restore / main_maximize / main_minimize where there is no GUI: show or
+// hide the console window of an engine started with --verbose (Windows; the
+// window openfemm(2) opens, minimized). Acts only when the console is this
+// program's own -- a console shared with a terminal the user started it from
+// is left alone. Elsewhere, and in every other case, a no-op.
+void console_window_command(const char *cmd);
+
 // Run an external solver (GUI uses QProcess). Returns process exit code.
 typedef int (*RunSolverCallback)(const char *exePath, const char *basePath, int hide);
 void set_run_solver_callback(RunSolverCallback cb);

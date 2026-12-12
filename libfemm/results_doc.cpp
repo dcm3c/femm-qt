@@ -2883,7 +2883,7 @@ double ResultsDoc::AECF(int k) const
 // GetJA — current density and vector potential at element nodes
 // ================================================================
 
-void ResultsDoc::GetJA(int k, CComplex *J, CComplex *A)
+void ResultsDoc::GetJA(int k, CComplex *J, CComplex *A, bool integral)
 {
     // Ported from OF FemmviewDoc.cpp — returns J in A/m^2
     int n[3];
@@ -2951,9 +2951,18 @@ void ResultsDoc::GetJA(int k, CComplex *J, CComplex *A)
                     for (int i = 0; i < 3; i++)
                         J[i] = J[i] - c * labellist[lbl].dVolts;
                 } else {
+                    // Where 1/r is taken. For INTEGRALS, at the element's
+                    // centroid for all three corners: the solver's own
+                    // quadrature of this term (fkn, CircInt2: a*Cduct/R), so
+                    // that a conductor's total current is its circuit's to
+                    // rounding and the integrals balance with what was
+                    // solved. Corner by corner (as FEMM 4.2 has it for both)
+                    // the total is O(h^2) off. For PLOTS and their range,
+                    // corner by corner: each corner then has the exact 1/r
+                    // of its own radius, and the picture is smooth.
                     for (int i = 0; i < 3; i++) {
                         double rn = meshnode[n[i]].x * lc;
-                        if (fabs(meshnode[n[i]].x) < 1e-6)
+                        if (integral || fabs(meshnode[n[i]].x) < 1e-6)
                             J[i] = J[i] - c * labellist[lbl].dVolts / r;
                         else
                             J[i] = J[i] - c * labellist[lbl].dVolts / rn;
@@ -3325,7 +3334,7 @@ CComplex ResultsDoc::BlockIntegral(int type)
         for (int j = 0; j < 3; j++) r[j] = meshnode[n[j]].x * lc;
 
         CComplex Jn[3], An[3];
-        GetJA(i, Jn, An);
+        GetJA(i, Jn, An, true);
 
         CComplex J(0, 0);
         for (int j = 0; j < 3; j++) J = J + Jn[j] / 3.0;
@@ -4062,7 +4071,7 @@ CComplex ResultsDoc::GetStrandedVoltageDrop(int lbl)
             if (Frequency == 0) rho = CComplex(rho.re, 0);
             if (abs(rho) != 0) rho = 1.0 / rho;
 
-            GetJA(i, J, A);
+            GetJA(i, J, A, true);
             a = ElmArea(i) * lc * lc;
             atot += a;
 
@@ -4091,7 +4100,7 @@ CComplex ResultsDoc::GetStrandedLinkage(int lbl)
 
     for (int i = 0; i < (int)meshelem.size(); i++) {
         if (meshelem[i].lbl == lbl) {
-            GetJA(i, J, A);
+            GetJA(i, J, A, true);
             a = ElmArea(i) * lc * lc;
             atot += a;
 
@@ -4116,7 +4125,7 @@ CComplex ResultsDoc::GetSolidAxisymmetricLinkage(int lbl)
 
     for (int i = 0; i < (int)meshelem.size(); i++) {
         if (meshelem[i].lbl == lbl) {
-            GetJA(i, J, A);
+            GetJA(i, J, A, true);
             Aa = (A[0] + A[1] + A[2]) / 3.0;
             a = ElmArea(i) * lc * lc;
 
@@ -4146,7 +4155,7 @@ CComplex ResultsDoc::GetParallelLinkage(int numcirc)
     for (int i = 0; i < (int)meshelem.size(); i++) {
         if (labellist[meshelem[i].lbl].InCircuit == numcirc) {
             c = blockproplist[meshelem[i].blk].Cduct;
-            GetJA(i, J, A);
+            GetJA(i, J, A, true);
             a = ElmArea(i) * lc * lc;
 
             if (ProblemType == 1) {
@@ -4182,7 +4191,7 @@ CComplex ResultsDoc::GetParallelLinkageAlt(int numcirc)
 
     for (int i = 0; i < (int)meshelem.size(); i++) {
         if (labellist[meshelem[i].lbl].InCircuit == numcirc) {
-            GetJA(i, J, A);
+            GetJA(i, J, A, true);
             a = ElmArea(i) * lc * lc;
             atot += a;
 
@@ -4257,7 +4266,7 @@ CComplex ResultsDoc::GetVoltageDrop(int circNum)
                     if (Frequency == 0) rho = CComplex(rho.re, 0);
                     if (abs(rho) != 0) rho = 1.0 / rho;
 
-                    GetJA(i, J, A);
+                    GetJA(i, J, A, true);
                     a = ElmArea(i) * lc * lc;
                     atot += a;
                     if (ProblemType == 1)
@@ -4287,7 +4296,7 @@ CComplex ResultsDoc::GetFluxLinkage(int circNum)
 
         for (int i = 0; i < (int)meshelem.size(); i++) {
             if (labellist[meshelem[i].lbl].InCircuit == circNum) {
-                GetJA(i, J, A);
+                GetJA(i, J, A, true);
                 a = ElmArea(i) * lc * lc;
                 if (ProblemType == 1)
                     for (int k = 0; k < 3; k++)

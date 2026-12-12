@@ -2872,6 +2872,7 @@ OpenFEMM::usage =
 "OpenFEMM[] starts an external instance of FEMM and establishes an associated TCP connection.
 If an instance is already listening on the port, OpenFEMM connects to it rather than starting another.
 OpenFEMM[1] starts the headless engine instead of the interactive shell, so no window appears.
+OpenFEMM[2] starts the headless engine where the solver's progress and messages can be seen: on Windows in a console window of its own, started minimized (MainRestore[] shows it); on Linux and macOS on the terminal the kernel was started from, if it has one.
 OpenFEMM[bHide, port] chooses both."
 
 OpenFEMM::femmerr =
@@ -3110,6 +3111,17 @@ COGetAllV::usage = "COGetAllV[] returns the voltage at every mesh node. Complex 
 
 Begin["`Private`"]
 
+(* LD_LIBRARY_PATH without the entries at or under root, and without empty *)
+(* entries (the loader reads those as the current directory). A root of *)
+(* /usr or /usr/local, or none, is a system install whose libraries are the *)
+(* system's own: nothing is taken out then. *)
+femmLdPathWithout[ld_String, root0_String] := Module[{root = root0},
+	While[StringLength[root] > 1 && StringEndsQ[root, "/"], root = StringDrop[root, -1]];
+	If[ld === "" || MemberQ[{"", "/", "/usr", "/usr/local"}, root], Return[ld]];
+	StringRiffle[Select[StringSplit[ld, ":", All],
+		# =!= "" && # =!= root && !StringStartsQ[#, root <> "/"] &], ":"]
+]
+
 (* The backslash form is what DirectoryName needs on Windows. Applied only *)
 (* there: on macOS and Linux it turned every separator into a backslash, *)
 (* DirectoryName then found none, and PackDir came out "" -- so OpenFEMM *)
@@ -3247,6 +3259,7 @@ femmTryConnect[port_] := Module[{sock},
 (* OpenFEMM[1] -- connect to headless on default port *)
 (* OpenFEMM[0, port] -- connect to GUI on specified port *)
 (* OpenFEMM[1, port] -- connect to headless on specified port *)
+(* OpenFEMM[2] -- headless, the solver's progress and messages shown *)
 
 OpenFEMM[bHide_:0, port_:48015] := Module[{exename, femmdir, found, candidates, c},
 	InstallJava[];
@@ -3289,7 +3302,7 @@ OpenFEMM[bHide_:0, port_:48015] := Module[{exename, femmdir, found, candidates, 
 		(* On Windows spawn the windowless build (femm_headlessw) so no console *)
 		(* window flashes; the console femm_headless is for terminal/batch use. *)
 		(* Other platforms have only femm_headless. *)
-		exename = If[bHide == 1,
+		exename = If[bHide == 1 || bHide == 2,
 			If[$OperatingSystem == "Windows", "femm_headlessw", "femm_headless"],
 			"femm_gui"];
 		femmdir = Environment["FEMM_DIR"];
@@ -3348,15 +3361,39 @@ OpenFEMM[bHide_:0, port_:48015] := Module[{exename, femmdir, found, candidates, 
 				Module[{runtime, process},
 					LoadJavaClass["java.lang.Runtime"];
 					runtime = Runtime`getRuntime[];
-					process = runtime@exec[{found, "--port", ToString[femmActivePort]}];
+					(* OpenFEMM[2]: femm_headlessw starts the console build in a *)
+					(* console window of its own, minimized, and exits. *)
+					process = runtime@exec[If[bHide == 2,
+						{found, "--console", "--verbose", "--port", ToString[femmActivePort]},
+						{found, "--port", ToString[femmActivePort]}]];
 					Quiet[process@getInputStream[]@close[]];
 					Quiet[process@getErrorStream[]@close[]];
 					Quiet[process@getOutputStream[]@close[]];
 				],
 			_,
+				Module[{ldOld = Environment["LD_LIBRARY_PATH"], ldNew},
+				(* A host that puts its own library directories in *)
+				(* LD_LIBRARY_PATH hands them to the engine, which then loads *)
+				(* the host's copies (MATLAB on Linux did: its Qt, and femm_gui *)
+				(* died before main(); a report with a fix, dcm3c/femm-qt#1). *)
+				(* Launch with the entries under Mathematica's installation *)
+				(* taken out, the user's kept, and the variable put back. *)
+				(* Not macOS: /bin/sh drops DYLD_* there. *)
+				ldNew = If[$OperatingSystem =!= "MacOSX" && StringQ[ldOld],
+					femmLdPathWithout[ldOld, $InstallationDirectory], ldOld];
+				If[ldNew =!= ldOld, SetEnvironment["LD_LIBRARY_PATH" -> ldNew]];
 				(* /bin/sh: redirect stdio to /dev/null and background with &. *)
-				Run["\"" <> found <> "\" --port " <> ToString[femmActivePort] <>
-					" </dev/null >/dev/null 2>&1 &"]
+				(* OpenFEMM[2]: stderr to the terminal, if the kernel has one *)
+				(* (": 2>/dev/tty" fails without one), else to /dev/null. *)
+				If[bHide == 2,
+					Run["( if : 2>/dev/tty; then exec \"" <> found <> "\" --port " <>
+						ToString[femmActivePort] <> " --verbose </dev/null >/dev/null 2>/dev/tty; " <>
+						"else exec \"" <> found <> "\" --port " <> ToString[femmActivePort] <>
+						" </dev/null >/dev/null 2>&1; fi ) </dev/null >/dev/null 2>&1 &"],
+					Run["\"" <> found <> "\" --port " <> ToString[femmActivePort] <>
+						" </dev/null >/dev/null 2>&1 &"]];
+				If[ldNew =!= ldOld, SetEnvironment["LD_LIBRARY_PATH" -> ldOld]]
+				]
 		];
 		(* Wait for TCP server to come up. Try the connect FIRST (in case *)
 		(* femm-qt was already up by the time we got here on a fast system), *)

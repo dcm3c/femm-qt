@@ -399,9 +399,12 @@ void register_global_femm_funcs()
     });
     m.alias("getcwd", "getcurrentdirectory");
 
+    // With no GUI, the window commands act on the console window of an
+    // engine started with --verbose, if it has one of its own.
     auto viewcb = [](const char *cmd) {
         auto cb = get_view_command_callback();
         if (cb) { double a[4] = {}; cb(cmd, 0, a); }
+        else console_window_command(cmd);
     };
     m.def("main_restore",  [viewcb]() { viewcb("main_restore"); });
     m.def("main_maximize", [viewcb]() { viewcb("main_maximize"); });

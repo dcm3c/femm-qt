@@ -5,8 +5,11 @@ rem ====================================================================
 rem  femm-lua.bat - run a legacy FEMM Lua 4 script (or an interactive
 rem                 Lua prompt) against femm-qt.
 rem
-rem  Usage:  femm-lua [-h] [-p PORT] [script.lua [args...]]
+rem  Usage:  femm-lua [-h] [-v] [-p PORT] [script.lua [args...]]
 rem            -h, --headless   drive femm_headlessw (no GUI window)
+rem            -v, --verbose    headless, with the solver's progress and
+rem                             messages in a console window of the engine's
+rem                             own, started minimized (main_restore() shows it)
 rem            -p, --port PORT  use TCP port PORT instead of the default 48015
 rem            (no script)      start an interactive Lua prompt
 rem
@@ -47,6 +50,8 @@ set "SETPORT="
 :parse
 if /i "%~1"=="-h"         ( set "MODE=1" & shift & goto parse )
 if /i "%~1"=="--headless" ( set "MODE=1" & shift & goto parse )
+if /i "%~1"=="-v"         ( set "MODE=2" & shift & goto parse )
+if /i "%~1"=="--verbose"  ( set "MODE=2" & shift & goto parse )
 if /i "%~1"=="-p"         goto setport
 if /i "%~1"=="--port"     goto setport
 if /i "%~1"=="-?"         goto usage
@@ -71,7 +76,8 @@ shift & shift & goto parse
 rem _femm_port must be set BEFORE openfemm(), which is why the port cannot be
 rem chosen from inside the script: this preamble has already connected by the
 rem time the script's first line runs.
-rem openfemm(0) = latch/spawn GUI, openfemm(1) = latch/spawn femm_headlessw
+rem openfemm(0) = latch/spawn GUI, openfemm(1) = latch/spawn femm_headlessw,
+rem openfemm(2) = the same with the solver's output shown
 set "PREAMBLE=dofile([[%FEMMLUA%]]); !SETPORT!openfemm(%MODE%)"
 
 if "%~1"=="" (
@@ -102,7 +108,9 @@ rem exactly the wrong answer for anything scripted around it.
 exit /b %errorlevel%
 
 :usage
-echo Usage: %~n0 [-h] [-p PORT] [script.lua [args...]]
+echo Usage: %~n0 [-h] [-v] [-p PORT] [script.lua [args...]]
 echo    -h, --headless   use femm_headlessw instead of the GUI
+echo    -v, --verbose    headless, showing the solver's progress in a console
+echo                     window of its own (minimized; main_restore() shows it)
 echo    -p, --port PORT  use TCP port PORT instead of the default 48015
 echo    (no script)      start an interactive Lua prompt connected to FEMM

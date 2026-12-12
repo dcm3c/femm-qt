@@ -128,7 +128,7 @@ folder.
 ## Usage
 
 ```
-femm-lua [-h] [-p PORT] [script.lua [args...]]
+femm-lua [-h] [-v] [-p PORT] [script.lua [args...]]
 ```
 
 ### Options
@@ -136,6 +136,7 @@ femm-lua [-h] [-p PORT] [script.lua [args...]]
 | Option | Meaning |
 |---|---|
 | `-h`, `--headless` | Drive the **headless** server (no GUI window) instead of the GUI. |
+| `-v`, `--verbose` | Headless, with the solver's progress and messages shown: on Windows in a console window of the engine's own, started minimized (`main_restore()` shows it, `main_minimize()` hides it again); on Linux and macOS on the terminal `femm-lua` runs in. An analysis run hidden, `mi_analyze(1)`, stays silent. In a script, `openfemm(2)` does the same. |
 | `-p`, `--port` *PORT* | Use TCP port *PORT* instead of the default 48015. Needed to run two or more at the same time — see [Running several at once](#running-several-at-once). |
 | `-?`, `--help` | Print a usage summary and exit. |
 | *(none)* | With no script argument, start an **interactive** Lua prompt. |

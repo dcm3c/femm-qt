@@ -100,6 +100,14 @@ newdocument(0)
 closefemm()
 ```
 
+`openfemm(2)` is headless as well, but shows the solver's progress and
+messages: on Windows in a console window of the engine's own, started
+minimized (`main_restore` shows it, `main_minimize` hides it again); on Linux
+and macOS on the terminal MATLAB or Octave was started from -- so start it from
+a terminal to see them: started from a desktop icon or launcher it has no
+terminal, and the messages go nowhere visible. An analysis run hidden,
+`mi_analyze(1)`, stays silent.
+
 ## Multi-Instance
 
 Run multiple FEMM instances on different ports. Use `femmselect` to
@@ -139,6 +147,7 @@ is currently active.
 openfemm()              % GUI, default port 48015
 openfemm(0)             % GUI, default port 48015
 openfemm(1)             % headless, default port 48015
+openfemm(2)             % headless, solver progress shown (see above)
 openfemm(0, port)       % GUI on specified port
 openfemm(1, port)       % headless on specified port
 ```

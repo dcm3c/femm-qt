@@ -313,7 +313,8 @@ public:
     double AECF(int k) const;
 
     // Current density per element
-    void GetJA(int k, CComplex *J, CComplex *A);
+    // integral: for integration, the solver's quadrature (see the .cpp); false: for plots
+    void GetJA(int k, CComplex *J, CComplex *A, bool integral = false);
 
     // Optional progress callback for long operations (e.g. MakeMask solve).
     // Receives percentage 0-100.

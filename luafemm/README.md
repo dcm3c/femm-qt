@@ -49,6 +49,10 @@ closefemm()                             -- disconnect (server exits)
   or launch `femm_gui` if nothing's there.
 - `openfemm(1)` -- same latch-or-spawn, but spawns `femm_headless` instead
   of the GUI if nothing is running.
+- `openfemm(2)` -- headless too, with the solver's progress and messages
+  shown: on Windows in a console window of the engine's own, started
+  minimized (`main_restore()` shows it); on Linux and macOS on the terminal
+  `femm-lua` runs in. `femm-lua -v` starts this way.
 - `closefemm()` -- closes the TCP socket. femm-qt sees the disconnect and
   exits automatically.
 

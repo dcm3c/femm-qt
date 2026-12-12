@@ -72,18 +72,23 @@ quotec(u) = quote_str(u) * ","
 # ---------------------------------------------------------------------------
 
 """
-    openfemm(; headless=false, port=48015)
+    openfemm(; headless=false, port=48015, verbose=false)
     openfemm(hide[, port])
 
 Connect to a running femm-qt instance, or launch one if none is found.
 Multiple instances can be opened on different ports; use `femmselect(port)`
 to switch which one receives commands. The positional form is the one every
 other binding takes, and FEMM 4.2's own: `openfemm(1)` is headless,
-`openfemm(0)` the GUI.
+`openfemm(0)` the GUI, and `openfemm(2)` headless with the solver's progress
+and messages shown (`verbose=true`): on Windows in a console window of the
+engine's own, started minimized (`main_restore()` shows it); on Linux and
+macOS on the terminal Julia was started from (with none, they are not seen).
 """
-function openfemm(; headless::Bool=false, port::Int=48015)
+function openfemm(; headless::Bool=false, port::Int=48015, verbose::Bool=false)
+    headless = headless || verbose
     # On Windows spawn the windowless build (femm_headlessw) so no console
     # window flashes; the console femm_headless is for terminal/batch use.
+    # (verbose asks femm_headlessw for a console window: --console.)
     # Other platforms have only femm_headless.
     exename = headless ? (Sys.iswindows() ? "femm_headlessw" : "femm_headless") : "femm_gui"
 
@@ -157,8 +162,17 @@ function openfemm(; headless::Bool=false, port::Int=48015)
         end
 
         # Launch
-        cmd = `$exe --port $port`
-        run(pipeline(cmd, devnull); wait=false)
+        if verbose && Sys.iswindows()
+            # femm_headlessw starts the console build in a console window of
+            # its own, minimized, and exits
+            run(pipeline(`$exe --console --verbose --port $port`, devnull))
+        elseif verbose
+            # the engine's stderr on Julia's own
+            run(pipeline(`$exe --port $port --verbose`; stdin=devnull, stdout=devnull, stderr=stderr); wait=false)
+        else
+            cmd = `$exe --port $port`
+            run(pipeline(cmd, devnull); wait=false)
+        end
 
         # Wait for TCP server to start
         for _ in 1:50
@@ -187,7 +201,7 @@ end
 # 2026): openfemm(1) was a MethodError here, the keywords above being the
 # only signature, and a script carried over from MATLAB or Python stopped at
 # its first line.
-openfemm(hide::Integer, port::Integer=48015) = openfemm(headless = hide != 0, port = Int(port))
+openfemm(hide::Integer, port::Integer=48015) = openfemm(headless = hide != 0, port = Int(port), verbose = hide == 2)
 
 """
     femmselect(port)

@@ -15,6 +15,9 @@
 //   femm_headless script.py       # run script, then serve
 //   femm_headless -run script.py  # run script and exit (batch / CI)
 //   femm_headless --version       # version and build number, then exit
+//   femm_headless --verbose ...   # show the solver's output (see below)
+//   femm_headlessw --console ...  # Windows: run the console build in a console
+//                                 # window of its own, minimized (openfemm(2))
 //   femm_headless --help          # the above, then exit
 //
 // The bindings always pass --port, so they always land in server mode; the REPL
@@ -40,6 +43,7 @@
 
 #ifdef _WIN32
 #include <io.h>
+#include <windows.h>
 #else
 #include <unistd.h>
 #endif
@@ -86,6 +90,14 @@ static void print_usage(FILE *out)
         "  --port N, -port N    listen on port N (default 48015)\n"
         "  -run FILE            run FILE, then exit\n"
         "  -i, --interactive    force the interactive REPL\n"
+#ifdef _WIN32
+        "  --console            (Windows) start the console build, with the other\n"
+        "                       arguments, in a console window of its own, minimized,\n"
+        "                       and exit; main_restore() shows that window\n"
+#endif
+        "  --verbose            show the solver's progress and messages on stderr\n"
+        "                       when an analysis is not hidden (mi_analyze() or\n"
+        "                       mi_analyze(0)); mi_analyze(1) stays silent\n"
         "  --version, -version  print the version and build number, then exit\n"
         "  -h, --help           print this and exit\n"
         "\n"
@@ -301,6 +313,56 @@ int main(int argc, char *argv[])
     // Decode argv to UTF-8 so a Unicode script path (e.g. an umlaut in a folder
     // name) survives the ANSI argv the CRT hands a narrow main() on Windows.
     std::vector<std::string> args = femm_utf8_args(argc, argv);
+
+    // --console (Windows): start femm_headless.exe -- the console build --
+    // with the remaining arguments in a NEW console window, minimized and not
+    // taking the focus, and leave. The bindings' openfemm(2) asks for this:
+    // they launch the windowless femm_headlessw as always (so nothing
+    // flashes), and the window it opens is one the engine owns, which
+    // main_restore() can show. Done here rather than in each binding because
+    // a binding cannot always set these flags (Java's ProcessBuilder cannot),
+    // and the obvious alternative, "start /min", is handed to Windows Terminal
+    // where that is the default terminal: not minimized, and not a window
+    // main_restore() can reach. Only before a script name, like the other
+    // engine switches; elsewhere it is accepted and ignored.
+    {
+        bool console = false;
+        std::vector<std::string> rest;
+        for (size_t i = 1; i < args.size(); i++) {
+            if (args[i] == "-run" || (args[i].size() > 0 && args[i][0] != '-' &&
+                                      !(i > 1 && (args[i - 1] == "--port" || args[i - 1] == "-port")))) {
+                rest.insert(rest.end(), args.begin() + i, args.end());
+                break;
+            }
+            if (args[i] == "--console") console = true;
+            else rest.push_back(args[i]);
+        }
+#ifdef _WIN32
+        if (console) {
+            std::string cmd = "\"" + exeDir() + "femm_headless.exe\"";
+            for (const auto &a : rest) cmd += " \"" + a + "\"";
+            std::wstring wcmd = femm_widen(cmd);
+            STARTUPINFOW si;
+            ZeroMemory(&si, sizeof(si));
+            si.cb = sizeof(si);
+            si.dwFlags = STARTF_USESHOWWINDOW;
+            si.wShowWindow = SW_SHOWMINNOACTIVE;
+            PROCESS_INFORMATION pi = {};
+            if (!CreateProcessW(nullptr, &wcmd[0], nullptr, nullptr, FALSE,
+                                CREATE_NEW_CONSOLE, nullptr, nullptr, &si, &pi)) {
+                fprintf(stderr, "femm_headless: could not start %sfemm_headless.exe\n", exeDir().c_str());
+                return 1;
+            }
+            CloseHandle(pi.hProcess);
+            CloseHandle(pi.hThread);
+            return 0;
+        }
+#endif
+        if (console) {
+            args.assign(1, args[0]);
+            args.insert(args.end(), rest.begin(), rest.end());
+        }
+    }
     std::vector<std::string> scriptArgs;   // becomes sys.argv[1:]
     for (size_t i = 1; i < args.size(); i++) {
         if ((args[i] == "-port" || args[i] == "--port") && i + 1 < args.size()) {
@@ -310,6 +372,8 @@ int main(int argc, char *argv[])
             runAndExit = true;
             script = args[++i];
             haveScript = true;
+        } else if (args[i] == "--verbose") {
+            set_solver_output_shown(true);
         } else if (args[i] == "-i" || args[i] == "--interactive") {
             wantRepl = true;
         } else if (args[i] == "-version" || args[i] == "--version") {

@@ -10,6 +10,10 @@
 //   exec('scifemm.sci', -1);
 //   openfemm()           // launch GUI on default port (48015)
 //   openfemm(1)          // launch headless on default port
+//   openfemm(2)          // headless, the solver's progress and messages shown:
+//                        // on Windows in a console window of its own, started
+//                        // minimized (main_restore() shows it); on Linux and
+//                        // macOS on the terminal Scilab was started from, if any
 //   openfemm(0, 48016)   // launch GUI on port 48016
 //
 // Multi-instance:
@@ -37,6 +41,33 @@ function idx = _find_port(port)
     idx = find(scifemm_ports == port);
 endfunction
 
+// Helper: LD_LIBRARY_PATH (ld) without the entries at or under root, and
+// without empty entries (which the loader reads as the current directory).
+// A root of /usr or /usr/local, or none, is a system install whose libraries
+// are the system's own: nothing is taken out then.
+function out = _ld_path_without(ld, root)
+    out = ld;
+    while length(root) > 1 & part(root, length(root)) == '/'
+        root = part(root, 1:length(root) - 1);
+    end
+    if ld == '' | root == '' | root == '/' | root == '/usr' | root == '/usr/local' then
+        return;
+    end
+    parts = strsplit(ld, ':');
+    out = '';
+    for i = 1:size(parts, '*')
+        p = parts(i);
+        if p == '' | p == root | p == root + '/' | part(p, 1:length(root) + 1) == root + '/' then
+            continue;
+        end
+        if out == '' then
+            out = p;
+        else
+            out = out + ':' + p;
+        end
+    end
+endfunction
+
 function openfemm(varargin)
     global scifemm_ports scifemm_conns scifemm_active_port;
 
@@ -45,9 +76,11 @@ function openfemm(varargin)
     if argn(2) >= 1 then headless = varargin(1); end
     if argn(2) >= 2 then port = varargin(2); end
 
+    verbose = (headless == 2);
     if headless then
         // On Windows spawn the windowless build (femm_headlessw) so no console
         // window flashes; the console femm_headless is for terminal/batch use.
+        // (openfemm(2) asks femm_headlessw for a console window: --console.)
         // Other platforms have only femm_headless.
         if getos() == 'Windows' then
             exename = 'femm_headlessw';
@@ -174,7 +207,13 @@ function openfemm(varargin)
         // inside a "-delimited string, and start's first "" is the window
         // title it insists on before a quoted path.
         if getos() == 'Windows' then
-            host("start """" """ + exe + """ --port " + string(port));
+            if verbose then
+                // femm_headlessw starts the console build in a console window
+                // of its own, minimized, and exits
+                host("start """" """ + exe + """ --console --verbose --port " + string(port));
+            else
+                host("start """" """ + exe + """ --port " + string(port));
+            end
         else
             // The engine's stdio goes to /dev/null, and that is load-bearing,
             // not tidiness. unix_s collects a command's output by reading it
@@ -192,8 +231,40 @@ function openfemm(varargin)
             // implemented. pyfemm (subprocess.DEVNULL) and juliafemm
             // (pipeline(cmd, devnull)) already launch the engine this way.
             q = ascii(39);
-            unix_s(q + exe + q + ' --port ' + string(port) + ..
-                   ' </dev/null >/dev/null 2>&1 &');
+            // A host that puts its own library directories in LD_LIBRARY_PATH
+            // hands them to the engine, which then loads the host's copies
+            // (MATLAB on Linux did: its Qt, and femm_gui died before main();
+            // a report with a fix, dcm3c/femm-qt#1). Launch with the entries
+            // under Scilab's installation taken out, the user's kept, and the
+            // variable put back afterwards. Not macOS: /bin/sh drops DYLD_*.
+            ldOld = getenv('LD_LIBRARY_PATH', '');
+            ldNew = ldOld;
+            if getos() <> 'Darwin' then
+                sciRoot = SCI;
+                k = strindex(sciRoot, '/share/scilab');
+                if k <> [] then
+                    sciRoot = part(sciRoot, 1:k($) - 1);
+                end
+                ldNew = _ld_path_without(ldOld, sciRoot);
+                if ldNew <> ldOld then
+                    setenv('LD_LIBRARY_PATH', ldNew);
+                end
+            end
+            if verbose then
+                // openfemm(2): the engine's stderr on the terminal Scilab was
+                // started from -- /dev/tty, NOT inherited (see above) -- and
+                // on /dev/null where there is none (": 2>/dev/tty" fails).
+                unix_s('( if : 2>/dev/tty; then exec ' + q + exe + q + ' --port ' + ..
+                       string(port) + ' --verbose </dev/null >/dev/null 2>/dev/tty; else exec ' + ..
+                       q + exe + q + ' --port ' + string(port) + ..
+                       ' </dev/null >/dev/null 2>&1; fi ) </dev/null >/dev/null 2>&1 &');
+            else
+                unix_s(q + exe + q + ' --port ' + string(port) + ..
+                       ' </dev/null >/dev/null 2>&1 &');
+            end
+            if ldNew <> ldOld then
+                setenv('LD_LIBRARY_PATH', ldOld);
+            end
         end
 
         // Wait for TCP server. Use a flag instead of break because
