@@ -35,7 +35,7 @@ inline QFont monoFont(int pointSize)
 {
 #if defined(Q_OS_WIN)
     QFont f(QStringLiteral("Consolas"), pointSize);
-#elif defined(Q_OS_MAC)
+#elif defined(Q_OS_MACOS)
     QFont f(QStringLiteral("Menlo"), pointSize);
 #else
     QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
